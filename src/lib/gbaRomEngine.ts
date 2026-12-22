@@ -80,6 +80,8 @@ export interface NativeWindowSymbols {
   menuPrintText: number;
   menuEraseWindowRect: number;
   menuBlankWindowRect: number;
+  playSE: number;
+  summaryChangeMon: number;
 }
 
 export interface RomAnalysisResult {
@@ -400,6 +402,8 @@ function createEmptyNativeSymbols(): NativeWindowSymbols {
     menuPrintText: 0,
     menuEraseWindowRect: 0,
     menuBlankWindowRect: 0,
+    playSE: 0,
+    summaryChangeMon: 0,
   };
 }
 
@@ -1124,6 +1128,57 @@ export function analyzeGbaRom(bytes: Uint8Array, fileName: string): RomAnalysisR
     }
   }
 
+  // PlaySE(u16 songNum): called repeatedly as `mov r0, #5 (SE_SELECT); bl PlaySE` across SummaryScreen
+  let playSEAddr = 0;
+  const playSeScores = new Map<number, number>();
+  const scanForPlaySe = (startOff: number, endOff: number) => {
+    for (let p = startOff; p < endOff - 6; p += 2) {
+      const hw = bytes[p] | (bytes[p + 1] << 8);
+      if (hw !== 0x2005) continue; // mov r0, #5 (SE_SELECT)
+      const blT = decodeBlTarget(bytes, p + 2);
+      if (!blT || blT < 0x08040000 || blT >= 0x08090000) continue;
+      if (blT === menuPrintText || blT === menuEraseWindowRect || blT === menuBlankWindowRect) continue;
+      const tOff = blT - 0x08000000;
+      if (tOff + 2 >= bytes.length || bytes[tOff + 1] !== 0xb5) continue; // must start with push {..., lr}
+      const inHandleInput =
+        summaryHandleInput &&
+        0x08000000 + p >= summaryHandleInput &&
+        0x08000000 + p < summaryHandleInput + 0x100;
+      playSeScores.set(blT, (playSeScores.get(blT) ?? 0) + (inHandleInput ? 6 : 1));
+    }
+  };
+  scanForPlaySe(summaryScanBase, summaryScanEnd);
+  if (playSeScores.size === 0) {
+    scanForPlaySe(0x090000, Math.min(0x0b0000, bytes.length));
+  }
+  let bestPlaySeScore = 0;
+  for (const [addr, sc] of playSeScores.entries()) {
+    if (sc > bestPlaySeScore) {
+      bestPlaySeScore = sc;
+      playSEAddr = addr;
+    }
+  }
+
+  // SummaryScreen_ChangeMon(u8 taskId, s8 delta): called inside summaryHandleInput right after mov r0, #0x40 (DPAD_UP)
+  let summaryChangeMon = 0;
+  if (summaryHandleInput) {
+    const hOff = summaryHandleInput - 0x08000000;
+    for (let k = 0; k < 0x50 && hOff + k + 4 <= bytes.length; k += 2) {
+      const hw = bytes[hOff + k] | (bytes[hOff + k + 1] << 8);
+      if (hw === 0x2040) {
+        // Look ahead up to 24 bytes for BL SummaryScreen_ChangeMon
+        for (let m = 2; m <= 24 && hOff + k + m + 4 <= bytes.length; m += 2) {
+          const blT = decodeBlTarget(bytes, hOff + k + m);
+          if (blT && blT >= 0x0809c000 && blT < 0x080a4000) {
+            summaryChangeMon = blT;
+            break;
+          }
+        }
+        if (summaryChangeMon) break;
+      }
+    }
+  }
+
   const baseStatsSym = symbols.find((s) => s.id === 'gBaseStats')!;
   const natureStatSym = symbols.find((s) => s.id === 'gNatureStatTable')!;
   const getMonSym = symbols.find((s) => s.id === 'GetMonData')!;
@@ -1151,10 +1206,12 @@ export function analyzeGbaRom(bytes: Uint8Array, fileName: string): RomAnalysisR
     menuPrintText,
     menuEraseWindowRect,
     menuBlankWindowRect,
+    playSE: playSEAddr,
+    summaryChangeMon,
   };
 
   const missingNative = Object.entries(nativeMap)
-    .filter(([, val]) => !val)
+    .filter(([key, val]) => key !== 'playSE' && key !== 'summaryChangeMon' && !val)
     .map(([key]) => key);
 
   const nativeSymbols: NativeWindowSymbols = {
@@ -1167,7 +1224,7 @@ export function analyzeGbaRom(bytes: Uint8Array, fileName: string): RomAnalysisR
     const sym = symbols.find((s) => s.id === 'SummaryScreen_HandleInput')!;
     sym.address = summaryHandleInput;
     sym.confidence = 'verified';
-    sym.signatureNote = `Verificado: botón A/página en ${formatHex(summaryHandleInput)} (gMain=${formatHex(nativeMap.gMain)}, gTasks=${formatHex(gTasksAddr)})`;
+    sym.signatureNote = `Verificado: botón A/página en ${formatHex(summaryHandleInput)} | ChangeMon=${summaryChangeMon ? formatHex(summaryChangeMon) : 'N/A'}`;
   }
   if (convertIntAddr) {
     const sym = symbols.find((s) => s.id === 'ConvertIntToDecimalStringN')!;
@@ -1179,15 +1236,15 @@ export function analyzeGbaRom(bytes: Uint8Array, fileName: string): RomAnalysisR
     const sym = symbols.find((s) => s.id === 'Text_InitWindow8002EB0')!;
     sym.address = menuPrintText;
     sym.confidence = 'verified';
-    sym.signatureNote = `Menu_PrintText=${formatHex(menuPrintText)} | Blank=${formatHex(menuBlankWindowRect)} | Erase=${formatHex(menuEraseWindowRect)}`;
+    sym.signatureNote = `Menu_PrintText=${formatHex(menuPrintText)} | Erase=${formatHex(menuEraseWindowRect)} | PlaySE=${playSEAddr ? formatHex(playSEAddr) : 'N/A'}`;
   }
 
   diagnosticLines.splice(
     2,
     0,
     `NativeWindowSymbols: ${nativeSymbols.ready ? 'READY (22/22 verified)' : `MISSING [${missingNative.join(', ')}]`}`,
-    `Resolved: Input=${formatHex(summaryHandleInput)} EnterSkills=${formatHex(summaryEnterSkills)} RedrawSkills=${formatHex(summaryRedrawSkills)} GetMon=${formatHex(summaryGetCurrentMon)}`,
-    `ResolvedMenu: PrintText=${formatHex(menuPrintText)} Blank=${formatHex(menuBlankWindowRect)} Erase=${formatHex(menuEraseWindowRect)} Colored=${formatHex(summaryPrintColoredText)} ConvInt=${formatHex(convertIntAddr)} StrVar1=${formatHex(gStringVar1Addr)}`,
+    `Resolved: Input=${formatHex(summaryHandleInput)} ChangeMon=${summaryChangeMon ? formatHex(summaryChangeMon) : 'N/A'} EnterSkills=${formatHex(summaryEnterSkills)} RedrawSkills=${formatHex(summaryRedrawSkills)} GetMon=${formatHex(summaryGetCurrentMon)}`,
+    `ResolvedMenu: PrintText=${formatHex(menuPrintText)} Blank=${formatHex(menuBlankWindowRect)} Erase=${formatHex(menuEraseWindowRect)} Colored=${formatHex(summaryPrintColoredText)} ConvInt=${formatHex(convertIntAddr)} StrVar1=${formatHex(gStringVar1Addr)} PlaySE=${playSEAddr ? formatHex(playSEAddr) : 'N/A'}`,
     `ResolvedRAM: gMain=${formatHex(nativeMap.gMain)} gTasks=${formatHex(gTasksAddr)} gPaletteFade=${formatHex(gPaletteFadeAddr)} eSummary=${formatHex(eSummaryScreenDataAddr)}`
   );
 

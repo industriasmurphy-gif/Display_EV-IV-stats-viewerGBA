@@ -197,18 +197,10 @@ export default function App() {
           </span>
 
           <div className="hidden sm:flex items-center gap-4 text-xs text-[#8E9BB0]">
-            <span>Ventana Nativa (A) EV-IV · AXVS / AXVE</span>
+            <span>Pantalla Completa Nativa (A) EV-IV · AXVS / AXVE</span>
             <span aria-hidden="true">·</span>
             <span>Sin paletas ni texturas extra</span>
           </div>
-
-          <button
-            onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#1A212E] hover:bg-[#242E40] border border-[#2D384D] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Upload className="w-3.5 h-3.5 text-[#D92D4B]" />
-            {analysis ? 'Cambiar ROM' : 'Cargar ROM .gba'}
-          </button>
         </div>
       </header>
 
@@ -218,7 +210,7 @@ export default function App() {
             Parcheador Nativo (A) EV-IV para Pokémon Ruby
           </h1>
           <p className="text-sm text-[#9BA8BE] leading-relaxed">
-            Carga tu ROM de Pokémon Ruby (<span className="font-mono text-[#DCE3F0]">AXVS</span> español o <span className="font-mono text-[#DCE3F0]">AXVE</span> inglés). Inyecta el aviso <span className="font-mono text-white">(A) EV-IV</span> en la página 2 (<span className="font-mono text-[#DCE3F0]">HABIL. POKÉMON</span>) y abre una ventana blanca nativa del propio juego con Naturaleza, Poder Oculto, Base Stats, EVs, IVs y Totales al presionar <span className="font-mono text-white">A</span>.
+            Carga tu ROM de Pokémon Ruby (<span className="font-mono text-[#DCE3F0]">AXVS</span> español o <span className="font-mono text-[#DCE3F0]">AXVE</span> inglés). Inyecta el aviso <span className="font-mono text-white">(A) EV-IV</span> en la página 2 (<span className="font-mono text-[#DCE3F0]">HABIL. POKÉMON</span>) y abre una pantalla completa nativa (240×160) con Naturaleza, Poder Oculto, Base Stats, EVs, IVs y Totales al presionar <span className="font-mono text-white">A</span>.
           </p>
         </div>
 

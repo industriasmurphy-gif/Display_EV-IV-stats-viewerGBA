@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { RubyTargetId } from '../lib/gbaRomEngine';
 
-export type NativePreviewView = 'page2' | 'window';
+export type NativePreviewView = 'page2' | 'window' | 'egg';
 
 interface CompactGbaPreviewProps {
   target: RubyTargetId;
@@ -28,6 +28,55 @@ function drawText(
   ctx.fillText(text, Math.round(x), Math.round(y));
 }
 
+function drawTorchicSprite(ctx: CanvasRenderingContext2D, cx: number, cy: number) {
+  ctx.fillStyle = '#E85828';
+  ctx.fillRect(cx - 8, cy - 16, 16, 14);
+  ctx.fillRect(cx - 10, cy - 2, 20, 16);
+  ctx.fillStyle = '#F8B820';
+  ctx.fillRect(cx - 4, cy - 23, 8, 7);
+  ctx.fillRect(cx - 10, cy + 2, 20, 8);
+  ctx.fillStyle = '#181818';
+  ctx.fillRect(cx - 5, cy - 11, 3, 3);
+  ctx.fillStyle = '#F8D860';
+  ctx.fillRect(cx - 11, cy - 8, 4, 3);
+  ctx.fillStyle = '#D89030';
+  ctx.fillRect(cx - 5, cy + 14, 3, 7);
+  ctx.fillRect(cx + 2, cy + 14, 3, 7);
+}
+
+function drawEggSprite(ctx: CanvasRenderingContext2D, cx: number, cy: number) {
+  ctx.fillStyle = '#485040';
+  ctx.fillRect(cx - 10, cy - 12, 20, 26);
+  ctx.fillRect(cx - 8, cy - 15, 16, 32);
+  ctx.fillRect(cx - 12, cy - 7, 24, 18);
+  ctx.fillStyle = '#F0E8C8';
+  ctx.fillRect(cx - 9, cy - 11, 18, 24);
+  ctx.fillRect(cx - 7, cy - 14, 14, 30);
+  ctx.fillRect(cx - 11, cy - 6, 22, 16);
+  ctx.fillStyle = '#D8CEAA';
+  ctx.fillRect(cx - 9, cy + 5, 18, 8);
+  ctx.fillStyle = '#88B858';
+  ctx.fillRect(cx - 7, cy - 6, 5, 5);
+  ctx.fillRect(cx + 3, cy - 1, 6, 5);
+  ctx.fillRect(cx - 3, cy + 6, 5, 4);
+}
+
+function drawPokeballIcon(ctx: CanvasRenderingContext2D, x: number, y: number) {
+  ctx.fillStyle = '#202428';
+  ctx.fillRect(x + 2, y, 8, 12);
+  ctx.fillRect(x, y + 2, 12, 8);
+  ctx.fillStyle = '#D83838';
+  ctx.fillRect(x + 2, y + 1, 8, 4);
+  ctx.fillRect(x + 1, y + 2, 10, 3);
+  ctx.fillStyle = '#F8F8F8';
+  ctx.fillRect(x + 2, y + 7, 8, 4);
+  ctx.fillRect(x + 1, y + 7, 10, 3);
+  ctx.fillStyle = '#202428';
+  ctx.fillRect(x + 1, y + 5, 10, 2);
+  ctx.fillStyle = '#F8F8F8';
+  ctx.fillRect(x + 5, y + 5, 2, 2);
+}
+
 export const CompactGbaPreview: React.FC<CompactGbaPreviewProps> = ({ target }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [view, setView] = useState<NativePreviewView>('window');
@@ -40,68 +89,37 @@ export const CompactGbaPreview: React.FC<CompactGbaPreviewProps> = ({ target }) 
     if (!ctx) return;
     ctx.imageSmoothingEnabled = false;
 
-    // Top bar: Ruby olive-yellow + darker left header + 4 page dots
-    ctx.fillStyle = '#506858';
-    ctx.fillRect(0, 0, 240, 16);
-    ctx.fillStyle = '#708868';
-    ctx.fillRect(0, 0, 146, 16);
-
-    drawText(ctx, isES ? 'HABIL. POKÉMON' : 'POKEMON SKILLS', 4, 4, '#FFFFFF', '#304030', 8);
-
-    // 4 page dots (page 2 white active)
-    [98, 110, 122, 134].forEach((dx, idx) => {
-      ctx.fillStyle = idx === 1 ? '#FFFFFF' : '#384438';
-      ctx.fillRect(dx, 6, 5, 5);
-    });
-
-    // Top-right native prompt at tile X=21 (px 168), Y=0
-    const promptText =
-      view === 'window'
-        ? isES
-          ? '(B) SALIR'
-          : '(B) BACK'
-        : '(A) EV-IV';
-    drawText(ctx, promptText, 168, 4, '#FFFFFF', '#283028', 8);
-
-    // Left Lavender Pokémon Card (X=0..87, tiles 0..10 — stays visible in BOTH views!)
-    ctx.fillStyle = '#B8A8E8';
-    ctx.fillRect(0, 16, 88, 144);
-    ctx.fillStyle = '#706098';
-    ctx.fillRect(86, 16, 2, 144);
-
-    drawText(ctx, 'Nº 004', 5, 20, '#FFFFFF', '#584880', 8);
-
-    // White striped sprite frame
-    ctx.fillStyle = '#F8F8F8';
-    ctx.fillRect(6, 34, 72, 60);
-    ctx.fillStyle = '#E4E4F0';
-    for (let sy = 36; sy < 94; sy += 4) {
-      ctx.fillRect(6, sy, 72, 2);
-    }
-
-    // Pixel Torchic silhouette
-    const cx = 42;
-    const cy = 66;
-    ctx.fillStyle = '#E85828';
-    ctx.fillRect(cx - 8, cy - 16, 16, 14);
-    ctx.fillRect(cx - 10, cy - 2, 20, 16);
-    ctx.fillStyle = '#F8B820';
-    ctx.fillRect(cx - 4, cy - 23, 8, 7);
-    ctx.fillRect(cx - 10, cy + 2, 20, 8);
-    ctx.fillStyle = '#181818';
-    ctx.fillRect(cx - 5, cy - 11, 3, 3);
-    ctx.fillStyle = '#F8D860';
-    ctx.fillRect(cx - 11, cy - 8, 4, 3);
-    ctx.fillStyle = '#D89030';
-    ctx.fillRect(cx - 5, cy + 14, 3, 7);
-    ctx.fillRect(cx + 2, cy + 14, 3, 7);
-
-    drawText(ctx, 'TORCHIC', 6, 104, '#FFFFFF', '#584880', 8);
-    drawText(ctx, '/TORCHIC', 6, 116, '#FFFFFF', '#584880', 8);
-    drawText(ctx, isES ? 'Nv5' : 'Lv5', 22, 136, '#FFFFFF', '#584880', 8);
-
     if (view === 'page2') {
-      // Standard Ruby Page 2 right card (tiles 11..29)
+      ctx.fillStyle = '#506858';
+      ctx.fillRect(0, 0, 240, 16);
+      ctx.fillStyle = '#708868';
+      ctx.fillRect(0, 0, 146, 16);
+      drawText(ctx, isES ? 'HABIL. POKÉMON' : 'POKEMON SKILLS', 4, 4, '#FFFFFF', '#304030', 8);
+      [98, 110, 122, 134].forEach((dx, idx) => {
+        ctx.fillStyle = idx === 1 ? '#FFFFFF' : '#384438';
+        ctx.fillRect(dx, 6, 5, 5);
+      });
+      drawText(ctx, '(A) EV-IV', 168, 4, '#FFFFFF', '#283028', 8);
+
+      ctx.fillStyle = '#B8A8E8';
+      ctx.fillRect(0, 16, 88, 144);
+      ctx.fillStyle = '#706098';
+      ctx.fillRect(86, 16, 2, 144);
+      drawText(ctx, 'Nº 004', 5, 20, '#FFFFFF', '#584880', 8);
+
+      ctx.fillStyle = '#F8F8F8';
+      ctx.fillRect(6, 34, 72, 60);
+      ctx.fillStyle = '#E4E4F0';
+      for (let sy = 36; sy < 94; sy += 4) {
+        ctx.fillRect(6, sy, 72, 2);
+      }
+      drawTorchicSprite(ctx, 42, 66);
+      drawPokeballIcon(ctx, 4, 134);
+
+      drawText(ctx, 'TORCHIC', 6, 104, '#FFFFFF', '#584880', 8);
+      drawText(ctx, '/TORCHIC', 6, 116, '#FFFFFF', '#584880', 8);
+      drawText(ctx, isES ? 'Nv5' : 'Lv5', 22, 136, '#FFFFFF', '#584880', 8);
+
       ctx.fillStyle = '#287878';
       ctx.fillRect(88, 16, 152, 144);
 
@@ -154,58 +172,94 @@ export const CompactGbaPreview: React.FC<CompactGbaPreviewProps> = ({ target }) 
       drawText(ctx, '135', 230, 126, '#202020', undefined, 8, 'right');
       drawText(ctx, '44', 230, 138, '#202020', undefined, 8, 'right');
     } else {
-      // NATIVE OPAQUE RUBY TABLE (X=88..239, Y=16..159) using Ruby's existing 4 palette colors + FONT_SMALL
-      // Row 0 (Y=2..3 -> px 16..31): Dark charcoal banner with crisp white text
-      ctx.fillStyle = '#383840';
-      ctx.fillRect(88, 16, 152, 16);
-      drawText(ctx, isES ? 'FUERTE' : 'HARDY', 92, 21, '#F8F8F8', '#202024', 7);
-      drawText(ctx, isES ? 'PO:ACERO 51' : 'HP:STEEL 51', 152, 21, '#F8F8F8', '#202024', 7);
+      const isEggView = view === 'egg';
+      // Native Ruby Summary palette colors observed on real hardware:
+      // 0x02 = Ruby Teal (#0084B5), 0x0E = Slate Gray (#687078), 0x0D = Pure White (#F8F8F8)
+      const TEAL = '#0084B5';
+      const SLATE = '#6C747C';
+      const WHITE = '#F8F8F8';
+      const TEAL_TXT = '#0074A4';
+      const SOFT_SH = '#D4DCE4';
 
-      // Row 1 (Y=4..5 -> px 32..47): Soft light-gray column header bar
-      ctx.fillStyle = '#D8DCE0';
-      ctx.fillRect(88, 32, 152, 16);
-      drawText(ctx, 'STAT', 92, 37, '#303438', '#F8F8F8', 7);
-      drawText(ctx, 'BS', 155, 37, '#303438', '#F8F8F8', 7, 'right');
-      drawText(ctx, 'EV', 189, 37, '#303438', '#F8F8F8', 7, 'right');
-      drawText(ctx, 'IV', 223, 37, '#303438', '#F8F8F8', 7, 'right');
+      // Row 0 (Y=0..1): Full-width 240px Teal Title Bar
+      ctx.fillStyle = TEAL;
+      ctx.fillRect(0, 0, 240, 16);
+      drawText(ctx, isES ? 'POKÉMON EV-IV' : 'POKEMON EV-IV', 6, 4, WHITE, '#384858', 8);
+      drawText(ctx, isES ? '(B) SALIR' : '(B) BACK', 172, 4, WHITE, '#384858', 8);
 
-      // Rows 2-7 (Y=6..17 -> px 48..143): Solid pure-white stat body
-      ctx.fillStyle = '#F8F8F8';
-      ctx.fillRect(88, 48, 152, 96);
+      // Row 1 (Y=2..3): Full-width 240px Slate Sub-header Bar
+      ctx.fillStyle = SLATE;
+      ctx.fillRect(0, 16, 240, 16);
+      drawText(ctx, isEggView ? (isES ? 'HUEVO' : 'EGG') : 'TORCHIC', 6, 20, WHITE, '#005A80', 8);
+      drawText(ctx, 'BS', 152, 20, WHITE, '#005A80', 8, 'right');
+      drawText(ctx, 'EV', 188, 20, WHITE, '#005A80', 8, 'right');
+      drawText(ctx, 'IV', 224, 20, WHITE, '#005A80', 8, 'right');
 
-      const rows = isES
+      // Rows 2..5 (Y=4..11): Left framed pure white sprite box (X=4..80) + Slate divider (X=80..84) + Right pure white table (X=84..240)
+      ctx.fillStyle = SLATE;
+      ctx.fillRect(0, 32, 84, 96);
+      ctx.fillStyle = WHITE;
+      ctx.fillRect(4, 32, 76, 64);
+      ctx.fillRect(84, 32, 156, 96);
+
+      // Real native OBJ sprite rendered cleanly inside the white card!
+      if (isEggView) {
+        drawEggSprite(ctx, 42, 64);
+        drawText(ctx, isES ? 'PASOS:' : 'STEPS:', 6, 100, WHITE, '#005A80', 8);
+        drawText(ctx, '5355', 6, 116, WHITE, '#005A80', 8);
+      } else {
+        drawTorchicSprite(ctx, 42, 64);
+        drawText(ctx, isES ? 'AGITADA' : 'IMPISH', 6, 100, WHITE, '#005A80', 8);
+        drawText(ctx, isES ? 'FEL:100%' : 'HAP:100%', 6, 116, WHITE, '#005A80', 8);
+      }
+
+      const statRows = isES
         ? [
-            ['PS', '45', '0', '6'],
-            ['ATQ', '60', '0', '4'],
-            ['DEF', '40', '0', '0'],
-            ['AT.E', '70', '0', '14'],
-            ['DF.E', '50', '0', '11'],
-            ['VEL', '45', '0', '20'],
+            ['PS', '45', '0', '21'],
+            ['ATQ', '60', '0', '6'],
+            ['DEF+', '40', '0', '4'],
+            ['AT.E-', '70', '0', '24'],
+            ['DF.E', '50', '0', '12'],
+            ['VEL', '45', '0', '17'],
           ]
         : [
-            ['HP', '45', '0', '6'],
-            ['ATK', '60', '0', '4'],
-            ['DEF', '40', '0', '0'],
-            ['SPA', '70', '0', '14'],
-            ['SPD', '50', '0', '11'],
-            ['SPE', '45', '0', '20'],
+            ['HP', '45', '0', '21'],
+            ['ATK', '60', '0', '6'],
+            ['DEF+', '40', '0', '4'],
+            ['SPA-', '70', '0', '24'],
+            ['SPD', '50', '0', '12'],
+            ['SPE', '45', '0', '17'],
           ];
 
-      rows.forEach(([lbl, bs, ev, iv], idx) => {
-        const py = 53 + idx * 16;
-        drawText(ctx, lbl, 92, py, '#303438', '#D8DCE0', 7);
-        drawText(ctx, bs, 155, py, '#303438', '#D8DCE0', 7, 'right');
-        drawText(ctx, ev, 189, py, '#303438', '#D8DCE0', 7, 'right');
-        drawText(ctx, iv, 223, py, '#303438', '#D8DCE0', 7, 'right');
+      statRows.forEach(([lbl, bs, ev, iv], idx) => {
+        const py = 36 + idx * 16;
+        const cleanLbl = isEggView ? lbl.replace(/[+-]/g, '') : lbl;
+        drawText(ctx, cleanLbl, 88, py, TEAL_TXT, SOFT_SH, 8);
+        drawText(ctx, isEggView ? '?' : bs, 152, py, TEAL_TXT, SOFT_SH, 8, 'right');
+        drawText(ctx, isEggView ? '?' : ev, 188, py, TEAL_TXT, SOFT_SH, 8, 'right');
+        drawText(ctx, isEggView ? '?' : iv, 224, py, TEAL_TXT, SOFT_SH, 8, 'right');
       });
 
-      // Row 8 (Y=18..19 -> px 144..159): Soft light-gray TOTAL footer bar
-      ctx.fillStyle = '#D8DCE0';
-      ctx.fillRect(88, 144, 152, 16);
-      drawText(ctx, 'TOTAL', 92, 149, '#303438', '#F8F8F8', 7);
-      drawText(ctx, '310', 155, 149, '#303438', '#F8F8F8', 7, 'right');
-      drawText(ctx, '0', 189, 149, '#303438', '#F8F8F8', 7, 'right');
-      drawText(ctx, '55', 223, 149, '#303438', '#F8F8F8', 7, 'right');
+      // Row 8 (Y=16..17): Full-width 240px Slate TOTAL Bar (left clear for Poké Ball OBJ)
+      ctx.fillStyle = SLATE;
+      ctx.fillRect(0, 128, 240, 16);
+      if (!isEggView) {
+        drawPokeballIcon(ctx, 4, 134);
+      }
+      drawText(ctx, 'TOTAL', 88, 132, WHITE, '#005A80', 8);
+      drawText(ctx, isEggView ? '?' : '310', 152, 132, WHITE, '#005A80', 8, 'right');
+      drawText(ctx, isEggView ? '?' : '0', 188, 132, WHITE, '#005A80', 8, 'right');
+      drawText(ctx, isEggView ? '?' : '84', 224, 132, WHITE, '#005A80', 8, 'right');
+
+      // Row 9 (Y=18..19): Full-width 240px Teal Hidden Power Footer Bar
+      ctx.fillStyle = TEAL;
+      ctx.fillRect(0, 144, 240, 16);
+      if (isEggView) {
+        drawText(ctx, isES ? 'PODER OCULTO: ?' : 'HIDDEN POWER: ?', 24, 148, WHITE, '#384858', 8);
+      } else {
+        drawText(ctx, isES ? 'PODER OCULTO: LUCHA' : 'HIDDEN POWER: FIGHT', 24, 148, WHITE, '#384858', 8);
+        drawText(ctx, isES ? 'POT:63' : 'PWR:63', 182, 148, WHITE, '#384858', 8);
+      }
     }
   }, [target, isES, view]);
 
@@ -222,26 +276,36 @@ export const CompactGbaPreview: React.FC<CompactGbaPreviewProps> = ({ target }) 
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-3 gap-2">
         <button
           onClick={() => setView('page2')}
-          className={`px-3 py-2 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
+          className={`px-2 py-2 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
             view === 'page2'
               ? 'bg-[#D92D4B] border-[#D92D4B] text-white'
               : 'bg-[#121720] border-[#252E3E] text-[#9BA8BE] hover:text-white'
           }`}
         >
-          Página 2 · (A) EV-IV
+          Página 2
         </button>
         <button
           onClick={() => setView('window')}
-          className={`px-3 py-2 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
+          className={`px-2 py-2 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
             view === 'window'
               ? 'bg-[#D92D4B] border-[#D92D4B] text-white'
               : 'bg-[#121720] border-[#252E3E] text-[#9BA8BE] hover:text-white'
           }`}
         >
-          Presionar A · Ventana nativa
+          Pokémon (A)
+        </button>
+        <button
+          onClick={() => setView('egg')}
+          className={`px-2 py-2 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
+            view === 'egg'
+              ? 'bg-[#D92D4B] border-[#D92D4B] text-white'
+              : 'bg-[#121720] border-[#252E3E] text-[#9BA8BE] hover:text-white'
+          }`}
+        >
+          Huevo (A)
         </button>
       </div>
     </div>

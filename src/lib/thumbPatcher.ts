@@ -1,14 +1,15 @@
 /**
  * Real ARM7TDMI Thumb-1 Binary Assembler & Live .gba ROM Patcher
- * Injects a 100% Native Pokémon Ruby "(A) EV-IV" prompt & EV/IV/Base Stats/Nature/Hidden Power
- * window directly into Pokémon Ruby English (AXVE) and Spanish (AXVS) ROM binaries,
- * reusing ONLY Ruby's native windows, palettes, and fonts (zero custom palettes/tilesets).
+ * Injects a 100% Native Pokémon Ruby "(A) EV-IV" prompt & Acimut-inspired EV/IV/Base Stats/
+ * Nature/Friendship/Hidden Power + Egg Hatch Steps screen directly into Pokémon Ruby English
+ * (AXVE) and Spanish (AXVS) ROM binaries, reusing ONLY Ruby's native sprites, palettes, fonts,
+ * sound effects (PlaySE), and GBA hardware fade registers (zero custom palettes/tilesets).
  */
 
 import { computeCrc32, formatHex, RomAnalysisResult } from './gbaRomEngine';
 
 export interface PatchOptions {
-  enableEggCensor: boolean; // Protect Eggs (MON_DATA_IS_EGG)
+  enableEggCensor: boolean; // Censor Egg EV/IV/BS/HP with '?' while showing Hatch Steps
 }
 
 export interface HookSiteRecord {
@@ -39,7 +40,7 @@ const GEN3_CHAR_MAP: Record<string, number> = {
   '0': 0xa1, '1': 0xa2, '2': 0xa3, '3': 0xa4, '4': 0xa5,
   '5': 0xa6, '6': 0xa7, '7': 0xa8, '8': 0xa9, '9': 0xaa,
   '!': 0xab, '?': 0xac, '.': 0xad, '-': 0xae, '/': 0xba,
-  '+': 0x2e, '(': 0x5c, ')': 0x5d, ':': 0xf0,
+  '+': 0x2e, '%': 0x5b, '(': 0x5c, ')': 0x5d, ':': 0xf0,
   A: 0xbb, B: 0xbc, C: 0xbd, D: 0xbe, E: 0xbf, F: 0xc0, G: 0xc1,
   H: 0xc2, I: 0xc3, J: 0xc4, K: 0xc5, L: 0xc6, M: 0xc7, N: 0xc8,
   O: 0xc9, P: 0xca, Q: 0xcb, R: 0xcc, S: 0xcd, T: 0xce, U: 0xcf,
@@ -69,7 +70,7 @@ function encodeGen3(text: string, terminate = true): number[] {
 class ThumbAssembler {
   private baseAddr: number;
   private halfwords: number[] = [];
-  private labels = new Map<string, number>(); // label -> byte offset from baseAddr
+  private labels = new Map<string, number>();
   private branchFixups: Array<{
     index: number;
     type: 'b' | 'bcond' | 'bl';
@@ -183,6 +184,10 @@ class ThumbAssembler {
     return this.emit16(0x4200 | ((rs & 7) << 3) | (rd & 7));
   }
 
+  negReg(rd: number, rs: number): this {
+    return this.emit16(0x4240 | ((rs & 7) << 3) | (rd & 7));
+  }
+
   cmpReg(rd: number, rs: number): this {
     return this.emit16(0x4280 | ((rs & 7) << 3) | (rd & 7));
   }
@@ -228,6 +233,10 @@ class ThumbAssembler {
 
   ldrbImm(rd: number, rb: number, offset = 0): this {
     return this.emit16(0x7800 | ((offset & 0x1f) << 6) | ((rb & 7) << 3) | (rd & 7));
+  }
+
+  strhImm(rd: number, rb: number, offsetEven = 0): this {
+    return this.emit16(0x8000 | (((offsetEven >> 1) & 0x1f) << 6) | ((rb & 7) << 3) | (rd & 7));
   }
 
   ldrhImm(rd: number, rb: number, offsetEven = 0): this {
@@ -319,10 +328,6 @@ class ThumbAssembler {
     return (this.baseAddr + off) >>> 0;
   }
 
-  /**
-   * Flush all pending LDR literal entries into an inline 4-byte-aligned pool at the current position
-   * (must be called after an unconditional return/branch so execution never falls through into it).
-   */
   flushLiteralPool(): this {
     if (this.literalPool.length === 0) return this;
     if (this.currentOffset % 4 !== 0) {
@@ -363,10 +368,8 @@ class ThumbAssembler {
   }
 
   finalize(): Uint8Array {
-    // 1. Flush any remaining literals at the end of code
     this.flushLiteralPool();
 
-    // 2. Emit read-only data blocks after final literal pool (recording label offsets)
     const byteTail: number[] = [];
     const codeAndPoolBytesLen = this.halfwords.length * 2;
 
@@ -396,7 +399,6 @@ class ThumbAssembler {
     }
     appendAligned(4);
 
-    // 3. Populate all flushed literal pools & patch LDR instructions
     for (const pool of this.flushedPools) {
       for (let i = 0; i < pool.entries.length; i++) {
         const lit = pool.entries[i];
@@ -425,7 +427,6 @@ class ThumbAssembler {
       }
     }
 
-    // 5. Patch all symbolic branches
     for (const fix of this.branchFixups) {
       const targetOff = this.labels.get(fix.label);
       if (targetOff === undefined) {
@@ -491,8 +492,9 @@ function buildTrampoline(siteAddr: number, targetAddr: number): Uint8Array {
 }
 
 /**
- * Compile and inject the Native Ruby "(A) EV-IV" prompt & EV/IV/BS/Nature/Hidden Power
- * window directly into a copy of the user's .gba ROM (AXVS & AXVE).
+ * Compile and inject the Native Ruby "(A) EV-IV" prompt & Acimut-inspired
+ * EV/IV/BS/Nature/Friendship/Hidden Power + Egg Hatch Steps screen directly into
+ * a copy of the user's .gba ROM (AXVS & AXVE).
  */
 export function patchRubyRomBinary(
   analysis: RomAnalysisResult,
@@ -515,12 +517,15 @@ export function patchRubyRomBinary(
       `La ROM cargada (${analysis.header.gameCode}) no es AXVE/AXVS. Prueba en copia de respaldo.`
     );
   }
+  if (!ns.playSE) {
+    warnings.push('No se localizó PlaySE en esta ROM; la pantalla abrirá en silencio.');
+  }
 
   const romCopy = new Uint8Array(analysis.rawRom);
   const freeSpaceAddr = (analysis.selectedFreeSpace + 3) & ~3;
   const freeSpaceFileOff = freeSpaceAddr - 0x08000000;
 
-  if (freeSpaceFileOff < 0 || freeSpaceFileOff + 0x800 > romCopy.length) {
+  if (freeSpaceFileOff < 0 || freeSpaceFileOff + 0x1000 > romCopy.length) {
     throw new Error(`Offset de espacio libre fuera de rango: ${formatHex(freeSpaceAddr)}`);
   }
 
@@ -536,8 +541,25 @@ export function patchRubyRomBinary(
   const R6 = 1 << 6;
   const R7 = 1 << 7;
 
+  // Safe EWRAM scratch inside gSharedMem (0x02019000..0x0201E807)
+  const EWRAM_CHAR_BACKUP = 0x02019000;   // 20 KB (0x5000 bytes = 5120 words = 640 tiles -> all 30x20=600 screen tiles!)
+  const EWRAM_MAP_BACKUP = 0x0201e000;    // 2 KB (0x0800 bytes = 512 words = full 32x32 tilemap)
+  const EWRAM_DISPCNT_SAVED = 0x0201e800; // u16 saved REG_DISPCNT
+  const EWRAM_BLDCNT_SAVED = 0x0201e802;  // u16 saved REG_BLDCNT
+  const EWRAM_ANIM_STATE = 0x0201e804;    // u8 fade state (0=interactive, 1..7=fadeIn, 16..20=fadeOut, 22..26=fadeBack)
+  const EWRAM_BG0CNT_SAVED = 0x0201e806;  // u16 saved REG_BG0CNT (priority restored on exit)
+  const EWRAM_STAY_IN_EVIV = 0x0201e808;    // u8 1 = fallback auto-reopen flag
+  const EWRAM_SCROLL_DELTA = 0x0201e809;    // u8 0=exit, 1=DPAD_DOWN (+1), 0xFF=DPAD_UP (-1)
+  const EWRAM_SILENT_OPEN = 0x0201e80a;     // u8 1 = re-opening from scroll (preserve saved GPU regs, skip SE_WIN_OPEN)
+  const EWRAM_ORIG_SWITCH_FUNC = 0x0201e80c; // u32 wrapped Ruby Task_SwitchMon function pointer
+  const REG_DISPCNT = 0x04000000;
+  const REG_BG0CNT = 0x04000008;
+  const REG_BLDCNT = 0x04000050;
+  const REG_BLDY = 0x04000054;
+  const GBA_VRAM = 0x06000000;
+
   // =========================================================================
-  // 1. MICRO-HELPERS (call_ip_stub, copy_str, append_tab, udivmod)
+  // 1. MICRO-HELPERS (call_ip_stub, copy_str, append_tab, append_color, copy_u32, begin_row, end_row, append_num_r, append_qmarks, udivmod)
   // =========================================================================
   asm.label('call_ip_stub').bx(12);
 
@@ -565,86 +587,131 @@ export function patchRubyRomBinary(
     .addImm8(0, 3)
     .bx(14);
 
-  // begin_row(r0=dst, r1=fg, r2=bg, r3=shadow) -> sets opaque color/bg/shadow, native small font (0xFC 0x06 0x00), 4px left margin
+  // append_color(r0=cursor, r1=fg, r2=bg, r3=shadow) -> writes [0xFC, 0x04, r1, r2, r3], returns r0 + 5
   asm
-    .label('begin_row')
+    .label('append_color')
     .push(R4)
     .movImm(4, 0xfc)
     .strbImm(4, 0, 0)
     .movImm(4, 0x04) // EXT_CTRL_CODE_COLOR_HIGHLIGHT_SHADOW
     .strbImm(4, 0, 1)
-    .strbImm(1, 0, 2) // fg
-    .strbImm(2, 0, 3) // bg (solid opaque!)
-    .strbImm(3, 0, 4) // shadow
-    .movImm(4, 0xfc)
-    .strbImm(4, 0, 5)
-    .movImm(4, 0x06) // EXT_CTRL_CODE_FONT / SIZE
-    .strbImm(4, 0, 6)
-    .movImm(4, 0x00) // FONT_SMALL (compact native Ruby font)
-    .strbImm(4, 0, 7)
-    .movImm(4, 0xfc)
-    .strbImm(4, 0, 8)
-    .movImm(4, 0x13) // EXT_CTRL_CODE_CLEAR_TO
-    .strbImm(4, 0, 9)
-    .movImm(4, 0x04) // 4px clean left padding
-    .strbImm(4, 0, 10)
-    .addImm8(0, 11)
+    .strbImm(1, 0, 2)
+    .strbImm(2, 0, 3)
+    .strbImm(3, 0, 4)
+    .addImm8(0, 5)
     .pop(R4)
     .bx(14);
 
-  // end_row(r0=cursor) -> fills solid opaque bg to 150px right edge, restores normal font & vanilla transparent bg, writes EOS
+  // copy_u32(r0=dst, r1=src, r2=wordCount) -> fast 32-bit VRAM/EWRAM block copy
+  asm
+    .label('copy_u32')
+    .ldrImm(3, 1, 0)
+    .strImm(3, 0, 0)
+    .addImm8(0, 4)
+    .addImm8(1, 4)
+    .subImm8(2, 1)
+    .bne('copy_u32')
+    .bx(14);
+
+  // begin_row(r0=dst, r1=fg, r2=bg, r3=shadow) -> opaque color/bg/shadow + 6px left margin
+  asm
+    .label('begin_row')
+    .push(R4, true)
+    .bl('append_color')
+    .movImm(1, 6)
+    .bl('append_tab')
+    .pop(R4, true);
+
+  // end_row(r0=cursor) -> fills solid opaque bg across ALL 240px (tiles 0..29 edge-to-edge!), restores vanilla transparent bg, writes EOS
   asm
     .label('end_row')
     .movImm(2, 0xfc)
     .strbImm(2, 0, 0)
     .movImm(2, 0x13)
     .strbImm(2, 0, 1)
-    .movImm(2, 150) // fill opaque row cleanly across tiles 11..29
+    .movImm(2, 240) // 0xF0 = full 240px (30 tiles) edge-to-edge with ZERO right gap!
     .strbImm(2, 0, 2)
     .movImm(2, 0xfc)
     .strbImm(2, 0, 3)
-    .movImm(2, 0x07) // EXT_CTRL_CODE_RESET_SIZE
-    .strbImm(2, 0, 4)
-    .movImm(2, 0xfc)
-    .strbImm(2, 0, 5)
     .movImm(2, 0x04)
-    .strbImm(2, 0, 6)
+    .strbImm(2, 0, 4)
     .movImm(2, 0x02) // restore vanilla fg
-    .strbImm(2, 0, 7)
+    .strbImm(2, 0, 5)
     .movImm(2, 0x00) // restore vanilla transparent bg
-    .strbImm(2, 0, 8)
+    .strbImm(2, 0, 6)
     .movImm(2, 0x03) // restore vanilla shadow
-    .strbImm(2, 0, 9)
+    .strbImm(2, 0, 7)
     .movImm(2, 0xff) // EOS
-    .strbImm(2, 0, 10)
-    .addImm8(0, 11)
+    .strbImm(2, 0, 8)
+    .addImm8(0, 9)
     .bx(14);
 
-  // append_num_r(r0=cursor, r1=colBaseX, r2=value) -> right-aligns 1/2/3-digit value in FONT_SMALL & formats decimal
+  // append_num_r(r0=cursor, r1=colBaseX, r2=value) -> right-aligns 1/2/3-digit value (6px/digit in Ruby font)
   asm
     .label('append_num_r')
     .push(R4, true)
-    .movLo(4, 2) // r4 = value
+    .movLo(4, 2)
     .cmpImm(4, 10)
     .bcs('anr_ge10')
-    .addImm8(1, 10) // 1-digit right indent (+10px)
+    .addImm8(1, 12)
     .b('anr_tab')
     .label('anr_ge10')
     .cmpImm(4, 100)
     .bcs('anr_tab')
-    .addImm8(1, 5) // 2-digit right indent (+5px)
+    .addImm8(1, 6)
     .label('anr_tab')
     .bl('append_tab')
     .movLo(1, 4)
     .blxLong(ns.convertIntToDecimalString)
     .pop(R4, true);
 
+  // append_qmarks(r0=cursor) -> appends '?' at BS (146), EV (182), IV (218) for censored Eggs
+  asm
+    .label('append_qmarks')
+    .push(R4, true)
+    .movImm(1, 146)
+    .bl('append_tab')
+    .movImm(2, 0xac) // '?'
+    .strbImm(2, 0, 0)
+    .addImm8(0, 1)
+    .movImm(1, 182)
+    .bl('append_tab')
+    .movImm(2, 0xac) // '?'
+    .strbImm(2, 0, 0)
+    .addImm8(0, 1)
+    .movImm(1, 218)
+    .bl('append_tab')
+    .movImm(2, 0xac) // '?'
+    .strbImm(2, 0, 0)
+    .addImm8(0, 1)
+    .pop(R4, true);
+
+  // apply_eviv_dispcnt() -> hides ONLY BG1 & BG2, KEEPING BG0 + BG3 + OBJ, and sets BG0 priority=3
+  // so Ruby's native animated Pokémon/Egg OBJ sprite (priority 1/2) renders IN FRONT of our white BG0 card!
+  asm
+    .label('apply_eviv_dispcnt')
+    .ldrLiteral(0, EWRAM_DISPCNT_SAVED)
+    .ldrhImm(1, 0, 0)
+    .ldrLiteral(2, 0xf9ff) // clear BG1(0x0200) | BG2(0x0400), keep BG0 + BG3 + OBJ
+    .andReg(1, 2)
+    .ldrLiteral(2, 0x1100) // ensure BG0 (0x0100) + OBJ (0x1000) enabled
+    .orrReg(1, 2)
+    .ldrLiteral(0, REG_DISPCNT)
+    .strhImm(1, 0, 0)
+    .ldrLiteral(0, EWRAM_BG0CNT_SAVED)
+    .ldrhImm(1, 0, 0)
+    .movImm(2, 0x03) // BG0 priority = 3 -> behind ALL OBJ priorities (0..3), still in front of BG3!
+    .orrReg(1, 2)
+    .ldrLiteral(0, REG_BG0CNT)
+    .strhImm(1, 0, 0)
+    .bx(14);
+
   // udivmod(r0=unsigned u32 dividend, r1=divisor) -> r0=quotient, r1=remainder
   asm
     .label('udivmod')
     .push(R4)
-    .movImm(2, 0) // rem = 0
-    .movImm(4, 0) // quot = 0
+    .movImm(2, 0)
+    .movImm(4, 0)
     .movImm(3, 32)
     .label('udiv_loop')
     .lslImm(4, 4, 1)
@@ -663,7 +730,8 @@ export function patchRubyRomBinary(
     .movLo(0, 4)
     .movLo(1, 2)
     .pop(R4)
-    .bx(14);
+    .bx(14)
+    .flushLiteralPool();
 
   // =========================================================================
   // 2. HEADER PROMPT UPDATER: draws "(A) EV-IV" on Page 2 top-right (X=21, Y=0)
@@ -671,31 +739,17 @@ export function patchRubyRomBinary(
   asm
     .label('update_header_prompt')
     .push(R4, true)
-    .movLo(4, 0) // r4 = mon
-    // Erase header area (20, 0, 29, 1)
+    .movLo(4, 0)
     .movImm(0, 20)
     .movImm(1, 0)
     .movImm(2, 29)
     .movImm(3, 1)
-    .blxLong(ns.menuEraseWindowRect);
-
-  if (options.enableEggCensor) {
-    asm
-      .movLo(0, 4)
-      .movImm(1, 45) // MON_DATA_IS_EGG
-      .movImm(2, 0)
-      .blxLong(ns.getMonData)
-      .cmpImm(0, 0)
-      .bne('uhp_done');
-  }
-
-  asm
+    .blxLong(ns.menuEraseWindowRect)
     .ldrLabel(0, 'str_A_EV_IV')
-    .movImm(1, 0x0d) // Native Ruby white text with dark shadow
-    .movImm(2, 21) // Tile X=21
-    .movImm(3, 0) // Tile Y=0
+    .movImm(1, 0x0d)
+    .movImm(2, 21)
+    .movImm(3, 0)
     .blxLong(ns.summaryPrintColoredText)
-    .label('uhp_done')
     .pop(R4, true);
 
   // =========================================================================
@@ -727,7 +781,9 @@ export function patchRubyRomBinary(
     .pop(R4, true);
 
   // =========================================================================
-  // 5. HOOK 3: SummaryScreenHandleKeyInput (handles A on Page 2 & erases prompt on page switch)
+  // 5. HOOK 3: SummaryScreenHandleKeyInput
+  //    - Page 1 (HABIL. POKÉMON): A opens EV-IV screen; L/R/Left/Right erases prompt
+  //    - Page 0 (INFO. POKÉMON): A on an EGG opens the Egg EV-IV screen (Hatch Steps + ?)!
   // =========================================================================
   const inputResumeThumb = ((ns.summaryHandleInput + 8) | 1) >>> 0;
   asm
@@ -741,18 +797,30 @@ export function patchRubyRomBinary(
     .movImm(2, 0x80)
     .tst(1, 2)
     .bne('hi_ret_now')
-    // Check if eSummaryScreenData->currentPage (offset 0x0B) == 1 (HABIL. POKÉMON)
+    // Auto-reopen EV-IV screen immediately after Ruby's Task_SwitchMon finished an Up/Down switch!
+    .ldrLiteral(0, EWRAM_STAY_IN_EVIV)
+    .ldrbImm(1, 0, 0)
+    .cmpImm(1, 0)
+    .beq('hi_normal_input')
+    .movImm(1, 0)
+    .strbImm(1, 0, 0) // clear STAY_IN_EVIV
+    .ldrLiteral(0, EWRAM_SILENT_OPEN)
+    .movImm(1, 1)
+    .strbImm(1, 0, 0) // silent reopen (SummaryScreen_ChangeMon already played SE + cry!)
+    .b('hi_open_eviv')
+    .label('hi_normal_input')
+    // Read eSummaryScreenData->currentPage (offset 0x0B) & gMain.newKeys (offset 0x2E)
     .ldrLiteral(5, ns.eSummaryScreenData)
-    .ldrbImm(1, 5, 0x0b)
-    .cmpImm(1, 1)
-    .bne('hi_vanilla')
-    // Read gMain.newKeys (offset 0x2E)
+    .ldrbImm(3, 5, 0x0b)
     .ldrLiteral(2, ns.gMain)
     .ldrhImm(1, 2, 0x2e)
-    // If leaving page (DPAD_LEFT=0x20, DPAD_RIGHT=0x10, L=0x200, R=0x100), erase "(A) EV-IV"
+    // Case A: Page 1 (HABIL. POKÉMON)
+    .cmpImm(3, 1)
+    .bne('hi_check_egg_p0')
+    // If leaving page (L|R|LEFT|RIGHT = 0x0330), erase "(A) EV-IV"
     .movImm(0, 0x03)
     .lslImm(0, 0, 8)
-    .addImm8(0, 0x30) // r0 = 0x0330 (L|R|LEFT|RIGHT)
+    .addImm8(0, 0x30)
     .tst(1, 0)
     .beq('hi_check_a')
     .movImm(0, 20)
@@ -761,54 +829,297 @@ export function patchRubyRomBinary(
     .movImm(3, 1)
     .blxLong(ns.menuEraseWindowRect)
     .b('hi_vanilla')
-    .label('hi_check_a')
-    // Check A_BUTTON (0x01)
-    .movImm(0, 0x01)
+    // Case B: Page 0 (INFO. POKÉMON) — allow pressing A on an Egg!
+    .label('hi_check_egg_p0')
+    .cmpImm(3, 0)
+    .bne('hi_vanilla')
+    .movImm(0, 0x01) // A_BUTTON
     .tst(1, 0)
     .beq('hi_vanilla')
-    // Open native Ruby EV/IV window!
+    // Temp 104B stack buffer to inspect MON_DATA_IS_EGG (45)
+    .subSp(0x68)
+    .movHi(0, 13)
+    .blxLong(ns.summaryGetCurrentMon)
+    .movHi(0, 13)
+    .movImm(1, 45) // MON_DATA_IS_EGG
+    .movImm(2, 0)
+    .blxLong(ns.getMonData)
+    .addSp(0x68)
+    .cmpImm(0, 0)
+    .beq('hi_vanilla') // normal hatched Pokémon on Page 0 -> vanilla behavior
+    .b('hi_fresh_open')
+    .label('hi_check_a')
+    .movImm(0, 0x01) // A_BUTTON
+    .tst(1, 0)
+    .beq('hi_vanilla')
+    .label('hi_fresh_open')
+    .movImm(1, 0)
+    .ldrLiteral(0, EWRAM_SILENT_OPEN)
+    .strbImm(1, 0, 0)
+    .ldrLiteral(0, EWRAM_STAY_IN_EVIV)
+    .strbImm(1, 0, 0)
+    .ldrLiteral(0, EWRAM_SCROLL_DELTA)
+    .strbImm(1, 0, 0)
+    .label('hi_open_eviv')
     .movLo(0, 4) // r0 = taskId
     .bl('open_ev_iv_window')
     .label('hi_ret_now')
     .pop(R4 | R5, true)
     .label('hi_vanilla')
-    // Resume vanilla SummaryScreenHandleKeyInput at +8 with r0=gPaletteFade, r4=taskId, {r4,r5,lr} on stack
     .ldrLiteral(0, ns.gPaletteFade)
     .ldrLiteral(3, inputResumeThumb)
-    .bx(3);
+    .bx(3)
+    .flushLiteralPool();
 
   // =========================================================================
-  // 6. TASK: Task_EvIvWindowWait (waits for A or B, closes window & redraws Page 2)
+  // 6. TASK: Task_EvIvWindowWait
+  //    Smooth GBA hardware fade-in (7 frames) -> interactive -> PlaySE(SE_SELECT) +
+  //    smooth fade-out (5 frames) -> tear-free 20KB VRAM + DISPCNT restore -> fade-back (4 frames)
   // =========================================================================
   asm
     .label('task_ev_iv_wait')
-    .push(R4, true)
+    .push(R4 | R5, true)
     .lslImm(0, 0, 24)
     .lsrImm(4, 0, 24) // r4 = taskId
+    .ldrLiteral(0, EWRAM_ANIM_STATE)
+    .ldrbImm(5, 0, 0) // r5 = animState
+    .cmpImm(5, 0)
+    .beq('tw_interactive')
+    .cmpImm(5, 16)
+    .bcc('tw_fade_in')
+    .cmpImm(5, 21)
+    .bcc('tw_fade_out')
+    .b('tw_fade_back')
+
+    // --- Phase 1: Fade-In (states 7..1 -> BLDY 12..0) ---
+    .label('tw_fade_in')
+    .bl('apply_eviv_dispcnt')
+    .subImm8(5, 1)
+    .ldrLiteral(0, EWRAM_ANIM_STATE)
+    .strbImm(5, 0, 0)
+    .cmpImm(5, 0)
+    .bne('tw_fi_step')
+    .ldrLiteral(0, REG_BLDY)
+    .movImm(1, 0)
+    .strhImm(1, 0, 0)
+    .ldrLiteral(0, REG_BLDCNT)
+    .strhImm(1, 0, 0)
+    .b('tw_done')
+    .label('tw_fi_step')
+    .ldrLiteral(0, REG_BLDCNT)
+    .movImm(1, 0xff)
+    .strhImm(1, 0, 0)
+    .ldrLiteral(0, REG_BLDY)
+    .lslImm(1, 5, 1) // r5 * 2
+    .strhImm(1, 0, 0)
+    .b('tw_done')
+
+    // --- Phase 2: Interactive (state == 0): A/B exits, DPAD_UP/DOWN cycles Pokémon/Eggs! ---
+    .label('tw_interactive')
+    .bl('apply_eviv_dispcnt')
     .ldrLiteral(0, ns.gMain)
-    .ldrhImm(1, 0, 0x2e) // gMain.newKeys
+    .ldrhImm(1, 0, 0x2e)
     .movImm(2, 0x03) // A_BUTTON | B_BUTTON
     .tst(1, 2)
-    .beq('wait_done')
-    // Erase native EV/IV panel (11, 2, 29, 19) back to transparent
-    .movImm(0, 11)
-    .movImm(1, 2)
-    .movImm(2, 29)
-    .movImm(3, 19)
-    .blxLong(ns.menuEraseWindowRect)
-    // Erase "(B) SALIR" header prompt (20, 0, 29, 1)
-    .movImm(0, 20)
+    .beq('tw_check_dpad');
+
+  if (ns.playSE) {
+    asm
+      .movImm(0, 5) // SE_SELECT
+      .blxLong(ns.playSE);
+  }
+
+  asm
+    .ldrLiteral(0, EWRAM_SCROLL_DELTA)
+    .movImm(1, 0) // 0 = exit EV-IV screen
+    .strbImm(1, 0, 0)
+    .b('tw_start_fadeout')
+
+    .label('tw_check_dpad');
+
+  if (ns.summaryChangeMon) {
+    asm
+      .movImm(2, 0x40) // DPAD_UP -> previous Pokémon (-1)
+      .tst(1, 2)
+      .beq('tw_check_down')
+      .ldrLiteral(0, EWRAM_SCROLL_DELTA)
+      .movImm(1, 0xff)
+      .strbImm(1, 0, 0)
+      .b('tw_start_fast_fadeout')
+      .label('tw_check_down')
+      .movImm(2, 0x80) // DPAD_DOWN -> next Pokémon (+1)
+      .tst(1, 2)
+      .beq('tw_go_done')
+      .ldrLiteral(0, EWRAM_SCROLL_DELTA)
+      .movImm(1, 1)
+      .strbImm(1, 0, 0)
+      .label('tw_start_fast_fadeout')
+      // Crisp 3-frame fade-out (states 18, 19, 20 -> BLDY 9, 12, 15) for instant-feeling Up/Down switching
+      .ldrLiteral(0, EWRAM_ANIM_STATE)
+      .movImm(1, 18)
+      .strbImm(1, 0, 0)
+      .ldrLiteral(0, REG_BLDCNT)
+      .movImm(1, 0xff)
+      .strhImm(1, 0, 0)
+      .ldrLiteral(0, REG_BLDY)
+      .movImm(1, 6)
+      .strhImm(1, 0, 0)
+      .b('tw_done')
+      .label('tw_go_done')
+      .b('tw_done');
+  } else {
+    asm.b('tw_done');
+  }
+
+  asm
+    .label('tw_start_fadeout')
+    .ldrLiteral(0, EWRAM_ANIM_STATE)
+    .movImm(1, 16)
+    .strbImm(1, 0, 0)
+    .ldrLiteral(0, REG_BLDCNT)
+    .movImm(1, 0xff)
+    .strhImm(1, 0, 0)
+    .ldrLiteral(0, REG_BLDY)
+    .movImm(1, 3)
+    .strhImm(1, 0, 0)
+    .b('tw_done')
+
+    // --- Phase 3: Fade-Out (states 16..20 -> BLDY 3..15, then tear-free restore or proxy ChangeMon) ---
+    .label('tw_fade_out')
+    .bl('apply_eviv_dispcnt')
+    .movLo(1, 5)
+    .subImm8(1, 15) // 1..5
+    .movImm(2, 3)
+    .mul(1, 2) // 3,6,9,12,15
+    .ldrLiteral(0, REG_BLDCNT)
+    .movImm(2, 0xff)
+    .strhImm(2, 0, 0)
+    .ldrLiteral(0, REG_BLDY)
+    .strhImm(1, 0, 0)
+    .addImm8(5, 1)
+    .ldrLiteral(0, EWRAM_ANIM_STATE)
+    .strbImm(5, 0, 0)
+    .cmpImm(5, 21)
+    .beq('tw_do_restore')
+    .b('tw_done')
+    .label('tw_do_restore')
+    // Lock 100% black (BLDY=16) before restoring 20KB BG0 CharBase + 2KB MapBase + BG0CNT + DISPCNT tear-free!
+    .ldrLiteral(0, REG_BLDY)
+    .movImm(1, 16)
+    .strhImm(1, 0, 0)
+    .ldrLiteral(0, EWRAM_BG0CNT_SAVED)
+    .ldrhImm(5, 0, 0)
+    .lsrImm(0, 5, 2)
+    .movImm(1, 3)
+    .andReg(0, 1)
+    .lslImm(0, 0, 14)
+    .ldrLiteral(1, GBA_VRAM)
+    .addReg(0, 0, 1)
+    .ldrLiteral(1, EWRAM_CHAR_BACKUP)
+    .movImm(2, 0x14)
+    .lslImm(2, 2, 8) // 0x1400 words = 20 KB = 640 tiles
+    .bl('copy_u32')
+    .lsrImm(0, 5, 8)
+    .movImm(1, 0x1f)
+    .andReg(0, 1)
+    .lslImm(0, 0, 11)
+    .ldrLiteral(1, GBA_VRAM)
+    .addReg(0, 0, 1)
+    .ldrLiteral(1, EWRAM_MAP_BACKUP)
+    .movImm(2, 0x02)
+    .lslImm(2, 2, 8) // 0x0200 words = 2 KB
+    .bl('copy_u32')
+    .ldrLiteral(0, REG_BG0CNT)
+    .strhImm(5, 0, 0)
+    .ldrLiteral(0, EWRAM_DISPCNT_SAVED)
+    .ldrhImm(1, 0, 0)
+    .ldrLiteral(0, REG_DISPCNT)
+    .strhImm(1, 0, 0);
+
+  if (ns.summaryChangeMon) {
+    asm
+      // Check if this fade-out was triggered by DPAD_UP/DOWN scroll!
+      .ldrLiteral(0, EWRAM_SCROLL_DELTA)
+      .ldrbImm(5, 0, 0)
+      .cmpImm(5, 0)
+      .beq('tw_exit_fadeback')
+      // Clear SCROLL_DELTA and invoke Ruby's native SummaryScreen_ChangeMon(taskId, delta)
+      .movImm(1, 0)
+      .strbImm(1, 0, 0)
+      .movImm(1, 1)
+      .cmpImm(5, 1)
+      .beq('tw_call_chgmon')
+      .negReg(1, 1) // r1 = -1 (DPAD_UP)
+      .label('tw_call_chgmon')
+      .movLo(0, 4) // r0 = taskId
+      .blxLong(ns.summaryChangeMon)
+      // Check if gTasks[taskId].func changed (Ruby accepted switch to another Pokémon/Egg!)
+      .lslImm(0, 4, 2)
+      .addReg(0, 0, 4)
+      .lslImm(0, 0, 3) // taskId * 40
+      .ldrLiteral(1, ns.gTasks)
+      .addReg(5, 0, 1) // r5 = &gTasks[taskId]
+      .ldrImm(0, 5, 0)
+      .ldrLabel(1, 'task_ev_iv_wait', true)
+      .cmpReg(0, 1)
+      .beq('tw_no_other_mon')
+      // Wrap Ruby's Task_SwitchMon in task_ev_iv_switch_proxy so ZERO vanilla frames can EVER flash!
+      .ldrLiteral(1, EWRAM_ORIG_SWITCH_FUNC)
+      .strImm(0, 1, 0)
+      .ldrLabel(1, 'task_ev_iv_switch_proxy', true)
+      .strImm(1, 5, 0)
+      // Lock full dark + hide BG1/BG2 immediately on this frame too!
+      .ldrLiteral(0, REG_BLDCNT)
+      .movImm(1, 0xff)
+      .strhImm(1, 0, 0)
+      .ldrLiteral(0, REG_BLDY)
+      .movImm(1, 16)
+      .strhImm(1, 0, 0)
+      .bl('apply_eviv_dispcnt')
+      .b('tw_done')
+      // Only 1 Pokémon in party (or boundary) -> silently re-open current EV-IV screen cleanly!
+      .label('tw_no_other_mon')
+      .ldrLiteral(0, EWRAM_SILENT_OPEN)
+      .movImm(1, 1)
+      .strbImm(1, 0, 0)
+      .movLo(0, 4)
+      .bl('open_ev_iv_window')
+      .b('tw_done')
+      .label('tw_exit_fadeback');
+  }
+
+  asm
+    .ldrLiteral(0, EWRAM_ANIM_STATE)
+    .movImm(1, 22)
+    .strbImm(1, 0, 0)
+    .b('tw_done')
+
+    // --- Phase 4: Fade-Back into Summary Screen (states 22..26 -> BLDY 12,9,6,3,0) ---
+    .label('tw_fade_back')
+    .cmpImm(5, 26)
+    .bcs('tw_restore_task')
+    .movImm(1, 26)
+    .subReg(1, 1, 5) // 4,3,2,1
+    .movImm(2, 3)
+    .mul(1, 2) // 12,9,6,3
+    .ldrLiteral(0, REG_BLDCNT)
+    .movImm(2, 0xff)
+    .strhImm(2, 0, 0)
+    .ldrLiteral(0, REG_BLDY)
+    .strhImm(1, 0, 0)
+    .addImm8(5, 1)
+    .ldrLiteral(0, EWRAM_ANIM_STATE)
+    .strbImm(5, 0, 0)
+    .b('tw_done')
+
+    .label('tw_restore_task')
+    .ldrLiteral(0, REG_BLDY)
     .movImm(1, 0)
-    .movImm(2, 29)
-    .movImm(3, 1)
-    .blxLong(ns.menuEraseWindowRect)
-    // Redraw full Page 2 (labels + stats + "(A) EV-IV") for current Party or PC mon
-    .subSp(0x68)
-    .movHi(0, 13) // r0 = sp
-    .blxLong(ns.summaryGetCurrentMon)
-    .movHi(0, 13) // r0 = sp
-    .blxLong(ns.summaryEnterSkills)
-    .addSp(0x68)
+    .strhImm(1, 0, 0)
+    .ldrLiteral(0, EWRAM_BLDCNT_SAVED)
+    .ldrhImm(1, 0, 0)
+    .ldrLiteral(0, REG_BLDCNT)
+    .strhImm(1, 0, 0)
     // Restore gTasks[taskId].func = SummaryScreenHandleKeyInput | 1
     .lslImm(0, 4, 2)
     .addReg(0, 0, 4)
@@ -817,13 +1128,71 @@ export function patchRubyRomBinary(
     .addReg(0, 0, 1)
     .ldrLiteral(1, (ns.summaryHandleInput | 1) >>> 0)
     .strImm(1, 0, 0)
-    .label('wait_done')
-    .pop(R4, true)
+
+    .label('tw_done')
+    .pop(R4 | R5, true)
     .flushLiteralPool();
 
   // =========================================================================
+  // 6b. PROXY TASK: task_ev_iv_switch_proxy(u8 taskId)
+  //     Steps Ruby's Task_SwitchMon while keeping screen cleanly locked dark
+  //     (ZERO vanilla Summary Screen flash!) and re-opens EV-IV on the EXACT
+  //     same frame Task_SwitchMon finishes!
+  // =========================================================================
+  if (ns.summaryChangeMon) {
+    asm
+      .label('task_ev_iv_switch_proxy')
+      .push(R4 | R5, true)
+      .lslImm(0, 0, 24)
+      .lsrImm(4, 0, 24) // r4 = taskId
+      .lslImm(0, 4, 2)
+      .addReg(0, 0, 4)
+      .lslImm(0, 0, 3) // taskId * 40
+      .ldrLiteral(1, ns.gTasks)
+      .addReg(5, 0, 1) // r5 = &gTasks[taskId]
+      // Restore origFunc into gTasks[taskId].func and call origFunc(taskId)
+      .ldrLiteral(0, EWRAM_ORIG_SWITCH_FUNC)
+      .ldrImm(3, 0, 0)
+      .strImm(3, 5, 0)
+      .movHi(12, 3)
+      .movLo(0, 4)
+      .bl('call_ip_stub')
+      // Check if Ruby finished switching (gTasks[taskId].func == SummaryScreenHandleKeyInput | 1)
+      .ldrImm(0, 5, 0)
+      .ldrLiteral(1, (ns.summaryHandleInput | 1) >>> 0)
+      .cmpReg(0, 1)
+      .beq('tsp_finished')
+      // Still switching -> keep wrapping and lock dark + hide BG1/BG2 before VBlank!
+      .ldrLiteral(1, EWRAM_ORIG_SWITCH_FUNC)
+      .strImm(0, 1, 0)
+      .ldrLabel(1, 'task_ev_iv_switch_proxy', true)
+      .strImm(1, 5, 0)
+      .ldrLiteral(0, REG_BLDCNT)
+      .movImm(1, 0xff)
+      .strhImm(1, 0, 0)
+      .ldrLiteral(0, REG_BLDY)
+      .movImm(1, 16)
+      .strhImm(1, 0, 0)
+      .bl('apply_eviv_dispcnt')
+      .b('tsp_done')
+      .label('tsp_finished')
+      // Finished! Re-open EV-IV screen IMMEDIATELY in this exact same frame (zero gap!)
+      .ldrLiteral(0, EWRAM_SILENT_OPEN)
+      .movImm(1, 1)
+      .strbImm(1, 0, 0)
+      .movLo(0, 4)
+      .bl('open_ev_iv_window')
+      .label('tsp_done')
+      .pop(R4 | R5, true)
+      .flushLiteralPool();
+  }
+
+  // =========================================================================
   // 7. RENDERER: open_ev_iv_window(u8 taskId)
-  //    Stack frame (0x88 = 136 bytes):
+  //    Full 240x160 edge-to-edge native layout keeping the REAL animated Pokémon/Egg
+  //    OBJ sprite framed on the left (X=4..80, Y=32..96) + Nature/Friendship/Hatch Steps
+  //    below it + clean BS/EV/IV stats table on the right (X=84..240)!
+  //    Stack frame (0xA8 = 168 bytes):
   //      [sp+0x00..0x63] struct Pokemon (100B)
   //      [sp+0x64] taskId
   //      [sp+0x68] species
@@ -833,60 +1202,191 @@ export function patchRubyRomBinary(
   //      [sp+0x78] totIV
   //      [sp+0x7C] hpTypeBits
   //      [sp+0x80] hpPowerBits
+  //      [sp+0x84..0x93] nickname buffer (16B)
+  //      [sp+0x94] isEgg (0 or 1)
+  //      [sp+0x98] isCensored (1 if isEgg && enableEggCensor)
+  //      [sp+0x9C] friendshipPct (0..100) OR eggHatchSteps (cycles * 255)
   // =========================================================================
   asm
     .label('open_ev_iv_window')
     .push(R4 | R5 | R6 | R7, true)
-    .subSp(0x88)
+    .subSp(0xa8)
     .strSp(0, 0x64) // save taskId
-    // Copy current Party/PC mon into [sp+0x00]
-    .movHi(0, 13)
-    .blxLong(ns.summaryGetCurrentMon);
+    // Check & clear EWRAM_SILENT_OPEN -> store in [sp+0xA0]
+    .ldrLiteral(0, EWRAM_SILENT_OPEN)
+    .ldrbImm(1, 0, 0)
+    .strSp(1, 0xa0)
+    .movImm(2, 0)
+    .strbImm(2, 0, 0);
 
-  if (options.enableEggCensor) {
+  // Play crisp window-open sound effect (SE_WIN_OPEN = 6) only on fresh open (not Up/Down scroll)
+  if (ns.playSE) {
     asm
-      .movHi(0, 13)
-      .movImm(1, 45) // MON_DATA_IS_EGG
-      .movImm(2, 0)
-      .blxLong(ns.getMonData)
-      .cmpImm(0, 0)
-      .beq('oei_not_egg')
-      .b('oei_exit')
-      .label('oei_not_egg');
+      .cmpImm(1, 0)
+      .bne('oei_skip_se')
+      .movImm(0, 6) // SE_WIN_OPEN
+      .blxLong(ns.playSE)
+      .label('oei_skip_se');
   }
 
-  // A. Cleanly erase BG0 right card area (X=11..29, Y=2..19) — zero border tile artifacts!
   asm
-    .movImm(0, 11)
-    .movImm(1, 2)
+    // Copy current Party/PC mon into [sp+0x00]
+    .movHi(0, 13)
+    .blxLong(ns.summaryGetCurrentMon)
+    // Check MON_DATA_IS_EGG (45) -> [sp+0x94] and isCensored -> [sp+0x98]
+    .movHi(0, 13)
+    .movImm(1, 45)
+    .movImm(2, 0)
+    .blxLong(ns.getMonData)
+    .cmpImm(0, 0)
+    .beq('oei_egg_zero')
+    .movImm(0, 1)
+    .label('oei_egg_zero')
+    .strSp(0, 0x94);
+
+  if (options.enableEggCensor) {
+    asm.strSp(0, 0x98); // isCensored = isEgg
+  } else {
+    asm.movImm(1, 0).strSp(1, 0x98); // isCensored = 0 (reveal Egg stats)
+  }
+
+  asm
+    // Read MON_DATA_FRIENDSHIP (32): for Egg -> cycles * 255 steps; for Mon -> (val * 100) / 255 %
+    .movHi(0, 13)
+    .movImm(1, 32) // MON_DATA_FRIENDSHIP
+    .movImm(2, 0)
+    .blxLong(ns.getMonData)
+    .ldrSp(1, 0x94) // isEgg
+    .cmpImm(1, 0)
+    .beq('oei_calc_friend')
+    .movImm(1, 255)
+    .mul(0, 1) // remaining hatch steps = eggCycles * 255
+    .b('oei_store_metric')
+    .label('oei_calc_friend')
+    .movImm(1, 100)
+    .mul(0, 1)
+    .movImm(1, 255)
+    .bl('udivmod') // r0 = (friendship * 100) / 255
+    .label('oei_store_metric')
+    .strSp(0, 0x9c)
+
+    // A. Save original REG_DISPCNT, REG_BG0CNT & REG_BLDCNT ONLY on fresh open (keep originals intact during scroll!)
+    .ldrSp(1, 0xa0) // silentOpen?
+    .cmpImm(1, 0)
+    .bne('oei_reuse_saved_regs')
+    .ldrLiteral(0, REG_DISPCNT)
+    .ldrhImm(1, 0, 0)
+    .ldrLiteral(2, EWRAM_DISPCNT_SAVED)
+    .strhImm(1, 2, 0)
+    .ldrLiteral(0, REG_BG0CNT)
+    .ldrhImm(5, 0, 0) // r5 = original REG_BG0CNT
+    .ldrLiteral(2, EWRAM_BG0CNT_SAVED)
+    .strhImm(5, 2, 0)
+    .ldrLiteral(0, REG_BLDCNT)
+    .ldrhImm(1, 0, 0)
+    .ldrLiteral(2, EWRAM_BLDCNT_SAVED)
+    .strhImm(1, 2, 0)
+    .b('oei_apply_dim')
+    .label('oei_reuse_saved_regs')
+    .ldrLiteral(2, EWRAM_BG0CNT_SAVED)
+    .ldrhImm(5, 2, 0) // r5 = saved original REG_BG0CNT
+    .label('oei_apply_dim')
+    .ldrLiteral(0, REG_BLDCNT)
+    .movImm(1, 0xff)
+    .strhImm(1, 0, 0) // REG_BLDCNT = 0x00FF (fade to black)
+    .ldrLiteral(0, REG_BLDY)
+    .movImm(1, 16)
+    .strhImm(1, 0, 0) // hold 100% black while backing up VRAM & rendering all 10 rows
+    .bl('apply_eviv_dispcnt')
+    // Backup BG0 MapBase (2KB) & CharBase (20KB = 640 tiles) using saved r5 = REG_BG0CNT
+    .lsrImm(1, 5, 8)
+    .movImm(0, 0x1f)
+    .andReg(1, 0)
+    .lslImm(1, 1, 11)
+    .ldrLiteral(0, GBA_VRAM)
+    .addReg(1, 1, 0)
+    .ldrLiteral(0, EWRAM_MAP_BACKUP)
+    .movImm(2, 0x02)
+    .lslImm(2, 2, 8) // 512 words = 2 KB
+    .bl('copy_u32')
+    .lsrImm(1, 5, 2)
+    .movImm(0, 3)
+    .andReg(1, 0)
+    .lslImm(1, 1, 14)
+    .ldrLiteral(0, GBA_VRAM)
+    .addReg(1, 1, 0)
+    .ldrLiteral(0, EWRAM_CHAR_BACKUP)
+    .movImm(2, 0x14)
+    .lslImm(2, 2, 8) // 5120 words = 20 KB = 640 tiles
+    .bl('copy_u32')
+    // Clear entire 30x20 BG0 screen cleanly
+    .movImm(0, 0)
+    .movImm(1, 0)
     .movImm(2, 29)
     .movImm(3, 19)
     .blxLong(ns.menuEraseWindowRect)
-    // B. Swap top-right prompt to "(B) SALIR" / "(B) BACK"
-    .movImm(0, 20)
-    .movImm(1, 0)
-    .movImm(2, 29)
-    .movImm(3, 1)
-    .blxLong(ns.menuEraseWindowRect)
-    .ldrLabel(0, 'str_B_EXIT')
-    .movImm(1, 0x0d)
-    .movImm(2, 21)
-    .movImm(3, 0)
-    .blxLong(ns.summaryPrintColoredText)
-    // C. Print Column Header ("STAT   BS   EV   IV") at (11, 4) on solid light-gray bar
+
+    // B. Row 0 (Y=0): Top Title Bar ("POKÉMON EV-IV          (B) SALIR") — White on Ruby Teal (0x02)
     .ldrLiteral(0, ns.gStringVar1)
-    .movImm(1, 0x02) // dark charcoal text
-    .movImm(2, 0x03) // soft light-gray opaque bar
-    .movImm(3, 0x0d) // white highlight shadow
+    .movImm(1, 0x0d)
+    .movImm(2, 0x02)
+    .movImm(3, 0x0e)
     .bl('begin_row')
+    .ldrLabel(1, 'str_TitleBar')
+    .bl('copy_str')
+    .movImm(1, 172)
+    .bl('append_tab')
+    .ldrLabel(1, 'str_B_EXIT')
+    .bl('copy_str')
+    .bl('end_row')
+    .ldrLiteral(0, ns.gStringVar1)
+    .movImm(1, 0)
+    .movImm(2, 0)
+    .blxLong(ns.menuPrintText)
+
+    // Mid-function literal pool flush #1
+    .b('oei_after_pool1')
+    .flushLiteralPool()
+    .label('oei_after_pool1')
+
+    // C. Row 1 (Y=2): Sub-Header ("<NICKNAME / HUEVO>      BS    EV    IV") — White on Slate (0x0E)
+    .ldrLiteral(0, ns.gStringVar1)
+    .movImm(1, 0x0d)
+    .movImm(2, 0x0e)
+    .movImm(3, 0x02)
+    .bl('begin_row')
+    .movLo(7, 0)
+    .ldrSp(0, 0x94) // isEgg
+    .cmpImm(0, 0)
+    .beq('oei_fetch_nick')
+    .movLo(0, 7)
+    .ldrLabel(1, 'str_EGG')
+    .bl('copy_str')
+    .b('oei_col_hdr')
+    .label('oei_fetch_nick')
+    .movHi(0, 13)
+    .movImm(1, 2) // MON_DATA_NICKNAME
+    .movHi(2, 13)
+    .addImm8(2, 0x84)
+    .blxLong(ns.getMonData)
+    .movHi(0, 13)
+    .addImm8(0, 0x8e)
+    .movImm(1, 0xff)
+    .strbImm(1, 0, 0)
+    .movLo(0, 7)
+    .movHi(1, 13)
+    .addImm8(1, 0x84)
+    .bl('copy_str')
+    .label('oei_col_hdr')
     .ldrLabel(1, 'str_ColHeader')
     .bl('copy_str')
     .bl('end_row')
     .ldrLiteral(0, ns.gStringVar1)
-    .movImm(1, 11)
-    .movImm(2, 4)
+    .movImm(1, 0)
+    .movImm(2, 2)
     .blxLong(ns.menuPrintText)
-    // D. Fetch species & nature = personality % 25
+
+    // Fetch Species ([sp+0x68]) & Nature ([sp+0x6C])
     .movHi(0, 13)
     .movImm(1, 11) // MON_DATA_SPECIES
     .movImm(2, 0)
@@ -898,42 +1398,129 @@ export function patchRubyRomBinary(
     .blxLong(ns.getMonData)
     .movImm(1, 25)
     .bl('udivmod')
-    .strSp(1, 0x6c) // nature = remainder (0..24)
-    // E. Zero accumulators
+    .strSp(1, 0x6c)
+
+    // D. Zero accumulators
     .movImm(0, 0)
     .strSp(0, 0x70) // totBS
     .strSp(0, 0x74) // totEV
     .strSp(0, 0x78) // totIV
     .strSp(0, 0x7c) // hpTypeBits
     .strSp(0, 0x80) // hpPowerBits
-    // F. Loop r4 = 0..5 for HP, ATK, DEF, SPA, SPD, SPE
+
+    // E. Loop r4 = 0..5 -> Rows Y = 4, 6, 8, 10, 12, 14
+    //    Left (X=0..84): White Sprite Card behind real Pokémon/Egg OBJ (Y=4..11) + Nature/Friendship or Hatch Steps (Y=12..15)
+    //    Right (X=84..240): Solid White Stats Table (PS/ATQ/DEF/AT.E/DF.E/VEL | BS | EV | IV)
     .movImm(4, 0)
     .label('stat_loop')
-    // Load baseOff (r5) & natIdx (r6) from stat_row_table[r4 * 2]
     .ldrLabel(0, 'stat_row_table')
     .lslImm(1, 4, 1)
     .addReg(0, 0, 1)
     .ldrbImm(5, 0, 0) // r5 = baseOff (0..5)
     .ldrbImm(6, 0, 1) // r6 = natIdx (0..4 or 0xFF)
-    // Begin solid pure-white stat row with native small font + 4px left margin
     .ldrLiteral(0, ns.gStringVar1)
-    .movImm(1, 0x02) // dark charcoal text
-    .movImm(2, 0x0d) // pure solid white opaque row
-    .movImm(3, 0x03) // soft light-gray shadow
+    .cmpImm(4, 4)
+    .bcs('sl_left_info')
+    // Rows 0..3 (Y=4,6,8,10): [0..4 Slate frame][4..80 Pure White sprite box][80..84 Slate divider]
+    .movImm(1, 0x02)
+    .movImm(2, 0x0e)
+    .movImm(3, 0x03)
+    .bl('append_color')
+    .movImm(1, 4)
+    .bl('append_tab')
+    .movImm(1, 0x02)
+    .movImm(2, 0x0d)
+    .movImm(3, 0x03)
+    .bl('append_color')
+    .movImm(1, 80)
+    .bl('append_tab')
+    .movImm(1, 0x02)
+    .movImm(2, 0x0e)
+    .movImm(3, 0x03)
+    .bl('append_color')
+    .b('sl_right_start')
+
+    // Rows 4..5 (Y=12,14): Left Slate Info Box under the sprite
+    .label('sl_left_info')
+    .movImm(1, 0x0d) // white text
+    .movImm(2, 0x0e) // slate card
+    .movImm(3, 0x02) // dark shadow
     .bl('begin_row')
-    // Copy stat label into cursor
+    .movLo(7, 0)
+    .cmpImm(4, 4)
+    .bne('sl_left_row5')
+    // Row 4 (Y=12): Egg -> "PASOS:" / "STEPS:", Mon -> Nature name
+    .ldrSp(0, 0x94) // isEgg
+    .cmpImm(0, 0)
+    .beq('sl_left_nat')
+    .movLo(0, 7)
+    .ldrLabel(1, 'str_STEPS_LBL')
+    .bl('copy_str')
+    .b('sl_right_start')
+    .label('sl_left_nat')
+    .ldrSp(0, 0x6c) // nature (0..24)
+    .lslImm(0, 0, 2)
+    .ldrLiteral(1, ns.gNatureNamePointers)
+    .ldrReg(1, 1, 0)
+    .movLo(0, 7)
+    .bl('copy_str')
+    .b('sl_right_start')
+
+    // Row 5 (Y=14): Egg -> "<steps>", Mon -> "FEL:<pct>%"
+    .label('sl_left_row5')
+    .ldrSp(0, 0x94) // isEgg
+    .cmpImm(0, 0)
+    .beq('sl_left_fel')
+    .movLo(0, 7)
+    .ldrSp(1, 0x9c) // hatch steps
+    .blxLong(ns.convertIntToDecimalString)
+    .b('sl_right_start')
+    .label('sl_left_fel')
+    .movLo(0, 7)
+    .ldrLabel(1, 'str_FEL_PREFIX')
+    .bl('copy_str')
+    .ldrSp(1, 0x9c) // friendship %
+    .blxLong(ns.convertIntToDecimalString)
+    .movImm(1, 0x5b) // '%'
+    .strbImm(1, 0, 0)
+    .addImm8(0, 1)
+
+    // Mid-loop literal pool flush #2 (jumped over cleanly)
+    .b('sl_right_start')
+    .flushLiteralPool()
+
+    // Transition to Right White Stats Table at X=84, text starts at X=88
+    .label('sl_right_start')
+    .movImm(1, 84)
+    .bl('append_tab')
+    .movImm(1, 0x02) // teal-blue crisp text
+    .movImm(2, 0x0d) // pure white opaque stat card
+    .movImm(3, 0x03) // soft shadow
+    .bl('append_color')
+    .movImm(1, 88)
+    .bl('append_tab')
+    // Stat short label (PS/ATQ/DEF/AT.E/DF.E/VEL or HP/ATK/DEF/SPA/SPD/SPE)
     .ldrLabel(2, 'stat_label_ptrs')
     .lslImm(1, 4, 2)
-    .ldrReg(1, 2, 1) // r1 = stat_label_ptrs[r4]
+    .ldrReg(1, 2, 1)
     .bl('copy_str')
-    .movLo(7, 0) // r7 = string cursor
+    .movLo(7, 0)
+    // If censored Egg -> draw "?   ?   ?" and skip stat math
+    .ldrSp(0, 0x98)
+    .cmpImm(0, 0)
+    .beq('sl_real_stats')
+    .movLo(0, 7)
+    .bl('append_qmarks')
+    .b('sl_finish_row')
+
+    .label('sl_real_stats')
     // Append Nature '+' or '-' if natIdx != 0xFF
     .cmpImm(6, 0xff)
     .beq('skip_nat_mark')
-    .ldrSp(0, 0x6c) // nature
+    .ldrSp(0, 0x6c)
     .movImm(1, 5)
     .mul(0, 1)
-    .addReg(0, 0, 6) // nature*5 + natIdx
+    .addReg(0, 0, 6)
     .ldrLiteral(1, ns.gNatureStatTable)
     .ldrbReg(0, 1, 0)
     .cmpImm(0, 1)
@@ -949,52 +1536,52 @@ export function patchRubyRomBinary(
     .strbImm(1, 7, 0)
     .addImm8(7, 1)
     .label('skip_nat_mark')
-    // Base Stat (right-aligned column at px=52)
-    .ldrSp(0, 0x68) // species
+    // Base Stat (right-aligned at px=134)
+    .ldrSp(0, 0x68)
     .movImm(1, 28)
     .mul(0, 1)
     .ldrLiteral(1, ns.gBaseStats)
     .addReg(0, 0, 1)
-    .ldrbReg(2, 0, 5) // r2 = bsVal
+    .ldrbReg(2, 0, 5)
     .ldrSp(1, 0x70)
     .addReg(1, 1, 2)
-    .strSp(1, 0x70) // totBS += bsVal
+    .strSp(1, 0x70)
     .movLo(0, 7)
-    .movImm(1, 52)
+    .movImm(1, 134)
     .bl('append_num_r')
     .movLo(7, 0)
-    // EV (right-aligned column at px=86)
-    .movHi(0, 13) // sp = mon
+    // EV (right-aligned at px=170)
+    .movHi(0, 13)
     .movLo(1, 5)
     .addImm8(1, 26) // MON_DATA_HP_EV + baseOff
     .movImm(2, 0)
-    .blxLong(ns.getMonData) // r0 = evVal
+    .blxLong(ns.getMonData)
     .ldrSp(2, 0x74)
     .addReg(2, 2, 0)
-    .strSp(2, 0x74) // totEV += evVal
-    .movLo(2, 0) // r2 = evVal
+    .strSp(2, 0x74)
+    .movLo(2, 0)
     .movLo(0, 7)
-    .movImm(1, 86)
+    .movImm(1, 170)
     .bl('append_num_r')
     .movLo(7, 0)
-    // IV (right-aligned column at px=120) + Hidden Power bit accumulation
+    // IV (right-aligned at px=206) + Hidden Power bits
     .movHi(0, 13)
     .movLo(1, 5)
     .addImm8(1, 39) // MON_DATA_HP_IV + baseOff
     .movImm(2, 0)
-    .blxLong(ns.getMonData) // r0 = ivVal
-    .movLo(6, 0) // r6 = ivVal
+    .blxLong(ns.getMonData)
+    .movLo(6, 0)
     .ldrSp(2, 0x78)
     .addReg(2, 2, 6)
-    .strSp(2, 0x78) // totIV += ivVal
-    // Hidden Power Type bit: (ivVal & 1) << baseOff
+    .strSp(2, 0x78)
+    // Hidden Power Type bit
     .movImm(1, 1)
     .andReg(1, 6)
     .lslReg(1, 5)
     .ldrSp(2, 0x7c)
     .orrReg(2, 1)
     .strSp(2, 0x7c)
-    // Hidden Power Power bit: ((ivVal >> 1) & 1) << baseOff
+    // Hidden Power Power bit
     .lsrImm(1, 6, 1)
     .movImm(2, 1)
     .andReg(1, 2)
@@ -1002,67 +1589,85 @@ export function patchRubyRomBinary(
     .ldrSp(2, 0x80)
     .orrReg(2, 1)
     .strSp(2, 0x80)
-    // Format IV + close opaque row cleanly
     .movLo(0, 7)
-    .movImm(1, 120)
+    .movImm(1, 206)
     .movLo(2, 6)
     .bl('append_num_r')
+
+    .label('sl_finish_row')
     .bl('end_row')
-    // Print row at (11, 6 + r4 * 2)
+    // Print stat row at (0, 4 + r4 * 2)
     .ldrLiteral(0, ns.gStringVar1)
-    .movImm(1, 11)
+    .movImm(1, 0)
     .lslImm(2, 4, 1)
-    .addImm8(2, 6)
+    .addImm8(2, 4)
     .blxLong(ns.menuPrintText)
-    // Next stat row
     .addImm8(4, 1)
     .cmpImm(4, 6)
     .bcs('stat_loop_done')
     .b('stat_loop')
     .label('stat_loop_done')
 
-    // G. Print TOTAL row at (11, 18) on solid light-gray footer bar
+    // Mid-function literal pool flush #3
+    .b('oei_after_pool3')
+    .flushLiteralPool()
+    .label('oei_after_pool3')
+
+    // F. Row 8 (Y=16): TOTAL bar on Slate (0x0E) — left 0..84 stays clear for Poké Ball OBJ icon!
     .ldrLiteral(0, ns.gStringVar1)
-    .movImm(1, 0x02) // dark text
-    .movImm(2, 0x03) // soft light-gray opaque bar
-    .movImm(3, 0x0d) // white highlight
+    .movImm(1, 0x0d)
+    .movImm(2, 0x0e)
+    .movImm(3, 0x02)
     .bl('begin_row')
+    .movImm(1, 88)
+    .bl('append_tab')
     .ldrLabel(1, 'str_TOT')
     .bl('copy_str')
-    .movImm(1, 52)
+    .movLo(7, 0)
+    .ldrSp(0, 0x98) // isCensored
+    .cmpImm(0, 0)
+    .beq('tot_real')
+    .movLo(0, 7)
+    .bl('append_qmarks')
+    .b('tot_print')
+    .label('tot_real')
+    .movLo(0, 7)
+    .movImm(1, 134)
     .ldrSp(2, 0x70)
     .bl('append_num_r')
-    .movImm(1, 86)
+    .movImm(1, 170)
     .ldrSp(2, 0x74)
     .bl('append_num_r')
-    .movImm(1, 120)
+    .movImm(1, 206)
     .ldrSp(2, 0x78)
     .bl('append_num_r')
+    .label('tot_print')
     .bl('end_row')
     .ldrLiteral(0, ns.gStringVar1)
-    .movImm(1, 11)
-    .movImm(2, 18)
+    .movImm(1, 0)
+    .movImm(2, 16)
     .blxLong(ns.menuPrintText)
 
-    // H. Print Top Banner at (11, 2): "<NatureName>   PO:<HPType> <HPPower>" (white on dark charcoal!)
+    // G. Row 9 (Y=18): Bottom Hidden Power Bar on Ruby Teal (0x02) — starts at X=24 to clear Poké Ball!
     .ldrLiteral(0, ns.gStringVar1)
-    .movImm(1, 0x0d) // crisp white text
-    .movImm(2, 0x02) // solid dark charcoal banner
-    .movImm(3, 0x0e) // dark gray shadow
+    .movImm(1, 0x0d)
+    .movImm(2, 0x02)
+    .movImm(3, 0x0e)
     .bl('begin_row')
-    .movLo(7, 0)
-    .ldrSp(0, 0x6c) // nature (0..24)
-    .lslImm(0, 0, 2)
-    .ldrLiteral(1, ns.gNatureNamePointers)
-    .ldrReg(1, 1, 0) // r1 = gNatureNamePointers[nature]
-    .movLo(0, 7)
-    .bl('copy_str')
-    .movImm(1, 64) // align Hidden Power cleanly at px=64
+    .movImm(1, 24)
     .bl('append_tab')
-    .ldrLabel(1, 'str_PO_PREFIX')
+    .ldrLabel(1, 'str_HP_FULL')
     .bl('copy_str')
     .movLo(7, 0)
-    // Compute Hidden Power Type ID: ((tBits * 15) / 63) -> skip TYPE_MYSTERY (9)
+    .ldrSp(0, 0x98) // isCensored
+    .cmpImm(0, 0)
+    .beq('hp_real')
+    .movImm(1, 0xac) // '?'
+    .strbImm(1, 7, 0)
+    .addImm8(7, 1)
+    .movLo(0, 7)
+    .b('hp_print')
+    .label('hp_real')
     .ldrSp(0, 0x7c)
     .movImm(1, 15)
     .mul(0, 1)
@@ -1072,19 +1677,19 @@ export function patchRubyRomBinary(
     .bcc('hp_type_low')
     .addImm8(0, 1)
     .label('hp_type_low')
-    .addImm8(0, 1) // r0 = Gen 3 Type ID (1..8, 10..17)
-    .movImm(1, 7) // sizeof(gTypeNames[0]) = 7 bytes
+    .addImm8(0, 1) // Gen 3 Type ID (1..8, 10..17)
+    .movImm(1, 7) // sizeof(gTypeNames[0]) = 7
     .mul(0, 1)
     .ldrLiteral(1, ns.gTypeNames)
     .addReg(1, 0, 1)
     .movLo(0, 7)
     .bl('copy_str')
+    // Hidden Power Power at X=182
+    .movImm(1, 182)
+    .bl('append_tab')
+    .ldrLabel(1, 'str_PWR_PREFIX')
+    .bl('copy_str')
     .movLo(7, 0)
-    // Space before Power
-    .movImm(0, 0x00)
-    .strbImm(0, 7, 0)
-    .addImm8(7, 1)
-    // Compute Hidden Power Base Power: ((pBits * 40) / 63) + 30
     .ldrSp(0, 0x80)
     .movImm(1, 40)
     .mul(0, 1)
@@ -1094,14 +1699,26 @@ export function patchRubyRomBinary(
     .movLo(1, 0)
     .movLo(0, 7)
     .blxLong(ns.convertIntToDecimalString)
+    .label('hp_print')
     .bl('end_row')
-    // Print Row 0 at (11, 2)
     .ldrLiteral(0, ns.gStringVar1)
-    .movImm(1, 11)
-    .movImm(2, 2)
+    .movImm(1, 0)
+    .movImm(2, 18)
     .blxLong(ns.menuPrintText)
 
-    // I. Switch active task to Task_EvIvWindowWait | 1
+    // H. Start smooth fade-in (7 frames: 14->12..0 on fresh open; 5 frames: 12->10..0 on Up/Down switch)
+    .movImm(1, 7)
+    .movImm(3, 14)
+    .ldrSp(2, 0xa0) // silentOpen?
+    .cmpImm(2, 0)
+    .beq('oei_set_anim')
+    .movImm(1, 5) // linear 5-frame fade-in (12->10->8->6->4->2->0) after Up/Down switch!
+    .movImm(3, 12)
+    .label('oei_set_anim')
+    .ldrLiteral(0, REG_BLDY)
+    .strhImm(3, 0, 0)
+    .ldrLiteral(0, EWRAM_ANIM_STATE)
+    .strbImm(1, 0, 0)
     .ldrSp(4, 0x64) // taskId
     .lslImm(0, 4, 2)
     .addReg(0, 0, 4)
@@ -1111,24 +1728,27 @@ export function patchRubyRomBinary(
     .ldrLabel(1, 'task_ev_iv_wait', true)
     .strImm(1, 0, 0)
 
-    .label('oei_exit')
-    .addSp(0x88)
+    .addSp(0xa8)
     .pop(R4 | R5 | R6 | R7, true);
 
   // =========================================================================
   // 8. READ-ONLY GEN 3 STRINGS & STAT DESCRIPTOR TABLES
   // =========================================================================
   asm.addData('str_A_EV_IV', encodeGen3('(A) EV-IV'));
+  asm.addData('str_TitleBar', encodeGen3(isES ? 'POKÉMON EV-IV' : 'POKEMON EV-IV'));
   asm.addData('str_B_EXIT', encodeGen3(isES ? '(B) SALIR' : '(B) BACK'));
-  asm.addData('str_PO_PREFIX', encodeGen3(isES ? 'PO:' : 'HP:'));
+  asm.addData('str_EGG', encodeGen3(isES ? 'HUEVO' : 'EGG'));
+  asm.addData('str_STEPS_LBL', encodeGen3(isES ? 'PASOS:' : 'STEPS:'));
+  asm.addData('str_FEL_PREFIX', encodeGen3(isES ? 'FEL:' : 'HAP:'));
+  asm.addData('str_HP_FULL', encodeGen3(isES ? 'PODER OCULTO: ' : 'HIDDEN POWER: '));
+  asm.addData('str_PWR_PREFIX', encodeGen3(isES ? 'POT:' : 'PWR:'));
   asm.addData('str_TOT', encodeGen3('TOTAL'));
   asm.addData('str_ColHeader', [
-    ...encodeGen3('STAT', false),
-    0xfc, 0x13, 57,
+    0xfc, 0x13, 140,
     ...encodeGen3('BS', false),
-    0xfc, 0x13, 91,
+    0xfc, 0x13, 176,
     ...encodeGen3('EV', false),
-    0xfc, 0x13, 125,
+    0xfc, 0x13, 212,
     ...encodeGen3('IV', true),
   ]);
 
@@ -1164,7 +1784,7 @@ export function patchRubyRomBinary(
   // Build the 3 hook trampolines pointing into our assembled free-space payload
   const hooks: HookSiteRecord[] = [
     {
-      name: 'SummaryScreen_HandleInput (Botón A)',
+      name: 'SummaryScreen_HandleInput (Botón A + Huevos)',
       addr: ns.summaryHandleInput,
       fileOffset: ns.summaryHandleInput - 0x08000000,
       bytes: buildTrampoline(ns.summaryHandleInput, asm.getLabelGbaAddr('hook_summary_input')),
