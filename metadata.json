@@ -1,0 +1,6 @@
+{
+  "name": "RubyEV Workbench",
+  "description": "Ingeniería inversa para Pokémon Ruby (AXVE/AXVS) y adaptador del sistema EV/IV Display Screen de Acimut integrado al menú de resumen.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}

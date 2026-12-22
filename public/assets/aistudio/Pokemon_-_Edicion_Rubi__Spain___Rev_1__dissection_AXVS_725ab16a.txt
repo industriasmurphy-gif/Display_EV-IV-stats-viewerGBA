@@ -1,0 +1,136 @@
+=== RUBY DEEP ROM DISSECTION ===
+ROM: AXVS | Title: POKEMON RUBY | Rev: 1 | CRC32: B980FFF5 | Size: 16.0MB
+gBaseStats: 0x08203994 (verified)
+gNatureStatTable: 0x08201DEC (verified)
+ConvertIntToDecimalStringN: 0x08008E7C (reference)
+GetMonData: 0x0803CD2C (verified) | Bytes: 00 B5 03 1C 08 1C 37 38 09 28 41 D8 80 00 02 49
+SummarySkillsRange: 0x0809FD98..0x080A06A0
+FreeSpaceBlocks: 0x08700000(6144KB), 0x08EB1140(1340KB)
+
+--- Stat Cluster Candidates (16) ---
+#1 0x080A0198 | GetMonData=0x0803CD2C | stats=7/7 | HP+Max=true | EXP=true | SummaryReg=true | score=365 | BLs=[0x0807229C,0x080A2230,0x08072268,0x080A2180,0x080A1B50,0x0803CD2C,0x080A0E2C,0x080A0DC0,0x08006F3C,0x08072F60,0x080A0EB8,0x08072FEC]
+#2 0x080339BE | GetMonData=0x0803CD2C | stats=7/7 | HP+Max=true | EXP=true | SummaryReg=false | score=245 | BLs=[0x0803CD2C,0x08006B58]
+#3 0x08034270 | GetMonData=0x0803D3C8 | stats=7/7 | HP+Max=true | EXP=true | SummaryReg=false | score=245 | BLs=[0x0803D3C8]
+#4 0x08038516 | GetMonData=0x0803CD2C | stats=7/7 | HP+Max=true | EXP=true | SummaryReg=false | score=245 | BLs=[0x0803CD2C,0x08006B58]
+#5 0x08038D4C | GetMonData=0x0803D3C8 | stats=7/7 | HP+Max=true | EXP=true | SummaryReg=false | score=245 | BLs=[0x0803D3C8]
+
+--- ASM: GetMonData (0x0803CD2C) ---
+  0x0803CD2C  B500       push {lr}
+  0x0803CD2E  1C03       add r3, r0, #0
+  0x0803CD30  1C08       add r0, r1, #0
+  0x0803CD32  3837       sub r0, #0x37
+  0x0803CD34  2809       cmp r0, #0x09
+  0x0803CD36  D841       bhi 0x0803CDBC
+  0x0803CD38  0080       lsl r0, r0, #0x2
+  0x0803CD3A  4902       ldr r1, [pc, #0x08]  ; =0x0803CD48
+  0x0803CD3C  1840       add r0, r0, r1
+  0x0803CD3E  6800       ldr r0, [r0, #0x0]
+  0x0803CD40  4687       mov pc, r0
+  0x0803CD42  0000       lsl r0, r0, #0x0
+  0x0803CD44  CD48       ldmia r5!, {r3, r6}
+  0x0803CD46  0803       lsr r3, r0, #0x0
+
+--- ASM: SummaryScreen_PrintSkills (0x080A0198) ---
+  0x080A0198  B530       push {r4-r5, lr}
+  0x080A019A  1C05       add r5, r0, #0
+  0x080A019C  2400       mov r4, #0x00
+  0x080A019E  1C20       add r0, r4, #0
+  0x080A01A0  2101       mov r1, #0x01
+  0x080A01A2  F001 FCD5  bl 0x080A1B50
+  0x080A01A6  1C60       add r0, r4, #1
+  0x080A01A8  0600       lsl r0, r0, #0x18
+  0x080A01AA  0E04       lsr r4, r0, #0x18
+  0x080A01AC  2C04       cmp r4, #0x04
+  0x080A01AE  D9F6       bls 0x080A019E
+  0x080A01B0  1C28       add r0, r5, #0
+  0x080A01B2  210C       mov r1, #0x0C
+  0x080A01B4  F79C FDBA  bl 0x0803CD2C  ; call GetMonData
+  0x080A01B8  0400       lsl r0, r0, #0x10
+  0x080A01BA  0C00       lsr r0, r0, #0x10
+  0x080A01BC  210B       mov r1, #0x0B
+  0x080A01BE  2204       mov r2, #0x04
+  0x080A01C0  F000 FE34  bl 0x080A0E2C
+  0x080A01C4  1C28       add r0, r5, #0
+  0x080A01C6  F000 FDFB  bl 0x080A0DC0
+  0x080A01CA  4C3D       ldr r4, [pc, #0xF4]  ; =0x020231CC
+  0x080A01CC  1C28       add r0, r5, #0
+  0x080A01CE  2119       mov r1, #0x19
+  0x080A01D0  F79C FDAC  bl 0x0803CD2C  ; call GetMonData
+  0x080A01D4  1C01       add r1, r0, #0
+  0x080A01D6  1C20       add r0, r4, #0
+  0x080A01D8  F766 FEB0  bl 0x08006F3C
+  0x080A01DC  1C20       add r0, r4, #0
+  0x080A01DE  211D       mov r1, #0x1D  ; MON_DATA_SPEED_EV (29)
+  0x080A01E0  220E       mov r2, #0x0E
+  0x080A01E2  F7D2 FEBD  bl 0x08072F60
+  0x080A01E6  1C28       add r0, r5, #0
+  0x080A01E8  2117       mov r1, #0x17
+  0x080A01EA  2210       mov r2, #0x10
+  0x080A01EC  F000 FE64  bl 0x080A0EB8
+  0x080A01F0  1C28       add r0, r5, #0
+  0x080A01F2  213B       mov r1, #0x3B  ; MON_DATA_ATK (59)
+  0x080A01F4  F79C FD9A  bl 0x0803CD2C  ; call GetMonData
+  0x080A01F8  1C01       add r1, r0, #0
+  0x080A01FA  1C20       add r0, r4, #0
+  0x080A01FC  F766 FE9E  bl 0x08006F3C
+  0x080A0200  1C20       add r0, r4, #0
+  0x080A0202  2110       mov r1, #0x10
+  0x080A0204  2209       mov r2, #0x09
+  0x080A0206  2332       mov r3, #0x32
+  0x080A0208  F7D2 FEF0  bl 0x08072FEC
+  0x080A020C  1C28       add r0, r5, #0
+  0x080A020E  213C       mov r1, #0x3C  ; MON_DATA_DEF (60)
+  0x080A0210  F79C FD8C  bl 0x0803CD2C  ; call GetMonData
+  0x080A0214  1C01       add r1, r0, #0
+  0x080A0216  1C20       add r0, r4, #0
+  0x080A0218  F766 FE90  bl 0x08006F3C
+  0x080A021C  1C20       add r0, r4, #0
+  0x080A021E  2110       mov r1, #0x10
+
+--- Input Candidates (0x080A0B88, 0x0809E494, 0x0809E3D0, 0x0809E278, 0x0809CB78, 0x0809CA90, 0x0809C898, 0x0809C698) ---
+--- ASM: SummaryScreen_HandleInput (0x080A0B88) ---
+  0x080A0B88  B5F0       push {r4-r7, lr}
+  0x080A0B8A  4657       mov r7, r10
+  0x080A0B8C  464E       mov r6, r9
+  0x080A0B8E  4645       mov r5, r8
+  0x080A0B90  B4E0       push {r5-r7}
+  0x080A0B92  4680       mov r8, r0
+  0x080A0B94  210B       mov r1, #0x0B
+  0x080A0B96  F79C F8C9  bl 0x0803CD2C  ; call GetMonData
+  0x080A0B9A  1C04       add r4, r0, #0
+  0x080A0B9C  0424       lsl r4, r4, #0x10
+  0x080A0B9E  0C24       lsr r4, r4, #0x10
+  0x080A0BA0  4A2E       ldr r2, [pc, #0xB8]  ; =0x020231CC
+  0x080A0BA2  1C10       add r0, r2, #0
+  0x080A0BA4  210D       mov r1, #0x0D
+  0x080A0BA6  F001 FA73  bl 0x080A2090
+  0x080A0BAA  1C02       add r2, r0, #0
+  0x080A0BAC  26FC       mov r6, #0xFC
+  0x080A0BAE  7016       strb r6, [r2, #0x0]
+  0x080A0BB0  2711       mov r7, #0x11
+  0x080A0BB2  7057       strb r7, [r2, #0x1]
+  0x080A0BB4  2007       mov r0, #0x07
+  0x080A0BB6  7090       strb r0, [r2, #0x2]
+  0x080A0BB8  20BA       mov r0, #0xBA
+  0x080A0BBA  70D0       strb r0, [r2, #0x3]
+  0x080A0BBC  3204       add r2, #0x04
+  0x080A0BBE  200B       mov r0, #0x0B
+  0x080A0BC0  1C21       add r1, r4, #0
+  0x080A0BC2  4341       mul r1, r0
+  0x080A0BC4  4826       ldr r0, [pc, #0x98]  ; =0x081FBE8C
+  0x080A0BC6  1809       add r1, r1, r0
+  0x080A0BC8  1C10       add r0, r2, #0
+  0x080A0BCA  F766 F80B  bl 0x08006BE4
+  0x080A0BCE  1C02       add r2, r0, #0
+  0x080A0BD0  7016       strb r6, [r2, #0x0]
+  0x080A0BD2  2013       mov r0, #0x13
+  0x080A0BD4  4682       mov r10, r0
+  0x080A0BD6  7050       strb r0, [r2, #0x1]
+  0x080A0BD8  2050       mov r0, #0x50
+  0x080A0BDA  7090       strb r0, [r2, #0x2]
+  0x080A0BDC  20FF       mov r0, #0xFF
+  0x080A0BDE  4681       mov r9, r0
+  0x080A0BE0  70D0       strb r0, [r2, #0x3]
+  0x080A0BE2  4D1E       ldr r5, [pc, #0x78]  ; =0x020231CC
+  0x080A0BE4  1C28       add r0, r5, #0
+  0x080A0BE6  2100       mov r1, #0x00
