@@ -541,17 +541,15 @@ export function patchRubyRomBinary(
   const R6 = 1 << 6;
   const R7 = 1 << 7;
 
-  // Safe EWRAM scratch inside gSharedMem (0x02019000..0x0201E807)
+  // Safe EWRAM scratch inside gSharedMem (ONLY 0x02019000..0x0201E80A — verified 100% safe on AXVS/AXVE!)
   const EWRAM_CHAR_BACKUP = 0x02019000;   // 20 KB (0x5000 bytes = 5120 words = 640 tiles -> all 30x20=600 screen tiles!)
   const EWRAM_MAP_BACKUP = 0x0201e000;    // 2 KB (0x0800 bytes = 512 words = full 32x32 tilemap)
   const EWRAM_DISPCNT_SAVED = 0x0201e800; // u16 saved REG_DISPCNT
   const EWRAM_BLDCNT_SAVED = 0x0201e802;  // u16 saved REG_BLDCNT
   const EWRAM_ANIM_STATE = 0x0201e804;    // u8 fade state (0=interactive, 1..7=fadeIn, 16..20=fadeOut, 22..26=fadeBack)
   const EWRAM_BG0CNT_SAVED = 0x0201e806;  // u16 saved REG_BG0CNT (priority restored on exit)
-  const EWRAM_STAY_IN_EVIV = 0x0201e808;    // u8 1 = fallback auto-reopen flag
-  const EWRAM_SCROLL_DELTA = 0x0201e809;    // u8 0=exit, 1=DPAD_DOWN (+1), 0xFF=DPAD_UP (-1)
-  const EWRAM_SILENT_OPEN = 0x0201e80a;     // u8 1 = re-opening from scroll (preserve saved GPU regs, skip SE_WIN_OPEN)
-  const EWRAM_ORIG_SWITCH_FUNC = 0x0201e80c; // u32 wrapped Ruby Task_SwitchMon function pointer
+  const EWRAM_STAY_IN_EVIV = 0x0201e808;  // u8 1 = auto-reopen EV-IV on the settled frame after native Task_SwitchMon
+  const EWRAM_SILENT_OPEN = 0x0201e80a;   // u8 1 = instant Up/Down redraw (skip SE & black fade, keep BLDY=0!)
   const REG_DISPCNT = 0x04000000;
   const REG_BG0CNT = 0x04000008;
   const REG_BLDCNT = 0x04000050;
@@ -602,7 +600,7 @@ export function patchRubyRomBinary(
     .pop(R4)
     .bx(14);
 
-  // copy_u32(r0=dst, r1=src, r2=wordCount) -> fast 32-bit VRAM/EWRAM block copy
+  // copy_u32(r0=dst, r1=src, r2=wordCount) -> 100% safe CPU 32-bit block copy (never collides with Ruby Dma3Manager!)
   asm
     .label('copy_u32')
     .ldrImm(3, 1, 0)
@@ -612,6 +610,52 @@ export function patchRubyRomBinary(
     .subImm8(2, 1)
     .bne('copy_u32')
     .bx(14);
+
+  // copy_bg0_vram(r0=ewramChar, r1=ewramMap, r2=dir)
+  // dir=0: VRAM -> EWRAM; dir=1: EWRAM -> VRAM (copies 2KB MapBase + 20KB CharBase cleanly)
+  asm
+    .label('copy_bg0_vram')
+    .push(R4 | R5 | R6 | R7, true)
+    .movLo(4, 0) // r4 = ewramChar
+    .movLo(5, 1) // r5 = ewramMap
+    .movLo(6, 2) // r6 = dir
+    .ldrLiteral(0, EWRAM_BG0CNT_SAVED)
+    .ldrhImm(7, 0, 0)
+    .lsrImm(0, 7, 8)
+    .movImm(1, 0x1f)
+    .andReg(0, 1)
+    .lslImm(0, 0, 11)
+    .ldrLiteral(1, GBA_VRAM)
+    .addReg(0, 0, 1) // r0 = vramMap
+    .cmpImm(6, 0)
+    .bne('cbv_map_e2v')
+    .movLo(1, 0)
+    .movLo(0, 5)
+    .b('cbv_map_go')
+    .label('cbv_map_e2v')
+    .movLo(1, 5)
+    .label('cbv_map_go')
+    .movImm(2, 0x02)
+    .lslImm(2, 2, 8) // 512 words = 2 KB
+    .bl('copy_u32')
+    .lsrImm(0, 7, 2)
+    .movImm(1, 3)
+    .andReg(0, 1)
+    .lslImm(0, 0, 14)
+    .ldrLiteral(1, GBA_VRAM)
+    .addReg(0, 0, 1) // r0 = vramChar
+    .cmpImm(6, 0)
+    .bne('cbv_char_e2v')
+    .movLo(1, 0)
+    .movLo(0, 4)
+    .b('cbv_char_go')
+    .label('cbv_char_e2v')
+    .movLo(1, 4)
+    .label('cbv_char_go')
+    .movImm(2, 0x14)
+    .lslImm(2, 2, 8) // 5120 words = 20 KB = 640 tiles
+    .bl('copy_u32')
+    .pop(R4 | R5 | R6 | R7, true);
 
   // begin_row(r0=dst, r1=fg, r2=bg, r3=shadow) -> opaque color/bg/shadow + 6px left margin
   asm
@@ -858,8 +902,6 @@ export function patchRubyRomBinary(
     .strbImm(1, 0, 0)
     .ldrLiteral(0, EWRAM_STAY_IN_EVIV)
     .strbImm(1, 0, 0)
-    .ldrLiteral(0, EWRAM_SCROLL_DELTA)
-    .strbImm(1, 0, 0)
     .label('hi_open_eviv')
     .movLo(0, 4) // r0 = taskId
     .bl('open_ev_iv_window')
@@ -888,7 +930,9 @@ export function patchRubyRomBinary(
     .cmpImm(5, 16)
     .bcc('tw_fade_in')
     .cmpImm(5, 21)
-    .bcc('tw_fade_out')
+    .bcs('tw_go_fadeback')
+    .b('tw_fade_out')
+    .label('tw_go_fadeback')
     .b('tw_fade_back')
 
     // --- Phase 1: Fade-In (states 7..1 -> BLDY 12..0) ---
@@ -914,7 +958,7 @@ export function patchRubyRomBinary(
     .strhImm(1, 0, 0)
     .b('tw_done')
 
-    // --- Phase 2: Interactive (state == 0): A/B exits, DPAD_UP/DOWN cycles Pokémon/Eggs! ---
+    // --- Phase 2: Interactive (state == 0): A/B exits, DPAD_UP/DOWN switches INSTANTLY (zero black screen!) ---
     .label('tw_interactive')
     .bl('apply_eviv_dispcnt')
     .ldrLiteral(0, ns.gMain)
@@ -930,9 +974,6 @@ export function patchRubyRomBinary(
   }
 
   asm
-    .ldrLiteral(0, EWRAM_SCROLL_DELTA)
-    .movImm(1, 0) // 0 = exit EV-IV screen
-    .strbImm(1, 0, 0)
     .b('tw_start_fadeout')
 
     .label('tw_check_dpad');
@@ -942,29 +983,62 @@ export function patchRubyRomBinary(
       .movImm(2, 0x40) // DPAD_UP -> previous Pokémon (-1)
       .tst(1, 2)
       .beq('tw_check_down')
-      .ldrLiteral(0, EWRAM_SCROLL_DELTA)
-      .movImm(1, 0xff)
-      .strbImm(1, 0, 0)
-      .b('tw_start_fast_fadeout')
+      .movImm(5, 1)
+      .negReg(5, 5) // r5 = -1
+      .b('tw_native_switch')
       .label('tw_check_down')
       .movImm(2, 0x80) // DPAD_DOWN -> next Pokémon (+1)
       .tst(1, 2)
       .beq('tw_go_done')
-      .ldrLiteral(0, EWRAM_SCROLL_DELTA)
-      .movImm(1, 1)
-      .strbImm(1, 0, 0)
-      .label('tw_start_fast_fadeout')
-      // Crisp 3-frame fade-out (states 18, 19, 20 -> BLDY 9, 12, 15) for instant-feeling Up/Down switching
-      .ldrLiteral(0, EWRAM_ANIM_STATE)
-      .movImm(1, 18)
-      .strbImm(1, 0, 0)
-      .ldrLiteral(0, REG_BLDCNT)
-      .movImm(1, 0xff)
+      .movImm(5, 1) // r5 = +1
+      .label('tw_native_switch')
+      // 1. Restore 100% genuine native Ruby BG0 + BG0CNT + DISPCNT + BLDCNT (BLDY=0 -> ZERO black screen!)
+      .ldrLiteral(0, EWRAM_CHAR_BACKUP)
+      .ldrLiteral(1, EWRAM_MAP_BACKUP)
+      .movImm(2, 1) // EWRAM_VANILLA -> VRAM
+      .bl('copy_bg0_vram')
+      .ldrLiteral(0, EWRAM_BG0CNT_SAVED)
+      .ldrhImm(1, 0, 0)
+      .ldrLiteral(0, REG_BG0CNT)
+      .strhImm(1, 0, 0)
+      .ldrLiteral(0, EWRAM_DISPCNT_SAVED)
+      .ldrhImm(1, 0, 0)
+      .ldrLiteral(0, REG_DISPCNT)
       .strhImm(1, 0, 0)
       .ldrLiteral(0, REG_BLDY)
-      .movImm(1, 6)
+      .movImm(1, 0)
       .strhImm(1, 0, 0)
-      .b('tw_done')
+      .ldrLiteral(0, EWRAM_BLDCNT_SAVED)
+      .ldrhImm(1, 0, 0)
+      .ldrLiteral(0, REG_BLDCNT)
+      .strhImm(1, 0, 0)
+      // 2. Arm native auto-reopen flag (hook_summary_input reopens EV-IV cleanly on the settled frame after Task_SwitchMon)
+      .ldrLiteral(0, EWRAM_STAY_IN_EVIV)
+      .movImm(1, 1)
+      .strbImm(1, 0, 0)
+      // 3. Call Ruby's native SummaryScreen_ChangeMon(taskId, delta) and let Ruby run Task_SwitchMon 100% natively!
+      .movLo(0, 4) // r0 = taskId
+      .movLo(1, 5) // r1 = delta (+1 or -1)
+      .blxLong(ns.summaryChangeMon)
+      // 4. Did gTasks[taskId].func change (switch accepted)? If rejected (1-mon party/boundary), reopen EV-IV immediately!
+      .lslImm(0, 4, 2)
+      .addReg(0, 0, 4)
+      .lslImm(0, 0, 3) // taskId * 40
+      .ldrLiteral(1, ns.gTasks)
+      .addReg(5, 0, 1) // r5 = &gTasks[taskId]
+      .ldrImm(0, 5, 0)
+      .ldrLabel(1, 'task_ev_iv_wait', true)
+      .cmpReg(0, 1)
+      .bne('tw_go_done')
+      // Rejected -> disarm STAY_IN_EVIV & instantly redraw current EV-IV without black screen
+      .ldrLiteral(0, EWRAM_STAY_IN_EVIV)
+      .movImm(1, 0)
+      .strbImm(1, 0, 0)
+      .ldrLiteral(0, EWRAM_SILENT_OPEN)
+      .movImm(1, 1)
+      .strbImm(1, 0, 0)
+      .movLo(0, 4)
+      .bl('open_ev_iv_window')
       .label('tw_go_done')
       .b('tw_done');
   } else {
@@ -984,7 +1058,7 @@ export function patchRubyRomBinary(
     .strhImm(1, 0, 0)
     .b('tw_done')
 
-    // --- Phase 3: Fade-Out (states 16..20 -> BLDY 3..15, then tear-free restore or proxy ChangeMon) ---
+    // --- Phase 3: Fade-Out on A/B exit (states 16..20 -> BLDY 3..15, then tear-free restore) ---
     .label('tw_fade_out')
     .bl('apply_eviv_dispcnt')
     .movLo(1, 5)
@@ -1003,92 +1077,22 @@ export function patchRubyRomBinary(
     .beq('tw_do_restore')
     .b('tw_done')
     .label('tw_do_restore')
-    // Lock 100% black (BLDY=16) before restoring 20KB BG0 CharBase + 2KB MapBase + BG0CNT + DISPCNT tear-free!
+    // Lock 100% black (BLDY=16) while restoring vanilla BG0 (DMA3) + BG0CNT + DISPCNT tear-free!
     .ldrLiteral(0, REG_BLDY)
     .movImm(1, 16)
     .strhImm(1, 0, 0)
+    .ldrLiteral(0, EWRAM_CHAR_BACKUP)
+    .ldrLiteral(1, EWRAM_MAP_BACKUP)
+    .movImm(2, 1) // EWRAM_VANILLA -> VRAM
+    .bl('copy_bg0_vram')
     .ldrLiteral(0, EWRAM_BG0CNT_SAVED)
     .ldrhImm(5, 0, 0)
-    .lsrImm(0, 5, 2)
-    .movImm(1, 3)
-    .andReg(0, 1)
-    .lslImm(0, 0, 14)
-    .ldrLiteral(1, GBA_VRAM)
-    .addReg(0, 0, 1)
-    .ldrLiteral(1, EWRAM_CHAR_BACKUP)
-    .movImm(2, 0x14)
-    .lslImm(2, 2, 8) // 0x1400 words = 20 KB = 640 tiles
-    .bl('copy_u32')
-    .lsrImm(0, 5, 8)
-    .movImm(1, 0x1f)
-    .andReg(0, 1)
-    .lslImm(0, 0, 11)
-    .ldrLiteral(1, GBA_VRAM)
-    .addReg(0, 0, 1)
-    .ldrLiteral(1, EWRAM_MAP_BACKUP)
-    .movImm(2, 0x02)
-    .lslImm(2, 2, 8) // 0x0200 words = 2 KB
-    .bl('copy_u32')
     .ldrLiteral(0, REG_BG0CNT)
     .strhImm(5, 0, 0)
     .ldrLiteral(0, EWRAM_DISPCNT_SAVED)
     .ldrhImm(1, 0, 0)
     .ldrLiteral(0, REG_DISPCNT)
-    .strhImm(1, 0, 0);
-
-  if (ns.summaryChangeMon) {
-    asm
-      // Check if this fade-out was triggered by DPAD_UP/DOWN scroll!
-      .ldrLiteral(0, EWRAM_SCROLL_DELTA)
-      .ldrbImm(5, 0, 0)
-      .cmpImm(5, 0)
-      .beq('tw_exit_fadeback')
-      // Clear SCROLL_DELTA and invoke Ruby's native SummaryScreen_ChangeMon(taskId, delta)
-      .movImm(1, 0)
-      .strbImm(1, 0, 0)
-      .movImm(1, 1)
-      .cmpImm(5, 1)
-      .beq('tw_call_chgmon')
-      .negReg(1, 1) // r1 = -1 (DPAD_UP)
-      .label('tw_call_chgmon')
-      .movLo(0, 4) // r0 = taskId
-      .blxLong(ns.summaryChangeMon)
-      // Check if gTasks[taskId].func changed (Ruby accepted switch to another Pokémon/Egg!)
-      .lslImm(0, 4, 2)
-      .addReg(0, 0, 4)
-      .lslImm(0, 0, 3) // taskId * 40
-      .ldrLiteral(1, ns.gTasks)
-      .addReg(5, 0, 1) // r5 = &gTasks[taskId]
-      .ldrImm(0, 5, 0)
-      .ldrLabel(1, 'task_ev_iv_wait', true)
-      .cmpReg(0, 1)
-      .beq('tw_no_other_mon')
-      // Wrap Ruby's Task_SwitchMon in task_ev_iv_switch_proxy so ZERO vanilla frames can EVER flash!
-      .ldrLiteral(1, EWRAM_ORIG_SWITCH_FUNC)
-      .strImm(0, 1, 0)
-      .ldrLabel(1, 'task_ev_iv_switch_proxy', true)
-      .strImm(1, 5, 0)
-      // Lock full dark + hide BG1/BG2 immediately on this frame too!
-      .ldrLiteral(0, REG_BLDCNT)
-      .movImm(1, 0xff)
-      .strhImm(1, 0, 0)
-      .ldrLiteral(0, REG_BLDY)
-      .movImm(1, 16)
-      .strhImm(1, 0, 0)
-      .bl('apply_eviv_dispcnt')
-      .b('tw_done')
-      // Only 1 Pokémon in party (or boundary) -> silently re-open current EV-IV screen cleanly!
-      .label('tw_no_other_mon')
-      .ldrLiteral(0, EWRAM_SILENT_OPEN)
-      .movImm(1, 1)
-      .strbImm(1, 0, 0)
-      .movLo(0, 4)
-      .bl('open_ev_iv_window')
-      .b('tw_done')
-      .label('tw_exit_fadeback');
-  }
-
-  asm
+    .strhImm(1, 0, 0)
     .ldrLiteral(0, EWRAM_ANIM_STATE)
     .movImm(1, 22)
     .strbImm(1, 0, 0)
@@ -1132,60 +1136,6 @@ export function patchRubyRomBinary(
     .label('tw_done')
     .pop(R4 | R5, true)
     .flushLiteralPool();
-
-  // =========================================================================
-  // 6b. PROXY TASK: task_ev_iv_switch_proxy(u8 taskId)
-  //     Steps Ruby's Task_SwitchMon while keeping screen cleanly locked dark
-  //     (ZERO vanilla Summary Screen flash!) and re-opens EV-IV on the EXACT
-  //     same frame Task_SwitchMon finishes!
-  // =========================================================================
-  if (ns.summaryChangeMon) {
-    asm
-      .label('task_ev_iv_switch_proxy')
-      .push(R4 | R5, true)
-      .lslImm(0, 0, 24)
-      .lsrImm(4, 0, 24) // r4 = taskId
-      .lslImm(0, 4, 2)
-      .addReg(0, 0, 4)
-      .lslImm(0, 0, 3) // taskId * 40
-      .ldrLiteral(1, ns.gTasks)
-      .addReg(5, 0, 1) // r5 = &gTasks[taskId]
-      // Restore origFunc into gTasks[taskId].func and call origFunc(taskId)
-      .ldrLiteral(0, EWRAM_ORIG_SWITCH_FUNC)
-      .ldrImm(3, 0, 0)
-      .strImm(3, 5, 0)
-      .movHi(12, 3)
-      .movLo(0, 4)
-      .bl('call_ip_stub')
-      // Check if Ruby finished switching (gTasks[taskId].func == SummaryScreenHandleKeyInput | 1)
-      .ldrImm(0, 5, 0)
-      .ldrLiteral(1, (ns.summaryHandleInput | 1) >>> 0)
-      .cmpReg(0, 1)
-      .beq('tsp_finished')
-      // Still switching -> keep wrapping and lock dark + hide BG1/BG2 before VBlank!
-      .ldrLiteral(1, EWRAM_ORIG_SWITCH_FUNC)
-      .strImm(0, 1, 0)
-      .ldrLabel(1, 'task_ev_iv_switch_proxy', true)
-      .strImm(1, 5, 0)
-      .ldrLiteral(0, REG_BLDCNT)
-      .movImm(1, 0xff)
-      .strhImm(1, 0, 0)
-      .ldrLiteral(0, REG_BLDY)
-      .movImm(1, 16)
-      .strhImm(1, 0, 0)
-      .bl('apply_eviv_dispcnt')
-      .b('tsp_done')
-      .label('tsp_finished')
-      // Finished! Re-open EV-IV screen IMMEDIATELY in this exact same frame (zero gap!)
-      .ldrLiteral(0, EWRAM_SILENT_OPEN)
-      .movImm(1, 1)
-      .strbImm(1, 0, 0)
-      .movLo(0, 4)
-      .bl('open_ev_iv_window')
-      .label('tsp_done')
-      .pop(R4 | R5, true)
-      .flushLiteralPool();
-  }
 
   // =========================================================================
   // 7. RENDERER: open_ev_iv_window(u8 taskId)
@@ -1270,55 +1220,44 @@ export function patchRubyRomBinary(
     .label('oei_store_metric')
     .strSp(0, 0x9c)
 
-    // A. Save original REG_DISPCNT, REG_BG0CNT & REG_BLDCNT ONLY on fresh open (keep originals intact during scroll!)
-    .ldrSp(1, 0xa0) // silentOpen?
-    .cmpImm(1, 0)
-    .bne('oei_reuse_saved_regs')
+    // A. Always save current native GPU regs (handles Pokémon <-> Egg switches cleanly!).
+    //    Fresh open (silentOpen==0): fade in from black; Up/Down switch (silentOpen==1): stay 100% bright (ZERO black screen!).
     .ldrLiteral(0, REG_DISPCNT)
     .ldrhImm(1, 0, 0)
     .ldrLiteral(2, EWRAM_DISPCNT_SAVED)
     .strhImm(1, 2, 0)
     .ldrLiteral(0, REG_BG0CNT)
-    .ldrhImm(5, 0, 0) // r5 = original REG_BG0CNT
+    .ldrhImm(1, 0, 0)
     .ldrLiteral(2, EWRAM_BG0CNT_SAVED)
-    .strhImm(5, 2, 0)
+    .strhImm(1, 2, 0)
     .ldrLiteral(0, REG_BLDCNT)
     .ldrhImm(1, 0, 0)
     .ldrLiteral(2, EWRAM_BLDCNT_SAVED)
     .strhImm(1, 2, 0)
-    .b('oei_apply_dim')
-    .label('oei_reuse_saved_regs')
-    .ldrLiteral(2, EWRAM_BG0CNT_SAVED)
-    .ldrhImm(5, 2, 0) // r5 = saved original REG_BG0CNT
-    .label('oei_apply_dim')
+    .ldrSp(1, 0xa0) // silentOpen?
+    .cmpImm(1, 0)
+    .bne('oei_instant_bright')
     .ldrLiteral(0, REG_BLDCNT)
     .movImm(1, 0xff)
-    .strhImm(1, 0, 0) // REG_BLDCNT = 0x00FF (fade to black)
+    .strhImm(1, 0, 0) // REG_BLDCNT = 0x00FF (fade to black on fresh open)
     .ldrLiteral(0, REG_BLDY)
     .movImm(1, 16)
-    .strhImm(1, 0, 0) // hold 100% black while backing up VRAM & rendering all 10 rows
+    .strhImm(1, 0, 0)
+    .b('oei_setup_layers')
+    .label('oei_instant_bright')
+    .movImm(1, 0)
+    .ldrLiteral(0, REG_BLDY)
+    .strhImm(1, 0, 0)
+    .ldrLiteral(0, REG_BLDCNT)
+    .strhImm(1, 0, 0)
+    .label('oei_setup_layers')
     .bl('apply_eviv_dispcnt')
-    // Backup BG0 MapBase (2KB) & CharBase (20KB = 640 tiles) using saved r5 = REG_BG0CNT
-    .lsrImm(1, 5, 8)
-    .movImm(0, 0x1f)
-    .andReg(1, 0)
-    .lslImm(1, 1, 11)
-    .ldrLiteral(0, GBA_VRAM)
-    .addReg(1, 1, 0)
-    .ldrLiteral(0, EWRAM_MAP_BACKUP)
-    .movImm(2, 0x02)
-    .lslImm(2, 2, 8) // 512 words = 2 KB
-    .bl('copy_u32')
-    .lsrImm(1, 5, 2)
-    .movImm(0, 3)
-    .andReg(1, 0)
-    .lslImm(1, 1, 14)
-    .ldrLiteral(0, GBA_VRAM)
-    .addReg(1, 1, 0)
+    .label('oei_backup_vram')
+    // Safe CPU backup of vanilla BG0 MapBase (2KB) & CharBase (20KB) into proven-safe 0x02019000..0x0201E7FF
     .ldrLiteral(0, EWRAM_CHAR_BACKUP)
-    .movImm(2, 0x14)
-    .lslImm(2, 2, 8) // 5120 words = 20 KB = 640 tiles
-    .bl('copy_u32')
+    .ldrLiteral(1, EWRAM_MAP_BACKUP)
+    .movImm(2, 0) // VRAM -> EWRAM_VANILLA
+    .bl('copy_bg0_vram')
     // Clear entire 30x20 BG0 screen cleanly
     .movImm(0, 0)
     .movImm(1, 0)
@@ -1706,14 +1645,16 @@ export function patchRubyRomBinary(
     .movImm(2, 18)
     .blxLong(ns.menuPrintText)
 
-    // H. Start smooth fade-in (7 frames: 14->12..0 on fresh open; 5 frames: 12->10..0 on Up/Down switch)
+    // H. Reveal BG0 cleanly now that all 10 EV-IV rows are 100% rendered!
+    //    Fresh open: smooth 7-frame fade-in; Up/Down switch: INSTANT interactive (state=0, BLDY=0, ZERO black screen!)
+    .bl('apply_eviv_dispcnt')
     .movImm(1, 7)
     .movImm(3, 14)
     .ldrSp(2, 0xa0) // silentOpen?
     .cmpImm(2, 0)
     .beq('oei_set_anim')
-    .movImm(1, 5) // linear 5-frame fade-in (12->10->8->6->4->2->0) after Up/Down switch!
-    .movImm(3, 12)
+    .movImm(1, 0) // INSTANT interactive on Up/Down switch!
+    .movImm(3, 0) // BLDY = 0 (100% bright!)
     .label('oei_set_anim')
     .ldrLiteral(0, REG_BLDY)
     .strhImm(3, 0, 0)

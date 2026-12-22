@@ -1,13 +1,18 @@
 {
-  "name": "react-example",
+  "name": "ruby-ev-workbench",
+  "description": "Parcheador local EV-IV nativo para ROMs de Pokémon Ruby (AXVS / AXVE).",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
+    "start": "vite --port=3000 --open",
     "build": "vite build",
-    "preview": "vite preview",
-    "clean": "rm -rf dist server.js",
+    "preview": "vite preview --port=3000",
+    "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
     "lint": "tsc --noEmit"
   },
   "dependencies": {
