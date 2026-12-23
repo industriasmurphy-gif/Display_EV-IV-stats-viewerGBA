@@ -5,7 +5,7 @@
 [![Live Demo](https://img.shields.io/badge/Web%20App-GitHub%20Pages-E11D48?style=for-the-badge&logo=githubpages&logoColor=white)](https://industriasmurphy-gif.github.io/Display_Ev-Iv_RubyGba/)
 [![GBA ROMs](https://img.shields.io/badge/GBA-AXVS%20%7C%20AXVE%20%7C%20AXPS%20%7C%20AXPE-2563EB?style=for-the-badge)](#diferencias-entre-versiones-y-revisiones)
 
-Parcheador web **100 % local (en el navegador)** para añadir una pantalla nativa de **EVs, IVs, Estadísticas Base, Naturaleza, Felicidad, Poder Oculto y Pasos de Huevo** a ROMs de **Pokémon Rubí** (`AXVS` Español / `AXVE` Inglés) y **Pokémon Zafiro** (`AXPS` Español / `AXPE` Inglés), utilizando **exclusivamente recursos originales del juego** (sin fuentes, paletas ni gráficos externos).
+Parcheador web **100 % local (en el navegador)** para añadir una pantalla nativa de **EVs, IVs, Estadísticas Base, Naturaleza, Felicidad, Poder Oculto y Pasos de Huevo** a **ROMs base limpias sin modificación** de **Pokémon Rubí** (`AXVS` Español / `AXVE` Inglés) y **Pokémon Zafiro** (`AXPS` Español / `AXPE` Inglés), utilizando **exclusivamente recursos nativos del juego** (sin fuentes, paletas ni gráficos externos).
 
 🌐 **Usa la aplicación directamente en línea (sin instalar nada):**  
 👉 **https://industriasmurphy-gif.github.io/Display_Ev-Iv_RubyGba/**
@@ -19,7 +19,7 @@ Este proyecto fue construido en colaboración directa entre **IA (Google AI Stud
 | Rol | Aporte en el proyecto |
 | :--- | :--- |
 | **🤖 IA de Google AI Studio** | Ingeniería inversa asistida de las rutinas de `pokemon_summary_screen`, ensamblador ARM7TDMI Thumb-1 en TypeScript, escáner dinámico de 22 símbolos por firma binaria, interfaz web bilingüe (ES/EN), generador de parches `.gba`/`.ips` y flujo automático de despliegue en GitHub Pages. |
-| **👀 Supervisión Humana** | Dirección completa del proyecto, diseño del flujo y boceto visual de la interfaz (acordeones por región, selector de idioma y guía paso a paso), pruebas reales en emulador con ROMs originales (`AXVS`, `AXVE`, `AXPS`, `AXPE`), recolección de volcados de análisis profundo (*Deep Dissection*), reporte de fallos reales y validación final de cada versión. |
+| **👀 Supervisión Humana** | Dirección completa del proyecto, diseño del flujo y boceto visual de la interfaz (acordeones por región, selector de idioma y guía paso a paso), pruebas reales en emulador con **ROMs base limpias sin modificación** (`AXVS`, `AXVE`, `AXPS`, `AXPE`), recolección de volcados de análisis profundo (*Deep Dissection*), reporte de fallos reales y validación final de cada versión. |
 
 > **Nota de transparencia:** Ninguna ROM con derechos de autor se almacena ni distribuye en este repositorio. La herramienta opera 100 % del lado del cliente sobre el archivo `.gba` que el usuario carga localmente en su dispositivo.
 
@@ -29,18 +29,18 @@ Este proyecto fue construido en colaboración directa entre **IA (Google AI Stud
 
 Para evitar errores visuales o cierres inesperados, la ROM que cargues debe cumplir estos requisitos:
 
-- **Archivo `.gba` limpio y sin modificar** (sin parches previos ni otros ROM hacks aplicados). Si la tienes en `.zip`, `.rar` o `.7z`, descomprímela primero.
+- **ROM base limpia sin modificación (`.gba`)** (sin parches previos ni otros ROM hacks aplicados). Si la tienes en `.zip`, `.rar` o `.7z`, descomprímela primero.
 - **Tamaño oficial:** `16 MB` (`16,777,216 bytes`).
 - **Código interno válido:** `AXVS` (Rubí ES), `AXVE` (Rubí EN), `AXPS` (Zafiro ES) o `AXPE` (Zafiro EN).
 
 ### ¿Cómo saber si tienes la versión exacta? (Hashes / Checksums)
-Cada ROM limpia tiene una "huella digital" única llamada **CRC32**, **MD5** o **SHA-1** (estándar *No-Intro*). Puedes verificarla de dos maneras:
+Cada **ROM base limpia sin modificación** tiene una "huella digital" única llamada **CRC32**, **MD5** o **SHA-1** (estándar *No-Intro*). Puedes verificarla de dos maneras:
 1. **Directamente en esta aplicación:** al cargar tu `.gba`, la herramienta detecta automáticamente el **Código (`AXVS`/`AXVE`/`AXPS`/`AXPE`)**, la **Revisión (`Rev`)** y el **CRC32** de tu archivo.
 2. **Con un verificador de hashes online o en tu PC:** sube o selecciona tu archivo `.gba` en cualquier calculadora de `CRC32 / MD5 / SHA-1` (o ejecuta `certutil -hashfile tu_rom.gba MD5` en Windows) y compara el código con la tabla de abajo.
 
-### ROMs exactas probadas y verificadas en este repositorio
+### ROMs base limpias sin modificación probadas y verificadas en este repositorio
 
-Todas las pruebas reales en emulador y verificaciones de **22/22 símbolos nativos** de este proyecto se realizaron sobre estas 4 ROMs limpias específicas:
+Todas las pruebas reales en emulador y verificaciones de **22/22 símbolos nativos** de este proyecto se realizaron sobre estas 4 **ROMs base limpias sin modificación**:
 
 | Juego (Nombre No-Intro) | Código | Rev | Tamaño | CRC32 *(Verificado)* | MD5 | SHA-1 |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -50,7 +50,7 @@ Todas las pruebas reales en emulador y verificaciones de **22/22 símbolos nativ
 | **Pokémon - Sapphire Version (USA)** | `AXPE` | `Rev 0` | 16 MB | `554DEDC4` | `F34E91399C719812E66E2C828A2E93D7` | `3CCBBD45F8553C36463F13B938E833F652B793E4` |
 
 > **¿Funciona con otras revisiones (ej. Rev 0 o Rev 1)?**  
-> Sí, el parcheador usa un **escáner dinámico de 22 símbolos** en lugar de direcciones fijas, por lo que también puede funcionar en otras revisiones limpias de `AXVS`, `AXVE`, `AXPS` y `AXPE` siempre que el analizador marque **22/22 símbolos en verde**. Sin embargo, si quieres la experiencia **100 % probada en este repositorio**, busca exactamente las revisiones y códigos de la tabla superior.
+> Sí, el parcheador usa un **escáner dinámico de 22 símbolos** en lugar de direcciones fijas, por lo que también puede funcionar en otras revisiones de **ROMs base limpias sin modificación** de `AXVS`, `AXVE`, `AXPS` y `AXPE` siempre que el analizador marque **22/22 símbolos en verde**. Sin embargo, si quieres la experiencia **100 % probada en este repositorio**, busca exactamente las revisiones y códigos de la tabla superior.
 
 ---
 
@@ -94,7 +94,7 @@ Construir un parcheador binario real para Game Boy Advance desde el navegador de
 
 1. Abre la web (o ejecútala en local) y elige tu idioma (**Español / English**) en la barra superior.
 2. Selecciona **Pokémon Rubí** o **Pokémon Zafiro** y despliega el acordeón correspondiente a tu ROM (`AXVS`, `AXVE`, `AXPS` o `AXPE`).
-3. **Carga tu ROM original `.gba`** y verifica que el analizador marque los **22/22 símbolos en verde**.
+3. **Carga tu ROM base limpia sin modificación (`.gba`)** y verifica que el analizador marque los **22/22 símbolos en verde**.
 4. *(Opcional)* Activa o desactiva la opción de ocultar estadísticas de Huevos con `?` mostrando sus pasos restantes para eclosionar.
 5. Haz clic en **Parchear ROM** para descargar tu `.gba` parcheado (o exportar un archivo `.ips`) y ábrelo en tu emulador (**mGBA**, **My Boy!**, **Pizza Boy**, **VisualBoyAdvance-M**, etc.).
 
