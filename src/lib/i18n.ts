@@ -39,6 +39,11 @@ export interface UiCopy {
   langSelectLabel: string;
   guideButton: string;
   gameSelectLabel: string;
+  leafGreenButton: {
+    label: string;
+    subtitle: string;
+    cta: string;
+  };
   accordionCollapsedHint: string;
   accordionOpenHint: string;
   stepsBar: [string, string, string];
@@ -121,6 +126,11 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
     langSelectLabel: 'Idioma de la aplicación',
     guideButton: 'Guía',
     gameSelectLabel: 'Edición del juego',
+    leafGreenButton: {
+      label: 'Verde Hoja',
+      subtitle: 'Pokémon Verde Hoja · Español (BPGS) e Inglés (BPGE)',
+      cta: 'Abrir página aparte',
+    },
     accordionCollapsedHint: 'Toca para abrir',
     accordionOpenHint: 'Abierto',
     stepsBar: ['01. Subir ROM', '02. Parchear', '03. Descargar'],
@@ -308,6 +318,11 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
     langSelectLabel: 'Application language',
     guideButton: 'Guide',
     gameSelectLabel: 'Game edition',
+    leafGreenButton: {
+      label: 'LeafGreen',
+      subtitle: 'Pokémon LeafGreen · Spanish (BPGS) & English (BPGE)',
+      cta: 'Open separate page',
+    },
     accordionCollapsedHint: 'Tap to open',
     accordionOpenHint: 'Open',
     stepsBar: ['01. Upload ROM', '02. Patch', '03. Download'],

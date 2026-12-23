@@ -1,0 +1,957 @@
+=== LEAFGREEN DEEP ROM DISSECTION v2 (POKEFIRERED SUMMARY & WINDOW API) ===
+ROM: BPGS | Target: BPGS | Rev: 0 | CRC32: 2CA11D59
+CoreSymbols: MISSING (gTasks)
+Tables: gBaseStats=0x0824FF28 gNatureStatTable=0x0824E2EC gNatureNamePointers=0x0845DC70 gTypeNames=0x0824A8E8
+CoreFuncs: GetMonData=0x0803FAD4 ConvInt=0x08008DE4 PlaySE=0x08072304
+RAM: gMain=0x03003040 gTasks=0x00000000 gPaletteFade=0x02037AB8 sMonSummaryScreenPtr=0x0203B140 sMonSkillsXposPtr=0x0203B144
+SummaryModuleFuncs: total=103 BufferMonSkills=0x081364F0
+SummaryInputFuncs: [0x0813490C(A=true,LR=true,PF=true), 0x08134944(A=true,LR=true,PF=true), 0x081349E0(A=true,LR=false,PF=true), 0x08134AE0(A=true,LR=false,PF=true), 0x08139528(A=true,LR=false,PF=true), 0x08139574(A=true,LR=false,PF=true), 0x08138D8C(A=true,LR=true,PF=false), 0x08138DC4(A=true,LR=true,PF=false)]
+PrintSkillsFuncs(uses sMonSkillsXposPtr): [0x08134698(bls=5), 0x081360C0(bls=14), 0x081361E0(bls=13), 0x08136274(bls=12), 0x08136988(bls=7), 0x08137150(bls=2)]
+FreeSpace: 0x087104DC(6079KB), 0x08EB2388(1335KB)
+
+--- ASM: Summary_Task_InputHandler (0x0813490C) ---
+  0x0813490C  B500       push {lr}
+  0x0813490E  0600       lsl r0, r0, #0x18
+  0x08134910  0E02       lsr r2, r0, #0x18
+  0x08134912  4807       ldr r0, [pc, #0x1C]  ; =0x0203B140
+  0x08134914  6801       ldr r1, [r0, #0x0]
+  0x08134916  4B07       ldr r3, [pc, #0x1C]  ; =0x0000301C
+  0x08134918  18C8       add r0, r1, r3
+  0x0813491A  7800       ldrb r0, [r0, #0x0]
+  0x0813491C  2801       cmp r0, #0x01
+  0x0813491E  D10D       bne 0x0813493C
+  0x08134920  4B05       ldr r3, [pc, #0x14]  ; =0x00003224
+  0x08134922  18C8       add r0, r1, r3
+  0x08134924  7800       ldrb r0, [r0, #0x0]
+  0x08134926  4290       cmp r0, r2
+  0x08134928  D008       beq 0x0813493C
+  0x0813492A  2001       mov r0, #0x01
+  0x0813492C  E007       b 0x0813493E
+  0x0813492E  0000       lsl r0, r0, #0x0
+  0x08134930  B140       .hword 0xB140
+  0x08134932  0203       lsl r3, r0, #0x8
+  0x08134934  301C       add r0, #0x1C
+  0x08134936  0000       lsl r0, r0, #0x0
+  0x08134938  3224       add r2, #0x24
+  0x0813493A  0000       lsl r0, r0, #0x0
+  0x0813493C  2000       mov r0, #0x00
+  0x0813493E  BC02       pop {r1}
+  0x08134940  4708       bx r1
+  0x08134942  0000       lsl r0, r0, #0x0
+  0x08134944  B510       push {r4, lr}
+  0x08134946  0600       lsl r0, r0, #0x18
+  0x08134948  0E04       lsr r4, r0, #0x18
+  0x0813494A  480A       ldr r0, [pc, #0x28]  ; =0x0203B140
+  0x0813494C  6801       ldr r1, [r0, #0x0]
+  0x0813494E  22C8       mov r2, #0xC8
+  0x08134950  0192       lsl r2, r2, #0x6
+  0x08134952  1888       add r0, r1, r2
+  0x08134954  7800       ldrb r0, [r0, #0x0]
+  0x08134956  2800       cmp r0, #0x00
+  0x08134958  D13A       bne 0x081349D0
+  0x0813495A  20CC       mov r0, #0xCC
+  0x0813495C  0180       lsl r0, r0, #0x6
+  0x0813495E  180A       add r2, r1, r0
+  0x08134960  7811       ldrb r1, [r2, #0x0]
+  0x08134962  1C08       add r0, r1, #0
+  0x08134964  28FF       cmp r0, #0xFF
+  0x08134966  D007       beq 0x08134978
+  0x08134968  42A0       cmp r0, r4
+  0x0813496A  D105       bne 0x08134978
+  0x0813496C  20FF       mov r0, #0xFF
+  0x0813496E  7010       strb r0, [r2, #0x0]
+  0x08134970  2001       mov r0, #0x01
+  0x08134972  E02E       b 0x081349D2
+  0x08134974  B140       .hword 0xB140
+  0x08134976  0203       lsl r3, r0, #0x8
+  0x08134978  1C20       add r0, r4, #0
+  0x0813497A  F7FF FFC7  bl 0x0813490C
+  0x0813497E  0600       lsl r0, r0, #0x18
+  0x08134980  2800       cmp r0, #0x00
+  0x08134982  D125       bne 0x081349D0
+  0x08134984  2C00       cmp r4, #0x00
+  0x08134986  D013       beq 0x081349B0
+  0x08134988  2C01       cmp r4, #0x01
+  0x0813498A  D121       bne 0x081349D0
+  0x0813498C  4806       ldr r0, [pc, #0x18]  ; =0x03003040
+  0x0813498E  8DC1       ldrh r1, [r0, #0x2E]
+  0x08134990  2010       mov r0, #0x10
+  0x08134992  4008       and r0, r1
+  0x08134994  2800       cmp r0, #0x00
+  0x08134996  D1EB       bne 0x08134970
+  0x08134998  4804       ldr r0, [pc, #0x10]  ; =0x03004F5C
+  0x0813499A  6800       ldr r0, [r0, #0x0]
+  0x0813499C  7CC0       ldrb r0, [r0, #0x13]
+  0x0813499E  2801       cmp r0, #0x01
+  0x081349A0  D116       bne 0x081349D0
+  0x081349A2  2080       mov r0, #0x80
+  0x081349A4  0040       lsl r0, r0, #0x1
+  0x081349A6  E010       b 0x081349CA
+  0x081349A8  3040       add r0, #0x40
+  0x081349AA  0300       lsl r0, r0, #0xC
+  0x081349AC  4F5C       ldr r7, [pc, #0x170]  ; =0x70083001
+  0x081349AE  0300       lsl r0, r0, #0xC
+  0x081349B0  4809       ldr r0, [pc, #0x24]  ; =0x03003040
+  0x081349B2  8DC1       ldrh r1, [r0, #0x2E]
+  0x081349B4  2020       mov r0, #0x20
+  0x081349B6  4008       and r0, r1
+  0x081349B8  2800       cmp r0, #0x00
+  0x081349BA  D1D9       bne 0x08134970
+  0x081349BC  4807       ldr r0, [pc, #0x1C]  ; =0x03004F5C
+  0x081349BE  6800       ldr r0, [r0, #0x0]
+  0x081349C0  7CC0       ldrb r0, [r0, #0x13]
+  InputBLs: [0x0813490C, 0x080705C0, 0x0813B924, 0x080BF998, 0x0800B1DC, 0x08077688, 0x08134944, 0x08072304, 0x080019CC, 0x081385B4]
+
+--- ASM: Summary_Task_InputHandler (0x08134944) ---
+  0x08134944  B510       push {r4, lr}
+  0x08134946  0600       lsl r0, r0, #0x18
+  0x08134948  0E04       lsr r4, r0, #0x18
+  0x0813494A  480A       ldr r0, [pc, #0x28]  ; =0x0203B140
+  0x0813494C  6801       ldr r1, [r0, #0x0]
+  0x0813494E  22C8       mov r2, #0xC8
+  0x08134950  0192       lsl r2, r2, #0x6
+  0x08134952  1888       add r0, r1, r2
+  0x08134954  7800       ldrb r0, [r0, #0x0]
+  0x08134956  2800       cmp r0, #0x00
+  0x08134958  D13A       bne 0x081349D0
+  0x0813495A  20CC       mov r0, #0xCC
+  0x0813495C  0180       lsl r0, r0, #0x6
+  0x0813495E  180A       add r2, r1, r0
+  0x08134960  7811       ldrb r1, [r2, #0x0]
+  0x08134962  1C08       add r0, r1, #0
+  0x08134964  28FF       cmp r0, #0xFF
+  0x08134966  D007       beq 0x08134978
+  0x08134968  42A0       cmp r0, r4
+  0x0813496A  D105       bne 0x08134978
+  0x0813496C  20FF       mov r0, #0xFF
+  0x0813496E  7010       strb r0, [r2, #0x0]
+  0x08134970  2001       mov r0, #0x01
+  0x08134972  E02E       b 0x081349D2
+  0x08134974  B140       .hword 0xB140
+  0x08134976  0203       lsl r3, r0, #0x8
+  0x08134978  1C20       add r0, r4, #0
+  0x0813497A  F7FF FFC7  bl 0x0813490C
+  0x0813497E  0600       lsl r0, r0, #0x18
+  0x08134980  2800       cmp r0, #0x00
+  0x08134982  D125       bne 0x081349D0
+  0x08134984  2C00       cmp r4, #0x00
+  0x08134986  D013       beq 0x081349B0
+  0x08134988  2C01       cmp r4, #0x01
+  0x0813498A  D121       bne 0x081349D0
+  0x0813498C  4806       ldr r0, [pc, #0x18]  ; =0x03003040
+  0x0813498E  8DC1       ldrh r1, [r0, #0x2E]
+  0x08134990  2010       mov r0, #0x10
+  0x08134992  4008       and r0, r1
+  0x08134994  2800       cmp r0, #0x00
+  0x08134996  D1EB       bne 0x08134970
+  0x08134998  4804       ldr r0, [pc, #0x10]  ; =0x03004F5C
+  0x0813499A  6800       ldr r0, [r0, #0x0]
+  0x0813499C  7CC0       ldrb r0, [r0, #0x13]
+  0x0813499E  2801       cmp r0, #0x01
+  0x081349A0  D116       bne 0x081349D0
+  0x081349A2  2080       mov r0, #0x80
+  0x081349A4  0040       lsl r0, r0, #0x1
+  0x081349A6  E010       b 0x081349CA
+  0x081349A8  3040       add r0, #0x40
+  0x081349AA  0300       lsl r0, r0, #0xC
+  0x081349AC  4F5C       ldr r7, [pc, #0x170]  ; =0x70083001
+  0x081349AE  0300       lsl r0, r0, #0xC
+  0x081349B0  4809       ldr r0, [pc, #0x24]  ; =0x03003040
+  0x081349B2  8DC1       ldrh r1, [r0, #0x2E]
+  0x081349B4  2020       mov r0, #0x20
+  0x081349B6  4008       and r0, r1
+  0x081349B8  2800       cmp r0, #0x00
+  0x081349BA  D1D9       bne 0x08134970
+  0x081349BC  4807       ldr r0, [pc, #0x1C]  ; =0x03004F5C
+  0x081349BE  6800       ldr r0, [r0, #0x0]
+  0x081349C0  7CC0       ldrb r0, [r0, #0x13]
+  0x081349C2  2801       cmp r0, #0x01
+  0x081349C4  D104       bne 0x081349D0
+  0x081349C6  2080       mov r0, #0x80
+  0x081349C8  0080       lsl r0, r0, #0x2
+  0x081349CA  4008       and r0, r1
+  0x081349CC  2800       cmp r0, #0x00
+  0x081349CE  D1CF       bne 0x08134970
+  0x081349D0  2000       mov r0, #0x00
+  0x081349D2  BC10       pop {r4}
+  0x081349D4  BC02       pop {r1}
+  0x081349D6  4708       bx r1
+  0x081349D8  3040       add r0, #0x40
+  0x081349DA  0300       lsl r0, r0, #0xC
+  0x081349DC  4F5C       ldr r7, [pc, #0x170]  ; =0x08134D4D
+  0x081349DE  0300       lsl r0, r0, #0xC
+  0x081349E0  B5F0       push {r4-r7, lr}
+  0x081349E2  4647       mov r7, r8
+  0x081349E4  B480       push {r7}
+  0x081349E6  B081       sub sp, #0x04
+  0x081349E8  0600       lsl r0, r0, #0x18
+  0x081349EA  0E00       lsr r0, r0, #0x18
+  0x081349EC  4680       mov r8, r0
+  0x081349EE  4907       ldr r1, [pc, #0x1C]  ; =0x0203B140
+  0x081349F0  6808       ldr r0, [r1, #0x0]
+  0x081349F2  4A07       ldr r2, [pc, #0x1C]  ; =0x00003270
+  0x081349F4  1880       add r0, r0, r2
+  0x081349F6  7800       ldrb r0, [r0, #0x0]
+  0x081349F8  1C0C       add r4, r1, #0
+  InputBLs: [0x0813490C, 0x080705C0, 0x0813B924, 0x080BF998, 0x0800B1DC, 0x08077688, 0x08134944, 0x08072304, 0x080019CC, 0x081385B4]
+
+--- ASM: Summary_Task_InputHandler (0x081349E0) ---
+  0x081349E0  B5F0       push {r4-r7, lr}
+  0x081349E2  4647       mov r7, r8
+  0x081349E4  B480       push {r7}
+  0x081349E6  B081       sub sp, #0x04
+  0x081349E8  0600       lsl r0, r0, #0x18
+  0x081349EA  0E00       lsr r0, r0, #0x18
+  0x081349EC  4680       mov r8, r0
+  0x081349EE  4907       ldr r1, [pc, #0x1C]  ; =0x0203B140
+  0x081349F0  6808       ldr r0, [r1, #0x0]
+  0x081349F2  4A07       ldr r2, [pc, #0x1C]  ; =0x00003270
+  0x081349F4  1880       add r0, r0, r2
+  0x081349F6  7800       ldrb r0, [r0, #0x0]
+  0x081349F8  1C0C       add r4, r1, #0
+  0x081349FA  2805       cmp r0, #0x05
+  0x081349FC  D900       bls 0x08134A00
+  0x081349FE  E193       b 0x08134D28
+  0x08134A00  0080       lsl r0, r0, #0x2
+  0x08134A02  4904       ldr r1, [pc, #0x10]  ; =0x08134A18
+  0x08134A04  1840       add r0, r0, r1
+  0x08134A06  6800       ldr r0, [r0, #0x0]
+  0x08134A08  4687       mov pc, r0
+  0x08134A0A  0000       lsl r0, r0, #0x0
+  0x08134A0C  B140       .hword 0xB140
+  0x08134A0E  0203       lsl r3, r0, #0x8
+  0x08134A10  3270       add r2, #0x70
+  0x08134A12  0000       lsl r0, r0, #0x0
+  0x08134A14  4A18       ldr r2, [pc, #0x60]  ; =0x21011840
+  0x08134A16  0813       lsr r3, r2, #0x0
+  0x08134A18  4A30       ldr r2, [pc, #0xC0]  ; =0x0000E12D
+  0x08134A1A  0813       lsr r3, r2, #0x0
+  0x08134A1C  4A4C       ldr r2, [pc, #0x130]  ; =0x08134D4D
+  0x08134A1E  0813       lsr r3, r2, #0x0
+  0x08134A20  4A84       ldr r2, [pc, #0x210]  ; =0x78001940
+  0x08134A22  0813       lsr r3, r2, #0x0
+  0x08134A24  4C7C       ldr r4, [pc, #0x1F0]  ; =0x00003270
+  0x08134A26  0813       lsr r3, r2, #0x0
+  0x08134A28  4CD8       ldr r4, [pc, #0x360]  ; =0x08134ECC
+  0x08134A2A  0813       lsr r3, r2, #0x0
+  0x08134A2C  4D00       ldr r5, [pc, #0x00]  ; =0x42402001
+  0x08134A2E  0813       lsr r3, r2, #0x0
+  0x08134A30  2001       mov r0, #0x01
+  0x08134A32  4240       neg r0, r0
+  0x08134A34  2100       mov r1, #0x00
+  0x08134A36  9100       str r1, [sp, #0x00]
+  0x08134A38  2210       mov r2, #0x10
+  0x08134A3A  2300       mov r3, #0x00
+  0x08134A3C  F73B FDC0  bl 0x080705C0
+  0x08134A40  4801       ldr r0, [pc, #0x04]  ; =0x0203B140
+  0x08134A42  6800       ldr r0, [r0, #0x0]
+  0x08134A44  E017       b 0x08134A76
+  0x08134A46  0000       lsl r0, r0, #0x0
+  0x08134A48  B140       .hword 0xB140
+  0x08134A4A  0203       lsl r3, r0, #0x8
+  0x08134A4C  4806       ldr r0, [pc, #0x18]  ; =0x02037AB8
+  0x08134A4E  79C1       ldrb r1, [r0, #0x7]
+  0x08134A50  2080       mov r0, #0x80
+  0x08134A52  4008       and r0, r1
+  0x08134A54  2800       cmp r0, #0x00
+  0x08134A56  D10D       bne 0x08134A74
+  0x08134A58  F006 FF64  bl 0x0813B924
+  0x08134A5C  4803       ldr r0, [pc, #0x0C]  ; =0x0203B140
+  0x08134A5E  6800       ldr r0, [r0, #0x0]
+  0x08134A60  4A03       ldr r2, [pc, #0x0C]  ; =0x00003270
+  0x08134A62  1880       add r0, r0, r2
+  0x08134A64  E117       b 0x08134C96
+  0x08134A66  0000       lsl r0, r0, #0x0
+  0x08134A68  7AB8       ldrb r0, [r7, #0xA]
+  0x08134A6A  0203       lsl r3, r0, #0x8
+  0x08134A6C  B140       .hword 0xB140
+  0x08134A6E  0203       lsl r3, r0, #0x8
+  0x08134A70  3270       add r2, #0x70
+  0x08134A72  0000       lsl r0, r0, #0x0
+  0x08134A74  6820       ldr r0, [r4, #0x0]
+  0x08134A76  4902       ldr r1, [pc, #0x08]  ; =0x00003270
+  0x08134A78  1840       add r0, r0, r1
+  0x08134A7A  2101       mov r1, #0x01
+  0x08134A7C  7001       strb r1, [r0, #0x0]
+  0x08134A7E  E15C       b 0x08134D3A
+  0x08134A80  3270       add r2, #0x70
+  0x08134A82  0000       lsl r0, r0, #0x0
+  0x08134A84  F78A FF88  bl 0x080BF998
+  0x08134A88  0600       lsl r0, r0, #0x18
+  0x08134A8A  0E00       lsr r0, r0, #0x18
+  0x08134A8C  2801       cmp r0, #0x01
+  0x08134A8E  D100       bne 0x08134A92
+  0x08134A90  E153       b 0x08134D3A
+  0x08134A92  F6D6 FBA3  bl 0x0800B1DC
+  0x08134A96  2801       cmp r0, #0x01
+  0x08134A98  D100       bne 0x08134A9C
+  0x08134A9A  E14E       b 0x08134D3A
+  InputBLs: [0x080705C0, 0x0813B924, 0x080BF998, 0x0800B1DC, 0x08077688, 0x08134944, 0x08072304, 0x080019CC, 0x081385B4, 0x0813B2C0]
+
+--- ASM: Summary_PrintSkillsPage (0x08134698) ---
+  0x08134698  B5F0       push {r4-r7, lr}
+  0x0813469A  4657       mov r7, r10
+  0x0813469C  464E       mov r6, r9
+  0x0813469E  4645       mov r5, r8
+  0x081346A0  B4E0       push {r5-r7}
+  0x081346A2  4680       mov r8, r0
+  0x081346A4  1C1F       add r7, r3, #0
+  0x081346A6  9808       ldr r0, [sp, #0x20]
+  0x081346A8  0609       lsl r1, r1, #0x18
+  0x081346AA  0E0E       lsr r6, r1, #0x18
+  0x081346AC  0612       lsl r2, r2, #0x18
+  0x081346AE  0E12       lsr r2, r2, #0x18
+  0x081346B0  4691       mov r9, r2
+  0x081346B2  0600       lsl r0, r0, #0x18
+  0x081346B4  0E00       lsr r0, r0, #0x18
+  0x081346B6  4682       mov r10, r0
+  0x081346B8  4D08       ldr r5, [pc, #0x20]  ; =0x0203B140
+  0x081346BA  4809       ldr r0, [pc, #0x24]  ; =0x00003308
+  0x081346BC  F6CE FA2E  bl 0x08002B1C
+  0x081346C0  6028       str r0, [r5, #0x0]
+  0x081346C2  4C08       ldr r4, [pc, #0x20]  ; =0x0203B144
+  0x081346C4  2028       mov r0, #0x28  ; MON_DATA_ATK_IV (40)
+  0x081346C6  F6CE FA29  bl 0x08002B1C
+  0x081346CA  6020       str r0, [r4, #0x0]
+  0x081346CC  682D       ldr r5, [r5, #0x0]
+  0x081346CE  2D00       cmp r5, #0x00
+  0x081346D0  D10A       bne 0x081346E8
+  0x081346D2  1C38       add r0, r7, #0
+  0x081346D4  F6CB FF34  bl 0x08000540
+  0x081346D8  E0E3       b 0x081348A2
+  0x081346DA  0000       lsl r0, r0, #0x0
+  0x081346DC  B140       .hword 0xB140
+  0x081346DE  0203       lsl r3, r0, #0x8
+  0x081346E0  3308       add r3, #0x08
+  0x081346E2  0000       lsl r0, r0, #0x0
+  0x081346E4  B144       .hword 0xB144
+  0x081346E6  0203       lsl r3, r0, #0x8
+  0x081346E8  480A       ldr r0, [pc, #0x28]  ; =0x0203B16C
+  0x081346EA  7006       strb r6, [r0, #0x0]
+  0x081346EC  480A       ldr r0, [pc, #0x28]  ; =0x0203B16D
+  0x081346EE  2100       mov r1, #0x00
+  0x081346F0  7001       strb r1, [r0, #0x0]
+  0x081346F2  480A       ldr r0, [pc, #0x28]  ; =0x0203B16E
+  0x081346F4  7001       strb r1, [r0, #0x0]
+  0x081346F6  490A       ldr r1, [pc, #0x28]  ; =0x000032F8
+  0x081346F8  1868       add r0, r5, r1
+  0x081346FA  6007       str r7, [r0, #0x0]
+  0x081346FC  4A09       ldr r2, [pc, #0x24]  ; =0x000032F4
+  0x081346FE  18A8       add r0, r5, r2
+  0x08134700  4643       mov r3, r8
+  0x08134702  6003       str r3, [r0, #0x0]
+  0x08134704  4808       ldr r0, [pc, #0x20]  ; =0x0202402C
+  0x08134706  4580       cmp r8, r0
+  0x08134708  D112       bne 0x08134730
+  0x0813470A  4808       ldr r0, [pc, #0x20]  ; =0x00003024
+  0x0813470C  1829       add r1, r5, r0
+  0x0813470E  2001       mov r0, #0x01
+  0x08134710  E011       b 0x08134736
+  0x08134712  0000       lsl r0, r0, #0x0
+  0x08134714  B16C       .hword 0xB16C
+  0x08134716  0203       lsl r3, r0, #0x8
+  0x08134718  B16D       .hword 0xB16D
+  0x0813471A  0203       lsl r3, r0, #0x8
+  0x0813471C  B16E       .hword 0xB16E
+  0x0813471E  0203       lsl r3, r0, #0x8
+  0x08134720  32F8       add r2, #0xF8
+  0x08134722  0000       lsl r0, r0, #0x0
+  0x08134724  32F4       add r2, #0xF4
+  0x08134726  0000       lsl r0, r0, #0x0
+  0x08134728  402C       and r4, r5
+  0x0813472A  0202       lsl r2, r0, #0x8
+  0x0813472C  3024       add r0, #0x24
+  0x0813472E  0000       lsl r0, r0, #0x0
+  0x08134730  4A0B       ldr r2, [pc, #0x2C]  ; =0x00003024
+  0x08134732  18A9       add r1, r5, r2
+  0x08134734  2000       mov r0, #0x00
+  0x08134736  6008       str r0, [r1, #0x0]
+  0x08134738  4C0A       ldr r4, [pc, #0x28]  ; =0x0203B140
+  0x0813473A  6820       ldr r0, [r4, #0x0]
+  0x0813473C  4B0A       ldr r3, [pc, #0x28]  ; =0x00003210
+  0x0813473E  18C0       add r0, r0, r3
+  0x08134740  2500       mov r5, #0x00
+  0x08134742  4649       mov r1, r9
+  0x08134744  7001       strb r1, [r0, #0x0]
+  0x08134746  6820       ldr r0, [r4, #0x0]
+  0x08134748  4908       ldr r1, [pc, #0x20]  ; =0x00003208
+  0x0813474A  1840       add r0, r0, r1
+  0x0813474C  4652       mov r2, r10
+  0x0813474E  7002       strb r2, [r0, #0x0]
+  0x08134750  6820       ldr r0, [r4, #0x0]
+  0x08134752  1840       add r0, r0, r1
+  0x08134754  7800       ldrb r0, [r0, #0x0]
+  0x08134756  2803       cmp r0, #0x03
+  0x08134758  DC0A       bgt 0x08134770
+  0x0813475A  2802       cmp r0, #0x02
+  0x0813475C  DA3A       bge 0x081347D4
+  0x0813475E  E009       b 0x08134774
+  0x08134760  3024       add r0, #0x24
+  0x08134762  0000       lsl r0, r0, #0x0
+  0x08134764  B140       .hword 0xB140
+  0x08134766  0203       lsl r3, r0, #0x8
+  0x08134768  3210       add r2, #0x10
+  0x0813476A  0000       lsl r0, r0, #0x0
+  0x0813476C  3208       add r2, #0x08
+  0x0813476E  0000       lsl r0, r0, #0x0
+  0x08134770  2805       cmp r0, #0x05
+  0x08134772  D017       beq 0x081347A4
+  0x08134774  2006       mov r0, #0x06
+  0x08134776  F7F6 FDE5  bl 0x0812B344
+  0x0813477A  4A07       ldr r2, [pc, #0x1C]  ; =0x0203B140
+  PrintSkillsBLs: [0x08002B1C, 0x08000540, 0x0812B344, 0x08138D2C, 0x0803FAD4]
+  PrintSkillsLiterals: [0x0203B140, 0x00003308, 0x0203B144, 0x0203B16C, 0x0203B16D, 0x0203B16E, 0x000032F8, 0x000032F4, 0x0202402C, 0x00003024, 0x00003210, 0x00003208, 0x00003214, 0x00003234, 0x0000321C, 0x00003270, 0x00003274, 0x0000322C, 0x00003290, 0x00003204, 0x08135DD5]
+
+--- ASM: PrintSkillsCallee (0x08002B1C) ---
+  0x08002B1C  B500       push {lr}
+  0x08002B1E  1C01       add r1, r0, #0
+  0x08002B20  4802       ldr r0, [pc, #0x08]  ; =0x03000A38
+  0x08002B22  6800       ldr r0, [r0, #0x0]
+  0x08002B24  F7FF FF96  bl 0x08002A54
+  0x08002B28  BC02       pop {r1}
+  0x08002B2A  4708       bx r1
+  0x08002B2C  0A38       lsr r0, r7, #0x8
+  0x08002B2E  0300       lsl r0, r0, #0xC
+  0x08002B30  B500       push {lr}
+  0x08002B32  1C01       add r1, r0, #0
+  0x08002B34  4802       ldr r0, [pc, #0x08]  ; =0x03000A38
+  0x08002B36  6800       ldr r0, [r0, #0x0]
+  0x08002B38  F7FF FF5A  bl 0x080029F0
+  0x08002B3C  BC01       pop {r0}
+  0x08002B3E  4700       bx r0
+  0x08002B40  0A38       lsr r0, r7, #0x8
+  0x08002B42  0300       lsl r0, r0, #0xC
+  0x08002B44  B500       push {lr}
+  0x08002B46  1C01       add r1, r0, #0
+  0x08002B48  4802       ldr r0, [pc, #0x08]  ; =0x03000A38
+  0x08002B4A  6800       ldr r0, [r0, #0x0]
+  0x08002B4C  F7FF FFA2  bl 0x08002A94
+  0x08002B50  BC02       pop {r1}
+  0x08002B52  4708       bx r1
+  0x08002B54  0A38       lsr r0, r7, #0x8
+  0x08002B56  0300       lsl r0, r0, #0xC
+  0x08002B58  B530       push {r4-r5, lr}
+  0x08002B5A  4808       ldr r0, [pc, #0x20]  ; =0x03000A38
+  0x08002B5C  6804       ldr r4, [r0, #0x0]
+  0x08002B5E  1C05       add r5, r0, #0
+  0x08002B60  6828       ldr r0, [r5, #0x0]
+  0x08002B62  1C21       add r1, r4, #0
+  0x08002B64  3110       add r1, #0x10
+  0x08002B66  F7FF FF95  bl 0x08002A94
+  0x08002B6A  2800       cmp r0, #0x00
+  0x08002B6C  D008       beq 0x08002B80
+  0x08002B6E  68E4       ldr r4, [r4, #0xC]
+  0x08002B70  6828       ldr r0, [r5, #0x0]
+  0x08002B72  4284       cmp r4, r0
+  0x08002B74  D1F4       bne 0x08002B60
+  0x08002B76  2001       mov r0, #0x01
+
+--- ASM: PrintSkillsCallee (0x08000540) ---
+  0x08000540  4903       ldr r1, [pc, #0x0C]  ; =0x03003040
+  0x08000542  6048       str r0, [r1, #0x4]
+  0x08000544  2087       mov r0, #0x87
+  0x08000546  00C0       lsl r0, r0, #0x3
+  0x08000548  1809       add r1, r1, r0
+  0x0800054A  2000       mov r0, #0x00
+  0x0800054C  7008       strb r0, [r1, #0x0]
+  0x0800054E  4770       bx lr
+  0x08000550  3040       add r0, #0x40
+  0x08000552  0300       lsl r0, r0, #0xC
+  0x08000554  4901       ldr r1, [pc, #0x04]  ; =0x04000106
+  0x08000556  2080       mov r0, #0x80
+  0x08000558  8008       strh r0, [r1, #0x0]
+  0x0800055A  4770       bx lr
+  0x0800055C  0106       lsl r6, r0, #0x4
+  0x0800055E  0400       lsl r0, r0, #0x10
+  0x08000560  B510       push {r4, lr}
+  0x08000562  4806       ldr r0, [pc, #0x18]  ; =0x04000104
+  0x08000564  8804       ldrh r4, [r0, #0x0]
+  0x08000566  1C20       add r0, r4, #0
+  0x08000568  F044 FCAA  bl 0x08044EC0
+  0x0800056C  4904       ldr r1, [pc, #0x10]  ; =0x04000106
+  0x0800056E  2000       mov r0, #0x00
+  0x08000570  8008       strh r0, [r1, #0x0]
+  0x08000572  4804       ldr r0, [pc, #0x10]  ; =0x02020000
+  0x08000574  8004       strh r4, [r0, #0x0]
+  0x08000576  BC10       pop {r4}
+  0x08000578  BC01       pop {r0}
+  0x0800057A  4700       bx r0
+  0x0800057C  0104       lsl r4, r0, #0x4
+  0x0800057E  0400       lsl r0, r0, #0x10
+  0x08000580  0106       lsl r6, r0, #0x4
+  0x08000582  0400       lsl r0, r0, #0x10
+  0x08000584  0000       lsl r0, r0, #0x0
+  0x08000586  0202       lsl r2, r0, #0x8
+  0x08000588  4801       ldr r0, [pc, #0x04]  ; =0x02020000
+  0x0800058A  8800       ldrh r0, [r0, #0x0]
+  0x0800058C  4770       bx lr
+  0x0800058E  0000       lsl r0, r0, #0x0
+  0x08000590  0000       lsl r0, r0, #0x0
+  0x08000592  0202       lsl r2, r0, #0x8
+  0x08000594  B500       push {lr}
+
+--- ASM: PrintSkillsCallee (0x0812B344) ---
+  0x0812B344  B500       push {lr}
+  0x0812B346  0600       lsl r0, r0, #0x18
+  0x0812B348  0E01       lsr r1, r0, #0x18
+  0x0812B34A  4809       ldr r0, [pc, #0x24]  ; =0x0203B0EC
+  0x0812B34C  8802       ldrh r2, [r0, #0x0]
+  0x0812B34E  2A1A       cmp r2, #0x1A
+  0x0812B350  DC0B       bgt 0x0812B36A
+  0x0812B352  2A17       cmp r2, #0x17
+  0x0812B354  DB09       blt 0x0812B36A
+  0x0812B356  2909       cmp r1, #0x09
+  0x0812B358  D008       beq 0x0812B36C
+  0x0812B35A  2905       cmp r1, #0x05
+  0x0812B35C  D006       beq 0x0812B36C
+  0x0812B35E  2906       cmp r1, #0x06
+  0x0812B360  D004       beq 0x0812B36C
+  0x0812B362  2907       cmp r1, #0x07
+  0x0812B364  D002       beq 0x0812B36C
+  0x0812B366  2908       cmp r1, #0x08
+  0x0812B368  D000       beq 0x0812B36C
+  0x0812B36A  8001       strh r1, [r0, #0x0]
+  0x0812B36C  BC01       pop {r0}
+  0x0812B36E  4700       bx r0
+  0x0812B370  B0EC       sub sp, #0x1B0
+  0x0812B372  0203       lsl r3, r0, #0x8
+  0x0812B374  4802       ldr r0, [pc, #0x08]  ; =0x0203B0EC
+  0x0812B376  4903       ldr r1, [pc, #0x0C]  ; =0x020370C0
+  0x0812B378  8809       ldrh r1, [r1, #0x0]
+  0x0812B37A  8001       strh r1, [r0, #0x0]
+  0x0812B37C  4770       bx lr
+  0x0812B37E  0000       lsl r0, r0, #0x0
+  0x0812B380  B0EC       sub sp, #0x1B0
+  0x0812B382  0203       lsl r3, r0, #0x8
+  0x0812B384  70C0       strb r0, [r0, #0x3]
+  0x0812B386  0203       lsl r3, r0, #0x8
+  0x0812B388  4802       ldr r0, [pc, #0x08]  ; =0x03005DF0
+  0x0812B38A  4903       ldr r1, [pc, #0x0C]  ; =0x0203B0EC
+  0x0812B38C  8809       ldrh r1, [r1, #0x0]
+  0x0812B38E  8001       strh r1, [r0, #0x0]
+  0x0812B390  4770       bx lr
+  0x0812B392  0000       lsl r0, r0, #0x0
+  0x0812B394  5DF0       ldrb r0, [r6, r7]
+  0x0812B396  0300       lsl r0, r0, #0xC
+
+--- ASM: PrintSkillsCallee (0x08138D2C) ---
+  0x08138D2C  B530       push {r4-r5, lr}
+  0x08138D2E  1C05       add r5, r0, #0
+  0x08138D30  480A       ldr r0, [pc, #0x28]  ; =0x0203B140
+  0x08138D32  6801       ldr r1, [r0, #0x0]
+  0x08138D34  4A0A       ldr r2, [pc, #0x28]  ; =0x0000321C
+  0x08138D36  1888       add r0, r1, r2
+  0x08138D38  7800       ldrb r0, [r0, #0x0]
+  0x08138D3A  2800       cmp r0, #0x00
+  0x08138D3C  D112       bne 0x08138D64
+  0x08138D3E  32D8       add r2, #0xD8
+  0x08138D40  1888       add r0, r1, r2
+  0x08138D42  6804       ldr r4, [r0, #0x0]
+  0x08138D44  F7FF FFBC  bl 0x08138CC0
+  0x08138D48  0600       lsl r0, r0, #0x18
+  0x08138D4A  0E00       lsr r0, r0, #0x18
+  0x08138D4C  2164       mov r1, #0x64
+  0x08138D4E  4341       mul r1, r0
+  0x08138D50  1909       add r1, r1, r4
+  0x08138D52  1C28       add r0, r5, #0
+  0x08138D54  2264       mov r2, #0x64
+  0x08138D56  F0AC FC3F  bl 0x081E55D8
+  0x08138D5A  E012       b 0x08138D82
+  0x08138D5C  B140       .hword 0xB140
+  0x08138D5E  0203       lsl r3, r0, #0x8
+  0x08138D60  321C       add r2, #0x1C
+  0x08138D62  0000       lsl r0, r0, #0x0
+  0x08138D64  4A08       ldr r2, [pc, #0x20]  ; =0x000032F4
+  0x08138D66  1888       add r0, r1, r2
+  0x08138D68  6804       ldr r4, [r0, #0x0]
+  0x08138D6A  F7FF FFA9  bl 0x08138CC0
+  0x08138D6E  0600       lsl r0, r0, #0x18
+  0x08138D70  0E00       lsr r0, r0, #0x18
+  0x08138D72  0081       lsl r1, r0, #0x2
+  0x08138D74  1809       add r1, r1, r0
+  0x08138D76  0109       lsl r1, r1, #0x4
+  0x08138D78  1864       add r4, r4, r1
+  0x08138D7A  1C20       add r0, r4, #0
+  0x08138D7C  1C29       add r1, r5, #0
+  0x08138D7E  F705 FC6F  bl 0x0803E660
+  0x08138D82  BC30       pop {r4-r5}
+  0x08138D84  BC01       pop {r0}
+  0x08138D86  4700       bx r0
+
+--- ASM: PrintSkillsCallee (0x0803FAD4) ---
+  0x0803FAD4  B510       push {r4, lr}
+  0x0803FAD6  1C04       add r4, r0, #0
+  0x0803FAD8  1C0B       add r3, r1, #0
+  0x0803FADA  1C18       add r0, r3, #0
+  0x0803FADC  3837       sub r0, #0x37
+  0x0803FADE  2821       cmp r0, #0x21
+  0x0803FAE0  D900       bls 0x0803FAE4
+  0x0803FAE2  E09E       b 0x0803FC22
+  0x0803FAE4  0080       lsl r0, r0, #0x2
+  0x0803FAE6  4902       ldr r1, [pc, #0x08]  ; =0x0803FAF4
+  0x0803FAE8  1840       add r0, r0, r1
+  0x0803FAEA  6800       ldr r0, [r0, #0x0]
+  0x0803FAEC  4687       mov pc, r0
+  0x0803FAEE  0000       lsl r0, r0, #0x0
+  0x0803FAF0  FAF4       .hword 0xFAF4
+  0x0803FAF2  0803       lsr r3, r0, #0x0
+  0x0803FAF4  FB7C       .hword 0xFB7C
+  0x0803FAF6  0803       lsr r3, r0, #0x0
+  0x0803FAF8  FB80       .hword 0xFB80
+  0x0803FAFA  0803       lsr r3, r0, #0x0
+  0x0803FAFC  FB88       .hword 0xFB88
+  0x0803FAFE  0803       lsr r3, r0, #0x0
+  0x0803FB00  FB90       .hword 0xFB90
+  0x0803FB02  0803       lsr r3, r0, #0x0
+  0x0803FB04  FB98       .hword 0xFB98
+  0x0803FB06  0803       lsr r3, r0, #0x0
+  0x0803FB08  FBAA       .hword 0xFBAA
+  0x0803FB0A  0803       lsr r3, r0, #0x0
+  0x0803FB0C  FBBC       .hword 0xFBBC
+  0x0803FB0E  0803       lsr r3, r0, #0x0
+  0x0803FB10  FBCE       .hword 0xFBCE
+  0x0803FB12  0803       lsr r3, r0, #0x0
+  0x0803FB14  FBE0       .hword 0xFBE0
+  0x0803FB16  0803       lsr r3, r0, #0x0
+  0x0803FB18  FC1A       .hword 0xFC1A
+  0x0803FB1A  0803       lsr r3, r0, #0x0
+  0x0803FB1C  FC22       .hword 0xFC22
+  0x0803FB1E  0803       lsr r3, r0, #0x0
+  0x0803FB20  FC22       .hword 0xFC22
+  0x0803FB22  0803       lsr r3, r0, #0x0
+  0x0803FB24  FC22       .hword 0xFC22
+  0x0803FB26  0803       lsr r3, r0, #0x0
+
+--- ASM: Summary_PrintSkillsPage (0x081360C0) ---
+  0x081360C0  B530       push {r4-r5, lr}
+  0x081360C2  B081       sub sp, #0x04
+  0x081360C4  4805       ldr r0, [pc, #0x14]  ; =0x0203B140
+  0x081360C6  6800       ldr r0, [r0, #0x0]
+  0x081360C8  4905       ldr r1, [pc, #0x14]  ; =0x00003278
+  0x081360CA  1840       add r0, r0, r1
+  0x081360CC  7800       ldrb r0, [r0, #0x0]
+  0x081360CE  2806       cmp r0, #0x06
+  0x081360D0  D86D       bhi 0x081361AE
+  0x081360D2  0080       lsl r0, r0, #0x2
+  0x081360D4  4903       ldr r1, [pc, #0x0C]  ; =0x081360E8
+  0x081360D6  1840       add r0, r0, r1
+  0x081360D8  6800       ldr r0, [r0, #0x0]
+  0x081360DA  4687       mov pc, r0
+  0x081360DC  B140       .hword 0xB140
+  0x081360DE  0203       lsl r3, r0, #0x8
+  0x081360E0  3278       add r2, #0x78
+  0x081360E2  0000       lsl r0, r0, #0x0
+  0x081360E4  60E8       str r0, [r5, #0xC]
+  0x081360E6  0813       lsr r3, r2, #0x0
+  0x081360E8  6104       str r4, [r0, #0x10]
+  0x081360EA  0813       lsr r3, r2, #0x0
+  0x081360EC  616C       str r4, [r5, #0x14]
+  0x081360EE  0813       lsr r3, r2, #0x0
+  0x081360F0  6184       str r4, [r0, #0x18]
+  0x081360F2  0813       lsr r3, r2, #0x0
+  0x081360F4  618A       str r2, [r1, #0x18]
+  0x081360F6  0813       lsr r3, r2, #0x0
+  0x081360F8  61A0       str r0, [r4, #0x18]
+  0x081360FA  0813       lsr r3, r2, #0x0
+  0x081360FC  61C0       str r0, [r0, #0x1C]
+  0x081360FE  0813       lsr r3, r2, #0x0
+  0x08136100  61C0       str r0, [r0, #0x1C]
+  0x08136102  0813       lsr r3, r2, #0x0
+  0x08136104  4C10       ldr r4, [pc, #0x40]  ; =0x08E9B368
+  0x08136106  1C20       add r0, r4, #0
+  0x08136108  2100       mov r1, #0x00
+  0x0813610A  22A0       mov r2, #0xA0
+  0x0813610C  F73A F98A  bl 0x08070424
+  0x08136110  4D0E       ldr r5, [pc, #0x38]  ; =0x0203B140
+  0x08136112  6828       ldr r0, [r5, #0x0]
+  0x08136114  490E       ldr r1, [pc, #0x38]  ; =0x00003290
+  0x08136116  1840       add r0, r0, r1
+  0x08136118  F70E F920  bl 0x0804435C
+  0x0813611C  0600       lsl r0, r0, #0x18
+  0x0813611E  0E00       lsr r0, r0, #0x18
+  0x08136120  2801       cmp r0, #0x01
+  0x08136122  D117       bne 0x08136154
+  0x08136124  6828       ldr r0, [r5, #0x0]
+  0x08136126  21C8       mov r1, #0xC8
+  0x08136128  0189       lsl r1, r1, #0x6
+  0x0813612A  1840       add r0, r0, r1
+  0x0813612C  7800       ldrb r0, [r0, #0x0]
+  0x0813612E  2800       cmp r0, #0x00
+  0x08136130  D110       bne 0x08136154
+  0x08136132  1C20       add r0, r4, #0
+  0x08136134  30C0       add r0, #0xC0
+  0x08136136  2100       mov r1, #0x00
+  0x08136138  2220       mov r2, #0x20
+  0x0813613A  F73A F973  bl 0x08070424
+  0x0813613E  1C20       add r0, r4, #0
+  0x08136140  30A0       add r0, #0xA0
+  0x08136142  2110       mov r1, #0x10
+  0x08136144  E018       b 0x08136178
+  0x08136146  0000       lsl r0, r0, #0x0
+  0x08136148  B368       .hword 0xB368
+  0x0813614A  08E9       lsr r1, r5, #0x3
+  0x0813614C  B140       .hword 0xB140
+  0x0813614E  0203       lsl r3, r0, #0x8
+  0x08136150  3290       add r2, #0x90
+  0x08136152  0000       lsl r0, r0, #0x0
+  0x08136154  4C04       ldr r4, [pc, #0x10]  ; =0x08E9B368
+  0x08136156  1C20       add r0, r4, #0
+  0x08136158  2100       mov r1, #0x00
+  0x0813615A  2220       mov r2, #0x20
+  0x0813615C  F73A F962  bl 0x08070424
+  0x08136160  3420       add r4, #0x20
+  0x08136162  1C20       add r0, r4, #0
+  0x08136164  2110       mov r1, #0x10
+  0x08136166  E007       b 0x08136178
+  0x08136168  B368       .hword 0xB368
+  0x0813616A  08E9       lsr r1, r5, #0x3
+  0x0813616C  2060       mov r0, #0x60
+  0x0813616E  2101       mov r1, #0x01
+  0x08136170  F7D1 FEA2  bl 0x08107EB8
+  0x08136174  4802       ldr r0, [pc, #0x08]  ; =0x0845D4C8
+  0x08136176  2170       mov r1, #0x70
+  0x08136178  2220       mov r2, #0x20
+  0x0813617A  F73A F953  bl 0x08070424
+  0x0813617E  E01F       b 0x081361C0
+  0x08136180  D4C8       bmi 0x08136114
+  0x08136182  0845       lsr r5, r0, #0x1
+  0x08136184  F7C0 FCEA  bl 0x080F6B5C
+  0x08136188  E01A       b 0x081361C0
+  0x0813618A  4904       ldr r1, [pc, #0x10]  ; =0x08E9A460
+  0x0813618C  2000       mov r0, #0x00
+  0x0813618E  9000       str r0, [sp, #0x00]
+  0x08136190  2002       mov r0, #0x02
+  0x08136192  2200       mov r2, #0x00
+  0x08136194  2300       mov r3, #0x00
+  0x08136196  F7C0 FD19  bl 0x080F6BCC
+  0x0813619A  E011       b 0x081361C0
+  0x0813619C  A460       add r4, pc, #0x180
+  0x0813619E  08E9       lsr r1, r5, #0x3
+  0x081361A0  F7C0 FCEE  bl 0x080F6B80
+  0x081361A4  0600       lsl r0, r0, #0x18
+  0x081361A6  0E00       lsr r0, r0, #0x18
+  0x081361A8  2801       cmp r0, #0x01
+  0x081361AA  D109       bne 0x081361C0
+  0x081361AC  E00F       b 0x081361CE
+  PrintSkillsBLs: [0x08070424, 0x0804435C, 0x08107EB8, 0x080F6B5C, 0x080F6BCC, 0x080F6B80, 0x08136274, 0x081364F0, 0x08136950, 0x0803FAD4, 0x08043E7C, 0x08008CF0, 0x08008DE4, 0x08040EBC]
+  PrintSkillsLiterals: [0x0203B140, 0x00003278, 0x081360E8, 0x08E9B368, 0x00003290, 0x0845D4C8, 0x08E9A460, 0x0845D508, 0x0000FFFF, 0x00003064, 0x084107CD, 0x0203B144, 0x00003028, 0x0824FF28, 0x00003220, 0x00003221]
+
+--- ASM: PrintSkillsCallee (0x08070424) ---
+  0x08070424  B570       push {r4-r6, lr}
+  0x08070426  1C06       add r6, r0, #0
+  0x08070428  1C0C       add r4, r1, #0
+  0x0807042A  1C15       add r5, r2, #0
+  0x0807042C  0424       lsl r4, r4, #0x10
+  0x0807042E  042D       lsl r5, r5, #0x10
+  0x08070430  0BE4       lsr r4, r4, #0xF
+  0x08070432  4908       ldr r1, [pc, #0x20]  ; =0x020371F8
+  0x08070434  1861       add r1, r4, r1
+  0x08070436  0C6D       lsr r5, r5, #0x11
+  0x08070438  1C2A       add r2, r5, #0
+  0x0807043A  F172 FF43  bl 0x081E32C4
+  0x0807043E  4806       ldr r0, [pc, #0x18]  ; =0x020375F8
+  0x08070440  1824       add r4, r4, r0
+  0x08070442  1C30       add r0, r6, #0
+  0x08070444  1C21       add r1, r4, #0
+  0x08070446  1C2A       add r2, r5, #0
+  0x08070448  F172 FF3C  bl 0x081E32C4
+  0x0807044C  BC70       pop {r4-r6}
+  0x0807044E  BC01       pop {r0}
+  0x08070450  4700       bx r0
+  0x08070452  0000       lsl r0, r0, #0x0
+  0x08070454  71F8       strb r0, [r7, #0x7]
+  0x08070456  0203       lsl r3, r0, #0x8
+  0x08070458  75F8       strb r0, [r7, #0x17]
+  0x0807045A  0203       lsl r3, r0, #0x8
+  0x0807045C  B570       push {r4-r6, lr}
+  0x0807045E  B081       sub sp, #0x04
+  0x08070460  1C06       add r6, r0, #0
+  0x08070462  1C0C       add r4, r1, #0
+  0x08070464  1C15       add r5, r2, #0
+  0x08070466  0436       lsl r6, r6, #0x10
+  0x08070468  0C36       lsr r6, r6, #0x10
+  0x0807046A  0424       lsl r4, r4, #0x10
+  0x0807046C  042D       lsl r5, r5, #0x10
+  0x0807046E  4668       mov r0, sp
+  0x08070470  8006       strh r6, [r0, #0x0]
+  0x08070472  0BE4       lsr r4, r4, #0xF
+  0x08070474  490B       ldr r1, [pc, #0x2C]  ; =0x020371F8
+  0x08070476  1861       add r1, r4, r1
+  0x08070478  0C6D       lsr r5, r5, #0x11
+  0x0807047A  2080       mov r0, #0x80
+
+--- ASM: PrintSkillsCallee (0x0804435C) ---
+  0x0804435C  B530       push {r4-r5, lr}
+  0x0804435E  1C04       add r4, r0, #0
+  0x08044360  2101       mov r1, #0x01
+  0x08044362  2200       mov r2, #0x00
+  0x08044364  F7FB FBB6  bl 0x0803FAD4
+  0x08044368  1C05       add r5, r0, #0
+  0x0804436A  1C20       add r0, r4, #0
+  0x0804436C  2100       mov r1, #0x00
+  0x0804436E  2200       mov r2, #0x00
+  0x08044370  F7FB FBB0  bl 0x0803FAD4
+  0x08044374  1C01       add r1, r0, #0
+  0x08044376  1C28       add r0, r5, #0
+  0x08044378  F000 F806  bl 0x08044388
+  0x0804437C  0600       lsl r0, r0, #0x18
+  0x0804437E  0E00       lsr r0, r0, #0x18
+  0x08044380  BC30       pop {r4-r5}
+  0x08044382  BC02       pop {r1}
+  0x08044384  4708       bx r1
+  0x08044386  0000       lsl r0, r0, #0x0
+  0x08044388  B510       push {r4, lr}
+  0x0804438A  2400       mov r4, #0x00
+  0x0804438C  0C02       lsr r2, r0, #0x10
+  0x0804438E  4B07       ldr r3, [pc, #0x1C]  ; =0x0000FFFF
+  0x08044390  4018       and r0, r3
+  0x08044392  4042       eor r2, r0
+  0x08044394  0C08       lsr r0, r1, #0x10
+  0x08044396  4042       eor r2, r0
+  0x08044398  4019       and r1, r3
+  0x0804439A  404A       eor r2, r1
+  0x0804439C  2A07       cmp r2, #0x07
+  0x0804439E  D800       bhi 0x080443A2
+  0x080443A0  2401       mov r4, #0x01
+  0x080443A2  1C20       add r0, r4, #0
+  0x080443A4  BC10       pop {r4}
+  0x080443A6  BC02       pop {r1}
+  0x080443A8  4708       bx r1
+  0x080443AA  0000       lsl r0, r0, #0x0
+  0x080443AC  FFFF       .hword 0xFFFF
+  0x080443AE  0000       lsl r0, r0, #0x0
+  0x080443B0  B510       push {r4, lr}
+  0x080443B2  F7C5 FFDD  bl 0x0800A370
+  0x080443B6  0600       lsl r0, r0, #0x18
+
+--- ASM: PrintSkillsCallee (0x08107EB8) ---
+  0x08107EB8  B500       push {lr}
+  0x08107EBA  0600       lsl r0, r0, #0x18
+  0x08107EBC  0E02       lsr r2, r0, #0x18
+  0x08107EBE  0609       lsl r1, r1, #0x18
+  0x08107EC0  0E09       lsr r1, r1, #0x18
+  0x08107EC2  2900       cmp r1, #0x00
+  0x08107EC4  D001       beq 0x08107ECA
+  0x08107EC6  2901       cmp r1, #0x01
+  0x08107EC8  D004       beq 0x08107ED4
+  0x08107ECA  4801       ldr r0, [pc, #0x04]  ; =0x08E95D50
+  0x08107ECC  E003       b 0x08107ED6
+  0x08107ECE  0000       lsl r0, r0, #0x0
+  0x08107ED0  5D50       ldrb r0, [r2, r5]
+  0x08107ED2  08E9       lsr r1, r5, #0x3
+  0x08107ED4  4803       ldr r0, [pc, #0x0C]  ; =0x08E95D70
+  0x08107ED6  1C11       add r1, r2, #0
+  0x08107ED8  2220       mov r2, #0x20
+  0x08107EDA  F768 FAA3  bl 0x08070424
+  0x08107EDE  BC01       pop {r0}
+  0x08107EE0  4700       bx r0
+  0x08107EE2  0000       lsl r0, r0, #0x0
+  0x08107EE4  5D70       ldrb r0, [r6, r5]
+  0x08107EE6  08E9       lsr r1, r5, #0x3
+  0x08107EE8  B530       push {r4-r5, lr}
+  0x08107EEA  B086       sub sp, #0x18
+  0x08107EEC  0600       lsl r0, r0, #0x18
+  0x08107EEE  0E00       lsr r0, r0, #0x18
+  0x08107EF0  0609       lsl r1, r1, #0x18
+  0x08107EF2  0412       lsl r2, r2, #0x10
+  0x08107EF4  0C12       lsr r2, r2, #0x10
+  0x08107EF6  041B       lsl r3, r3, #0x10
+  0x08107EF8  0C1B       lsr r3, r3, #0x10
+  0x08107EFA  4C0C       ldr r4, [pc, #0x30]  ; =0x0844CD00
+  0x08107EFC  0D89       lsr r1, r1, #0x16
+  0x08107EFE  1909       add r1, r1, r4
+  0x08107F00  884D       ldrh r5, [r1, #0x2]
+  0x08107F02  016D       lsl r5, r5, #0x5
+  0x08107F04  4C0A       ldr r4, [pc, #0x28]  ; =0x08E95D90
+  0x08107F06  192D       add r5, r5, r4
+  0x08107F08  2480       mov r4, #0x80
+  0x08107F0A  9400       str r4, [sp, #0x00]
+  0x08107F0C  9401       str r4, [sp, #0x04]
+
+--- ASM: PrintSkillsCallee (0x080F6B5C) ---
+  0x080F6B5C  B500       push {lr}
+  0x080F6B5E  4B06       ldr r3, [pc, #0x18]  ; =0x0203AB5C
+  0x080F6B60  4906       ldr r1, [pc, #0x18]  ; =0x0203AB60
+  0x080F6B62  2200       mov r2, #0x00
+  0x080F6B64  1C08       add r0, r1, #0
+  0x080F6B66  307C       add r0, #0x7C
+  0x080F6B68  6002       str r2, [r0, #0x0]
+  0x080F6B6A  3804       sub r0, #0x04
+  0x080F6B6C  4288       cmp r0, r1
+  0x080F6B6E  DAFB       bge 0x080F6B68
+  0x080F6B70  2000       mov r0, #0x00
+  0x080F6B72  8018       strh r0, [r3, #0x0]
+  0x080F6B74  BC01       pop {r0}
+  0x080F6B76  4700       bx r0
+  0x080F6B78  AB5C       add r3, sp, #0x170
+  0x080F6B7A  0203       lsl r3, r0, #0x8
+  0x080F6B7C  AB60       add r3, sp, #0x180
+  0x080F6B7E  0203       lsl r3, r0, #0x8
+  0x080F6B80  B570       push {r4-r6, lr}
+  0x080F6B82  F70A FEEB  bl 0x0800195C
+  0x080F6B86  0600       lsl r0, r0, #0x18
+  0x080F6B88  2800       cmp r0, #0x00
+  0x080F6B8A  D11B       bne 0x080F6BC4
+  0x080F6B8C  490B       ldr r1, [pc, #0x2C]  ; =0x0203AB5C
+  0x080F6B8E  8808       ldrh r0, [r1, #0x0]
+  0x080F6B90  2800       cmp r0, #0x00
+  0x080F6B92  D011       beq 0x080F6BB8
+  0x080F6B94  2400       mov r4, #0x00
+  0x080F6B96  8809       ldrh r1, [r1, #0x0]
+  0x080F6B98  428C       cmp r4, r1
+  0x080F6B9A  DA0A       bge 0x080F6BB2
+  0x080F6B9C  4D08       ldr r5, [pc, #0x20]  ; =0x0203AB60
+  0x080F6B9E  2600       mov r6, #0x00
+  0x080F6BA0  6828       ldr r0, [r5, #0x0]
+  0x080F6BA2  F70B FFC5  bl 0x08002B30
+  0x080F6BA6  C540       stmia r5!, {r6}
+  0x080F6BA8  3401       add r4, #0x01
+  0x080F6BAA  4804       ldr r0, [pc, #0x10]  ; =0x0203AB5C
+  0x080F6BAC  8800       ldrh r0, [r0, #0x0]
+  0x080F6BAE  4284       cmp r4, r0
+  0x080F6BB0  DBF6       blt 0x080F6BA0
+  0x080F6BB2  4902       ldr r1, [pc, #0x08]  ; =0x0203AB5C
+
+--- ASM: PrintSkillsCallee (0x080F6BCC) ---
+  0x080F6BCC  B5F0       push {r4-r7, lr}
+  0x080F6BCE  464F       mov r7, r9
+  0x080F6BD0  4646       mov r6, r8
+  0x080F6BD2  B4C0       push {r6-r7}
+  0x080F6BD4  B082       sub sp, #0x08
+  0x080F6BD6  1C0C       add r4, r1, #0
+  0x080F6BD8  1C15       add r5, r2, #0
+  0x080F6BDA  9909       ldr r1, [sp, #0x24]
+  0x080F6BDC  0600       lsl r0, r0, #0x18
+  0x080F6BDE  0E00       lsr r0, r0, #0x18
+  0x080F6BE0  4680       mov r8, r0
+  0x080F6BE2  041B       lsl r3, r3, #0x10
+  0x080F6BE4  0C1B       lsr r3, r3, #0x10
+  0x080F6BE6  4699       mov r9, r3
+  0x080F6BE8  0609       lsl r1, r1, #0x18
+  0x080F6BEA  0E0F       lsr r7, r1, #0x18
+  0x080F6BEC  4E0F       ldr r6, [pc, #0x3C]  ; =0x0203AB5C
+  0x080F6BEE  8830       ldrh r0, [r6, #0x0]
+  0x080F6BF0  281F       cmp r0, #0x1F
+  0x080F6BF2  D81F       bhi 0x080F6C34
+  0x080F6BF4  1C20       add r0, r4, #0
+  0x080F6BF6  A901       add r1, sp, #0x04
+  0x080F6BF8  F000 F8FC  bl 0x080F6DF4
+  0x080F6BFC  1C04       add r4, r0, #0
+  0x080F6BFE  2D00       cmp r5, #0x00
+  0x080F6C00  D100       bne 0x080F6C04
+  0x080F6C02  9D01       ldr r5, [sp, #0x04]
+  0x080F6C04  2C00       cmp r4, #0x00
+  0x080F6C06  D00F       beq 0x080F6C28
+  0x080F6C08  042A       lsl r2, r5, #0x10
+  0x080F6C0A  0C12       lsr r2, r2, #0x10
+  0x080F6C0C  9700       str r7, [sp, #0x00]
+  0x080F6C0E  4640       mov r0, r8
+  0x080F6C10  1C21       add r1, r4, #0
+  0x080F6C12  464B       mov r3, r9
+  0x080F6C14  F000 F906  bl 0x080F6E24
+  0x080F6C18  4A05       ldr r2, [pc, #0x14]  ; =0x0203AB60
+  0x080F6C1A  8830       ldrh r0, [r6, #0x0]
+  0x080F6C1C  1C41       add r1, r0, #1
+  0x080F6C1E  8031       strh r1, [r6, #0x0]
+  0x080F6C20  0400       lsl r0, r0, #0x10
+  0x080F6C22  0B80       lsr r0, r0, #0xE

@@ -6,6 +6,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowRight,
   BookOpen,
   Check,
   CheckCircle2,
@@ -39,6 +40,7 @@ import {
 } from './lib/thumbPatcher';
 import { disassembleThumb } from './lib/thumbDisassembler';
 import { CompactGbaPreview } from './components/CompactGbaPreview';
+import { LeafGreenMark, LeafGreenPage } from './components/LeafGreenPage';
 import { detectInitialUiLang, UI_COPY, UiLang } from './lib/i18n';
 
 interface RegionSlotState {
@@ -134,6 +136,11 @@ export default function App() {
   const uploadTargetRef = useRef<RubyTargetId>('AXVS');
 
   const [uiLang, setUiLang] = useState<UiLang>(() => detectInitialUiLang());
+  const [activePage, setActivePage] = useState<'HOENN' | 'LEAFGREEN'>(() =>
+    typeof window !== 'undefined' && window.location.hash.includes('verde-hoja')
+      ? 'LEAFGREEN'
+      : 'HOENN'
+  );
   const [activeEdition, setActiveEdition] = useState<GameEditionId>('RUBY');
   const [showGuide, setShowGuide] = useState(false);
   const [openAccordion, setOpenAccordion] = useState<RubyTargetId | null>(null);
@@ -179,6 +186,32 @@ export default function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [showGuide]);
+
+  useEffect(() => {
+    const onHashChange = () => {
+      setActivePage(window.location.hash.includes('verde-hoja') ? 'LEAFGREEN' : 'HOENN');
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  const navigateToLeafGreen = () => {
+    setActivePage('LEAFGREEN');
+    if (typeof window !== 'undefined') {
+      window.location.hash = '#/verde-hoja';
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const navigateToHoenn = () => {
+    setActivePage('HOENN');
+    if (typeof window !== 'undefined') {
+      if (window.location.hash) {
+        window.history.pushState(null, '', window.location.pathname + window.location.search);
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
 
   const handleSelectEdition = (edition: GameEditionId) => {
     setActiveEdition(edition);
@@ -323,6 +356,119 @@ export default function App() {
 
   const previewCopy = t.previewDesc();
 
+  const guideModalNode = showGuide ? (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="guide-modal-title"
+      onClick={() => setShowGuide(false)}
+      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-[2px] flex items-center justify-center p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-xl max-h-[88vh] flex flex-col bg-[#11161F] border border-[#283347] rounded-xl overflow-hidden shadow-2xl"
+      >
+        <div className="px-6 py-4 border-b border-[#1E2635] flex items-start justify-between gap-4">
+          <div className="space-y-1">
+            <h2
+              id="guide-modal-title"
+              className="text-lg font-bold text-white tracking-tight"
+            >
+              {t.guideModal.title}
+            </h2>
+            <p className="text-xs text-[#8E9BB0] leading-relaxed">
+              {t.guideModal.subtitle}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowGuide(false)}
+            aria-label={t.guideModal.closeBtn}
+            className="w-9 h-9 rounded-lg flex items-center justify-center text-[#9BA8BE] hover:text-white hover:bg-[#1B2433] transition-colors cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="px-6 py-5 overflow-y-auto space-y-6">
+          <div className="space-y-3">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-[#9BA8BE]">
+              {t.guideModal.stepsHeading}
+            </h3>
+            <ol className="divide-y divide-[#1E2635]">
+              {t.guideModal.steps.map((step) => (
+                <li key={step.num} className="py-3 first:pt-0 last:pb-0 flex gap-3.5">
+                  <span
+                    className={`font-mono text-xs font-bold pt-0.5 shrink-0 ${
+                      activePage === 'LEAFGREEN' ? 'text-[#34D399]' : accentIconColor
+                    }`}
+                  >
+                    {step.num}
+                  </span>
+                  <div className="space-y-1">
+                    <p className="text-sm font-semibold text-white">{step.title}</p>
+                    <p className="text-xs text-[#9BA8BE] leading-relaxed">{step.body}</p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </div>
+
+          <div className="pt-3 border-t border-[#1E2635] space-y-3">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-[#9BA8BE]">
+              {t.guideModal.controlsHeading}
+            </h3>
+            <div className="divide-y divide-[#1E2635]">
+              {t.guideModal.controls.map((ctrl) => (
+                <div
+                  key={ctrl.keyLabel}
+                  className="py-2.5 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-baseline gap-1 sm:gap-4"
+                >
+                  <span className="font-mono text-xs font-semibold text-white sm:w-44 shrink-0">
+                    {ctrl.keyLabel}
+                  </span>
+                  <span className="text-xs text-[#9BA8BE] leading-relaxed">{ctrl.desc}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <p className="text-xs text-[#8E9BB0] pt-3 border-t border-[#1E2635] leading-relaxed">
+            {t.guideModal.privacyNote}
+          </p>
+        </div>
+
+        <div className="px-6 py-4 border-t border-[#1E2635] flex justify-end">
+          <button
+            type="button"
+            onClick={() => setShowGuide(false)}
+            className={`px-5 py-2.5 text-xs font-semibold text-white rounded-lg transition-colors cursor-pointer ${
+              activePage === 'LEAFGREEN'
+                ? 'bg-[#059669] hover:bg-[#047857]'
+                : accentBtnBg
+            }`}
+          >
+            {t.guideModal.closeBtn}
+          </button>
+        </div>
+      </div>
+    </div>
+  ) : null;
+
+  if (activePage === 'LEAFGREEN') {
+    return (
+      <>
+        <LeafGreenPage
+          uiLang={uiLang}
+          onChangeUiLang={setUiLang}
+          onBackToHoenn={navigateToHoenn}
+          onOpenGuide={() => setShowGuide(true)}
+        />
+        {guideModalNode}
+      </>
+    );
+  }
+
   return (
     <div className="min-h-screen flex flex-col bg-[#090C11] text-[#E6ECF5]">
       <input
@@ -450,6 +596,37 @@ export default function App() {
             );
           })}
         </div>
+
+        {/* Separate Dedicated Button for Pokémon Verde Hoja (LeafGreen) — Navigates to its own standalone page */}
+        <button
+          type="button"
+          onClick={navigateToLeafGreen}
+          className="w-full px-4 sm:px-5 py-3.5 rounded-xl bg-[#0D1A16] hover:bg-[#11241E] border border-[#1E4738] hover:border-[#34D399]/60 flex items-center justify-between gap-4 text-left transition-colors cursor-pointer group"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="w-9 h-9 rounded-lg bg-[#132B23] border border-[#225241] flex items-center justify-center shrink-0">
+              <LeafGreenMark className="w-5 h-5" />
+            </span>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="text-sm sm:text-base font-bold text-white">
+                  {t.leafGreenButton.label}
+                </span>
+                <span className="font-mono text-[11px] font-semibold text-[#34D399]">
+                  BPGS / BPGE
+                </span>
+              </div>
+              <p className="text-xs text-[#9BA8BE] truncate">
+                {t.leafGreenButton.subtitle}
+              </p>
+            </div>
+          </div>
+
+          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#34D399] shrink-0">
+            <span className="hidden sm:inline">{t.leafGreenButton.cta}</span>
+            <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
+          </span>
+        </button>
 
         <p className="text-xs sm:text-sm text-[#9BA8BE] text-center sm:text-left">
           {editionMeta.accordionPrompt}
@@ -995,99 +1172,7 @@ export default function App() {
         {t.footerNote}
       </footer>
 
-      {/* STEP-BY-STEP GUIDE MODAL */}
-      {showGuide && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="guide-modal-title"
-          onClick={() => setShowGuide(false)}
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-[2px] flex items-center justify-center p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-xl max-h-[88vh] flex flex-col bg-[#11161F] border border-[#283347] rounded-xl overflow-hidden shadow-2xl"
-          >
-            <div className="px-6 py-4 border-b border-[#1E2635] flex items-start justify-between gap-4">
-              <div className="space-y-1">
-                <h2
-                  id="guide-modal-title"
-                  className="text-lg font-bold text-white tracking-tight"
-                >
-                  {t.guideModal.title}
-                </h2>
-                <p className="text-xs text-[#8E9BB0] leading-relaxed">
-                  {t.guideModal.subtitle}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowGuide(false)}
-                aria-label={t.guideModal.closeBtn}
-                className="w-9 h-9 rounded-lg flex items-center justify-center text-[#9BA8BE] hover:text-white hover:bg-[#1B2433] transition-colors cursor-pointer shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="px-6 py-5 overflow-y-auto space-y-6">
-              <div className="space-y-3">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-[#9BA8BE]">
-                  {t.guideModal.stepsHeading}
-                </h3>
-                <ol className="divide-y divide-[#1E2635]">
-                  {t.guideModal.steps.map((step) => (
-                    <li key={step.num} className="py-3 first:pt-0 last:pb-0 flex gap-3.5">
-                      <span
-                        className={`font-mono text-xs font-bold pt-0.5 shrink-0 ${accentIconColor}`}
-                      >
-                        {step.num}
-                      </span>
-                      <div className="space-y-1">
-                        <p className="text-sm font-semibold text-white">{step.title}</p>
-                        <p className="text-xs text-[#9BA8BE] leading-relaxed">{step.body}</p>
-                      </div>
-                    </li>
-                  ))}
-                </ol>
-              </div>
-
-              <div className="pt-3 border-t border-[#1E2635] space-y-3">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-[#9BA8BE]">
-                  {t.guideModal.controlsHeading}
-                </h3>
-                <div className="divide-y divide-[#1E2635]">
-                  {t.guideModal.controls.map((ctrl) => (
-                    <div
-                      key={ctrl.keyLabel}
-                      className="py-2.5 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-baseline gap-1 sm:gap-4"
-                    >
-                      <span className="font-mono text-xs font-semibold text-white sm:w-44 shrink-0">
-                        {ctrl.keyLabel}
-                      </span>
-                      <span className="text-xs text-[#9BA8BE] leading-relaxed">{ctrl.desc}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <p className="text-xs text-[#8E9BB0] pt-3 border-t border-[#1E2635] leading-relaxed">
-                {t.guideModal.privacyNote}
-              </p>
-            </div>
-
-            <div className="px-6 py-4 border-t border-[#1E2635] flex justify-end">
-              <button
-                type="button"
-                onClick={() => setShowGuide(false)}
-                className={`px-5 py-2.5 text-xs font-semibold text-white rounded-lg transition-colors cursor-pointer ${accentBtnBg}`}
-              >
-                {t.guideModal.closeBtn}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {guideModalNode}
     </div>
   );
 }

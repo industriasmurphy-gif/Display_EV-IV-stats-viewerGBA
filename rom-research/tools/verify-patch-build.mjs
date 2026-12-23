@@ -1,0 +1,162 @@
+#!/usr/bin/env node
+/**
+ * Script de verificación sintética (dry-run) del ensamblador ARM7TDMI Thumb-1.
+ *
+ * Uso:
+ *   node rom-research/tools/verify-patch-build.mjs
+ *
+ * Comprueba que todas las variantes de Verde Hoja (BPGS / BPGE, con y sin censura de Huevos)
+ * ensamblen sin desbordes de rama ni literal pools, verifica el veneer de 10 bytes en 0x08134BF2
+ * y valida la cabecera/terminador del parche IPS generado.
+ */
+
+import { spawnSync } from 'node:child_process';
+
+const verifierScript = `
+import { buildLeafGreenPatch } from './src/lib/leafGreenPatcher.ts';
+import { disassembleThumb } from './src/lib/thumbDisassembler.ts';
+
+const rom = new Uint8Array(16 * 1024 * 1024);
+rom.fill(0xff, 0x710000, 0x720000);
+
+const baseAnalysis = {
+  target: 'BPGS',
+  header: {
+    fileName: 'clean_base_leafgreen.gba',
+    fileSize: rom.length,
+    title: 'POKEMON LEAF',
+    gameCode: 'BPGS',
+    makerCode: '01',
+    version: 0,
+    checksumByte: 0,
+    checksumValid: true,
+    crc32: '2CA11D59',
+    matchedDumpName: 'BPGS Rev 0 (synthetic verification)',
+    detectedTarget: 'BPGS',
+    isLeafGreen: true,
+  },
+  freeSpaceBlocks: [{ gbaAddress: 0x087104DC, offset: 0x7104DC, sizeBytes: 6079 * 1024 }],
+  selectedFreeSpace: 0x087104DC,
+  symbols: {
+    coreReady: true,
+    patcherCalibrated: true,
+    missingCore: [],
+    missingPatchSymbols: [],
+    gBaseStats: 0x0824FF28,
+    gNatureStatTable: 0x0824E2EC,
+    gNatureNamePointers: 0x0845DC70,
+    gTypeNames: 0x0824A8E8,
+    getMonData: 0x0803FAD4,
+    convertIntToDecimalString: 0x08008DE4,
+    playSE: 0x08072304,
+    gMain: 0x03003040,
+    gTasks: 0x03004FE0,
+    gPaletteFade: 0x02037AB8,
+    sMonSummaryScreenPtr: 0x0203B140,
+    sHpBarSpritesPtr: 0x0203B160,
+    sExpBarSpritesPtr: 0x0203B15C,
+    summaryHandleInput: 0x081349E0,
+    summaryPrintSkills: 0x08136F44,
+    windowPrintHelper: 0x0812E670,
+    windowFillHelper: 0x080043C8,
+    addTextPrinter3: 0x0812E670,
+    addWindow: 0x08003C50,
+    removeWindow: 0x08003DA8,
+    removePageWindows: 0x081385B4,
+    copyWindowToVram: 0x08003E8C,
+    putWindowTilemap: 0x08003F0C,
+    clearWindowTilemap: 0x08004024,
+    fillWindowPixelBuffer: 0x080043C8,
+    fillBgTilemapBufferRect0: 0x08002450,
+    scheduleBgCopyTilemapToVram: 0x080020B8,
+    buttonAHookAddr: 0x08134BF2,
+    taskHandleInputExitAddr: 0x08134D3A,
+  },
+  diagnosticSummary: '',
+  rawRom: rom,
+};
+
+for (const target of ['BPGS', 'BPGE']) {
+  for (const censorEggIv of [false, true]) {
+    const res = buildLeafGreenPatch(
+      { ...baseAnalysis, target },
+      { target, freeSpaceAddress: 0x087104DC, censorEggIv }
+    );
+
+    const ipsHead = new TextDecoder().decode(res.ipsPatch.slice(0, 5));
+    const ipsTail = new TextDecoder().decode(res.ipsPatch.slice(-3));
+    if (ipsHead !== 'PATCH' || ipsTail !== 'EOF') {
+      throw new Error('IPS inválido para ' + target);
+    }
+
+    // Static Thumb-1 CFG check: ensure zero invalid opcodes and zero fall-through into literal pools!
+    const base = 0x087104DC;
+    const end = base + res.payloadSize;
+    const pr = res.patchedRom;
+    const u16 = (addr) => pr[addr - 0x08000000] | (pr[addr - 0x08000000 + 1] << 8);
+    // Find EvIvModalTask entry right after first pool (first push {r4-r7, lr} = 0xB5F0)
+    let modalEntry = 0;
+    for (let a = base; a < base + 0x100; a += 2) {
+      if (u16(a) === 0xb5f0) { modalEntry = a; break; }
+    }
+    const visited = new Set();
+    const poolWords = new Set();
+    const queue = [base, modalEntry].filter(Boolean);
+    while (queue.length) {
+      const pc = queue.shift();
+      if (visited.has(pc) || pc < base || pc >= end) continue;
+      visited.add(pc);
+      const ins = disassembleThumb(pr, pc - 0x08000000, 1)[0];
+      if (ins.mnemonic === '.hword') {
+        throw new Error('Opcode inválido alcanzable en 0x' + pc.toString(16) + ' (' + target + ')');
+      }
+      const w = u16(pc);
+      if ((w & 0xf800) === 0x4800) {
+        const poolAddr = (((pc + 4) & ~3) + (w & 0xff) * 4) >>> 0;
+        poolWords.add(poolAddr);
+        poolWords.add(poolAddr + 2);
+      }
+      if (ins.mnemonic === 'b') {
+        queue.push(parseInt(ins.operands.slice(2), 16));
+      } else if (ins.mnemonic === 'bl') {
+        const t = parseInt(ins.operands.slice(2), 16);
+        if (t >= base && t < end) queue.push(t);
+        queue.push(pc + 4);
+      } else if (/^b(eq|ne|cs|cc|mi|pl|vs|vc|hi|ls|ge|lt|gt|le)$/.test(ins.mnemonic)) {
+        queue.push(parseInt(ins.operands.slice(2), 16));
+        queue.push(pc + 2);
+      } else if (ins.mnemonic !== 'bx' && !(ins.mnemonic === 'pop' && ins.operands.includes('pc'))) {
+        queue.push(pc + 2);
+      }
+    }
+    for (const pc of visited) {
+      if (poolWords.has(pc)) {
+        throw new Error('Colisión de flujo con literal pool en 0x' + pc.toString(16) + ' (' + target + ')');
+      }
+    }
+
+    console.log(
+      '[OK]',
+      target,
+      'censorEgg=' + censorEggIv,
+      '| payload=' + res.payloadSize + 'B',
+      '| ips=' + res.ipsPatch.length + 'B',
+      '| cfg=' + visited.size + ' insns (0 pool collisions)',
+      '| crc32=' + res.patchedCrc32
+    );
+
+    if (target === 'BPGS' && !censorEggIv) {
+      const hookDis = disassembleThumb(res.patchedRom, 0x134BF2, 3);
+      console.log('     Hook veneer:', hookDis.map((i) => i.mnemonic + ' ' + i.operands).join(' ; '));
+    }
+  }
+}
+console.log('\\n✔ Todas las variantes ensamblaron y pasaron la validación binaria y de flujo CFG.');
+`;
+
+const result = spawnSync('npx', ['tsx', '-e', verifierScript], {
+  stdio: 'inherit',
+  shell: process.platform === 'win32',
+});
+
+process.exit(result.status ?? 1);
