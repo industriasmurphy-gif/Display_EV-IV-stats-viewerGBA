@@ -85,7 +85,7 @@ export const CompactGbaPreview: React.FC<CompactGbaPreviewProps> = ({
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [view, setView] = useState<NativePreviewView>('window');
-  const isES = target === 'AXVS';
+  const isES = target === 'AXVS' || target === 'AXPS';
   const tabs = UI_COPY[uiLang].previewTabs;
 
   useEffect(() => {

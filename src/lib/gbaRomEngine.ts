@@ -5,7 +5,8 @@
 
 import { disassembleThumb } from './thumbDisassembler';
 
-export type RubyTargetId = 'AXVE' | 'AXVS';
+export type GameEditionId = 'RUBY' | 'SAPPHIRE';
+export type RubyTargetId = 'AXVE' | 'AXVS' | 'AXPE' | 'AXPS';
 
 export interface RomHeaderInfo {
   fileName: string;
@@ -20,6 +21,7 @@ export interface RomHeaderInfo {
   matchedDumpName: string | null;
   detectedTarget: RubyTargetId | 'OTHER';
   isRuby: boolean;
+  isSapphire: boolean;
 }
 
 export type SymbolConfidence = 'verified' | 'heuristic' | 'reference' | 'manual';
@@ -160,6 +162,8 @@ export function parseRomHeader(bytes: Uint8Array, fileName: string): RomHeaderIn
   let detectedTarget: RubyTargetId | 'OTHER' = 'OTHER';
   if (gameCode === 'AXVE') detectedTarget = 'AXVE';
   else if (gameCode === 'AXVS') detectedTarget = 'AXVS';
+  else if (gameCode === 'AXPE') detectedTarget = 'AXPE';
+  else if (gameCode === 'AXPS') detectedTarget = 'AXPS';
   else if (known) detectedTarget = known.target;
 
   return {
@@ -175,6 +179,7 @@ export function parseRomHeader(bytes: Uint8Array, fileName: string): RomHeaderIn
     matchedDumpName: known?.name ?? null,
     detectedTarget,
     isRuby: detectedTarget === 'AXVE' || detectedTarget === 'AXVS',
+    isSapphire: detectedTarget === 'AXPE' || detectedTarget === 'AXPS',
   };
 }
 
@@ -271,7 +276,7 @@ export function scanFreeSpace(
  * Clearly labeled as 'reference' until verified against an uploaded .gba binary.
  */
 export function getReferenceSymbols(target: RubyTargetId): DiscoveredSymbol[] {
-  const isES = target === 'AXVS';
+  const isES = target === 'AXVS' || target === 'AXPS';
   return [
     {
       id: 'gBaseStats',
@@ -408,25 +413,31 @@ function createEmptyNativeSymbols(): NativeWindowSymbols {
 }
 
 export function createReferenceAnalysis(target: RubyTargetId): RomAnalysisResult {
-  const isES = target === 'AXVS';
+  const isES = target === 'AXVS' || target === 'AXPS';
+  const isSapphire = target === 'AXPE' || target === 'AXPS';
   return {
     mode: 'reference',
     target,
     header: {
-      fileName: isES ? 'Perfil referencia AXVS (sin ROM cargada)' : 'Perfil referencia AXVE (sin ROM cargada)',
+      fileName: `Perfil referencia ${target} (sin ROM cargada)`,
       fileSize: 16 * 1024 * 1024,
-      title: 'POKEMON RUBY',
+      title: isSapphire ? 'POKEMON SAPP' : 'POKEMON RUBY',
       gameCode: target,
       makerCode: '01',
       version: 0,
       checksumByte: isES ? 0x0f : 0x21,
       checksumValid: true,
-      crc32: isES ? '26397592' : 'F0815EE7',
-      matchedDumpName: isES
-        ? 'Perfil base Pokémon Edición Rubí (ES) [AXVS]'
-        : 'Perfil base Pokémon Ruby (EN) [AXVE]',
+      crc32: isSapphire ? '00000000' : isES ? '26397592' : 'F0815EE7',
+      matchedDumpName: isSapphire
+        ? isES
+          ? 'Perfil base Pokémon Edición Zafiro (ES) [AXPS]'
+          : 'Perfil base Pokémon Sapphire (EN) [AXPE]'
+        : isES
+          ? 'Perfil base Pokémon Edición Rubí (ES) [AXVS]'
+          : 'Perfil base Pokémon Ruby (EN) [AXVE]',
       detectedTarget: target,
-      isRuby: true,
+      isRuby: !isSapphire,
+      isSapphire,
     },
     symbols: getReferenceSymbols(target),
     freeSpaceBlocks: [
@@ -454,7 +465,9 @@ export function analyzeGbaRom(
 ): RomAnalysisResult {
   const header = parseRomHeader(bytes, fileName);
   const target: RubyTargetId =
-    expectedTarget ?? (header.detectedTarget === 'AXVS' ? 'AXVS' : 'AXVE');
+    expectedTarget ??
+    (header.detectedTarget !== 'OTHER' ? header.detectedTarget : 'AXVE');
+  const isSpanishTarget = target === 'AXVS' || target === 'AXPS';
   const symbols = getReferenceSymbols(target).map((s) => ({ ...s }));
 
   // 1. Deterministic scan for gBaseStats (Bulbasaur -> Ivysaur -> Venusaur at stride 0x1C)
@@ -506,7 +519,7 @@ export function analyzeGbaRom(
   // then ranks them so pokemon_summary_screen.o (0x08094000..0x080B2000 + HP/MaxHP + EXP) wins
   // over earlier battle/level-up stat functions!
   let skillsMatch = -1;
-  let skillsRangeStart = target === 'AXVS' ? 0x080a16b0 : 0x080a15e8;
+  let skillsRangeStart = isSpanishTarget ? 0x080a16b0 : 0x080a15e8;
   let skillsRangeEnd = skillsRangeStart + 0x500;
   let discoveredGetMonData: number | null = null;
   let matchedStatCount = 0;
@@ -704,9 +717,9 @@ export function analyzeGbaRom(
   }
 
   // 4. Scan for REAL SummaryScreen_HandleInput strictly inside pokemon_summary_screen.o
-  // (excludes pokemon_storage_system.o while covering earlier AXVE Rev 0/1/2 addresses too)
-  const summaryScanBase = skillsMatch >= 0 ? Math.max(0x09c000, skillsMatch - 0x2800) : 0x09c000;
-  const summaryScanEnd = skillsMatch >= 0 ? Math.min(bytes.length - 0x40, skillsMatch + 0x1400) : Math.min(0x0a3800, bytes.length);
+  // (excludes pokemon_storage_system.o while covering all Ruby & Sapphire Rev 0/1/2 builds)
+  const summaryScanBase = skillsMatch >= 0 ? Math.max(0x09b000, skillsMatch - 0x2800) : 0x09b000;
+  const summaryScanEnd = skillsMatch >= 0 ? Math.min(bytes.length - 0x40, skillsMatch + 0x1800) : Math.min(0x0a5000, bytes.length);
   const realInputFuncs: Array<{ addr: number; gMainAddr: number; testsA: boolean; testsLR: boolean }> = [];
   let detectedGMainAddr: number | null = null;
 
@@ -764,7 +777,7 @@ export function analyzeGbaRom(
           // Find the BL right before BL PrintSkills (draws static labels / header)
           for (let q = callerOff; q < p; q += 2) {
             const blT = decodeBlTarget(bytes, q);
-            if (blT && blT !== targetAddr && blT >= 0x0809c000 && blT < 0x080a4000) {
+            if (blT && blT !== targetAddr && blT >= 0x0809b000 && blT < 0x080a6000) {
               if (!labelHelpers.includes(blT)) labelHelpers.push(blT);
             }
           }
@@ -794,16 +807,15 @@ export function analyzeGbaRom(
 
   // 4c. Scan for gNatureNamePointers (mixed-case "Fuerte\xFF"/"Hardy\xFF" or all-caps) & gTypeNames
   let natureNamesTableAddr: number | null = null;
-  const naturePatterns: number[][] =
-    target === 'AXVS'
-      ? [
-          [0xc0, 0xe9, 0xd9, 0xe6, 0xe8, 0xd9, 0xff], // Fuerte\xFF
-          [0xc0, 0xcf, 0xbf, 0xcc, 0xce, 0xbf, 0xff], // FUERTE\xFF
-        ]
-      : [
-          [0xc2, 0xd5, 0xe6, 0xd8, 0xed, 0xff], // Hardy\xFF
-          [0xc2, 0xbb, 0xcc, 0xbe, 0xd3, 0xff], // HARDY\xFF
-        ];
+  const naturePatterns: number[][] = isSpanishTarget
+    ? [
+        [0xc0, 0xe9, 0xd9, 0xe6, 0xe8, 0xd9, 0xff], // Fuerte\xFF
+        [0xc0, 0xcf, 0xbf, 0xcc, 0xce, 0xbf, 0xff], // FUERTE\xFF
+      ]
+    : [
+        [0xc2, 0xd5, 0xe6, 0xd8, 0xed, 0xff], // Hardy\xFF
+        [0xc2, 0xbb, 0xcc, 0xbe, 0xd3, 0xff], // HARDY\xFF
+      ];
   for (const pat of naturePatterns) {
     if (natureNamesTableAddr) break;
     let nPos = 0x180000;
@@ -816,10 +828,10 @@ export function analyzeGbaRom(
           const p1 = readU32(p + 4);
           const p2 = readU32(p + 8);
           const p3 = readU32(p + 12);
-          if (p1 > 0x08100000 && p2 > 0x08100000 && p3 > 0x08100000 && p1 < 0x08700000 && p1 !== p2 && p2 !== p3) {
+          if (p1 > 0x08100000 && p2 > 0x08100000 && p3 > 0x08100000 && p1 < 0x08800000 && p1 !== p2 && p2 !== p3) {
             const secondChar = bytes[p1 - 0x08000000];
-            // Verify 2nd entry starts with 'H' (HURAÑA in AXVS) or 'L' (LONELY in AXVE)
-            const expectedSecond = target === 'AXVS' ? 0xc2 : 0xc6;
+            // Verify 2nd entry starts with 'H' (HURAÑA in AXVS/AXPS) or 'L' (LONELY in AXVE/AXPE)
+            const expectedSecond = isSpanishTarget ? 0xc2 : 0xc6;
             if (secondChar === expectedSecond) {
               natureNamesTableAddr = (0x08000000 + p) >>> 0;
               break;
@@ -1007,7 +1019,7 @@ export function analyzeGbaRom(
       let firstHelper = 0;
       for (let k = 0; k < 0x20 && cOff + k + 4 <= bytes.length; k += 2) {
         const blT = decodeBlTarget(bytes, cOff + k);
-        if (blT && blT !== printSkillsAddr && blT >= 0x0809c000 && blT < 0x080a4000) {
+        if (blT && blT !== printSkillsAddr && blT >= 0x0809b000 && blT < 0x080a6000) {
           firstHelper = blT;
           break;
         }
@@ -1203,7 +1215,7 @@ export function analyzeGbaRom(
         // Look ahead up to 24 bytes for BL SummaryScreen_ChangeMon
         for (let m = 2; m <= 24 && hOff + k + m + 4 <= bytes.length; m += 2) {
           const blT = decodeBlTarget(bytes, hOff + k + m);
-          if (blT && blT >= 0x0809c000 && blT < 0x080a4000) {
+          if (blT && blT >= 0x0809b000 && blT < 0x080a6000) {
             summaryChangeMon = blT;
             break;
           }

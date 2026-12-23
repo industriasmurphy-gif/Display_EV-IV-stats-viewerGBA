@@ -25,6 +25,7 @@ import {
   analyzeGbaRom,
   buildIpsPatch,
   formatHex,
+  GameEditionId,
   parseRomHeader,
   RomAnalysisResult,
   RubyTargetId,
@@ -33,6 +34,8 @@ import {
   PatchExecutionReport,
   patchRubyRomEnglish,
   patchRubyRomSpanish,
+  patchSapphireRomEnglish,
+  patchSapphireRomSpanish,
 } from './lib/thumbPatcher';
 import { disassembleThumb } from './lib/thumbDisassembler';
 import { CompactGbaPreview } from './components/CompactGbaPreview';
@@ -84,29 +87,42 @@ function downloadText(text: string, filename: string) {
   URL.revokeObjectURL(url);
 }
 
-/** Minimal bespoke Ruby gem mark */
-function RubyGemMark({ className = 'w-5 h-5' }: { className?: string }) {
+/** Bespoke minimal geometric Ruby / Sapphire crystal mark */
+function EditionGemMark({
+  edition,
+  className = 'w-5 h-5',
+}: {
+  edition: GameEditionId;
+  className?: string;
+}) {
+  const isSapphire = edition === 'SAPPHIRE';
+  const gradId = isSapphire ? 'sapphireGemGrad' : 'rubyGemGrad';
   return (
     <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className={className}>
       <path
         d="M7 3.5H17L21 9.5L12 20.5L3 9.5L7 3.5Z"
-        fill="url(#rubyGrad)"
-        stroke="#FF6B84"
+        fill={`url(#${gradId})`}
+        stroke={isSapphire ? '#60A5FA' : '#FF6B84'}
         strokeWidth="1.4"
         strokeLinejoin="round"
       />
-      <path d="M3 9.5H21" stroke="#FF8FA3" strokeOpacity="0.55" strokeWidth="1.2" />
+      <path
+        d="M3 9.5H21"
+        stroke={isSapphire ? '#93C5FD' : '#FF8FA3'}
+        strokeOpacity="0.55"
+        strokeWidth="1.2"
+      />
       <path
         d="M7 3.5L9 9.5L12 20.5L15 9.5L17 3.5"
-        stroke="#FF8FA3"
+        stroke={isSapphire ? '#93C5FD' : '#FF8FA3'}
         strokeOpacity="0.45"
         strokeWidth="1.1"
         strokeLinejoin="round"
       />
       <defs>
-        <linearGradient id="rubyGrad" x1="12" y1="3.5" x2="12" y2="20.5" gradientUnits="userSpaceOnUse">
-          <stop stopColor="#F43F5E" />
-          <stop offset="1" stopColor="#881337" />
+        <linearGradient id={gradId} x1="12" y1="3.5" x2="12" y2="20.5" gradientUnits="userSpaceOnUse">
+          <stop stopColor={isSapphire ? '#3B82F6' : '#F43F5E'} />
+          <stop offset="1" stopColor={isSapphire ? '#1E3A8A' : '#881337'} />
         </linearGradient>
       </defs>
     </svg>
@@ -118,6 +134,7 @@ export default function App() {
   const uploadTargetRef = useRef<RubyTargetId>('AXVS');
 
   const [uiLang, setUiLang] = useState<UiLang>(() => detectInitialUiLang());
+  const [activeEdition, setActiveEdition] = useState<GameEditionId>('RUBY');
   const [showGuide, setShowGuide] = useState(false);
   const [openAccordion, setOpenAccordion] = useState<RubyTargetId | null>(null);
   const [draggingRegion, setDraggingRegion] = useState<RubyTargetId | null>(null);
@@ -125,9 +142,25 @@ export default function App() {
   const [slots, setSlots] = useState<Record<RubyTargetId, RegionSlotState>>({
     AXVS: createInitialSlot(),
     AXVE: createInitialSlot(),
+    AXPS: createInitialSlot(),
+    AXPE: createInitialSlot(),
   });
 
   const t = UI_COPY[uiLang];
+  const editionMeta = t.editions[activeEdition];
+  const isSapphireMode = activeEdition === 'SAPPHIRE';
+
+  // Edition-matched accent tokens
+  const accentBtnBg = isSapphireMode
+    ? 'bg-[#2563EB] hover:bg-[#1D4ED8]'
+    : 'bg-[#D92D4B] hover:bg-[#BE2440]';
+  const accentIconColor = isSapphireMode ? 'text-[#60A5FA]' : 'text-[#F43F5E]';
+  const accentOpenBorder = isSapphireMode
+    ? 'border-[#3B82F6]/60'
+    : 'border-[#D92D4B]/55';
+  const accentChevronOpen = isSapphireMode
+    ? 'bg-[#2563EB]/20 border-[#3B82F6]/45 text-white'
+    : 'bg-[#D92D4B]/15 border-[#D92D4B]/40 text-white';
 
   useEffect(() => {
     document.documentElement.lang = uiLang;
@@ -146,6 +179,11 @@ export default function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [showGuide]);
+
+  const handleSelectEdition = (edition: GameEditionId) => {
+    setActiveEdition(edition);
+    setOpenAccordion(null);
+  };
 
   const updateSlot = (region: RubyTargetId, patch: Partial<RegionSlotState>) => {
     setSlots((prev) => ({
@@ -174,15 +212,23 @@ export default function App() {
       const header = parseRomHeader(bytes, file.name);
 
       if (header.detectedTarget !== region) {
-        if (header.detectedTarget === 'AXVS' || header.detectedTarget === 'AXVE') {
-          const uploadedLabel = t.regions[header.detectedTarget].label;
-          const expectedLabel = t.regions[region].label;
+        const expectedMeta = t.regions[region];
+        const expectedGame = t.editions[expectedMeta.edition].name;
+
+        if (header.detectedTarget !== 'OTHER') {
+          const uploadedMeta = t.regions[header.detectedTarget];
+          const uploadedGame = t.editions[uploadedMeta.edition].name;
           updateSlot(region, {
-            errorMsg: t.errors.regionMismatch(uploadedLabel, expectedLabel),
+            errorMsg: t.errors.regionMismatch(
+              uploadedGame,
+              uploadedMeta.label,
+              expectedGame,
+              expectedMeta.label
+            ),
           });
         } else {
           updateSlot(region, {
-            errorMsg: t.errors.wrongGame(header.gameCode, t.regions[region].label),
+            errorMsg: t.errors.wrongGame(header.gameCode, expectedGame, expectedMeta.label),
           });
         }
         return;
@@ -207,10 +253,22 @@ export default function App() {
 
     updateSlot(region, { errorMsg: null, isPatching: true });
     try {
-      const report =
-        region === 'AXVS'
-          ? patchRubyRomSpanish(slot.analysis, { enableEggCensor: slot.enableEggCensor })
-          : patchRubyRomEnglish(slot.analysis, { enableEggCensor: slot.enableEggCensor });
+      const opts = { enableEggCensor: slot.enableEggCensor };
+      let report: PatchExecutionReport;
+      switch (region) {
+        case 'AXVS':
+          report = patchRubyRomSpanish(slot.analysis, opts);
+          break;
+        case 'AXVE':
+          report = patchRubyRomEnglish(slot.analysis, opts);
+          break;
+        case 'AXPS':
+          report = patchSapphireRomSpanish(slot.analysis, opts);
+          break;
+        case 'AXPE':
+          report = patchSapphireRomEnglish(slot.analysis, opts);
+          break;
+      }
       updateSlot(region, { patchReport: report });
     } catch (err) {
       updateSlot(region, {
@@ -279,12 +337,22 @@ export default function App() {
         }}
       />
 
-      {/* TOP HERO BANNER — Centered Title matching the sketch with subtle Ruby atmosphere */}
-      <div className="relative overflow-hidden bg-[radial-gradient(ellipse_at_top,rgba(217,45,75,0.18),transparent_68%)]">
+      {/* TOP HERO BANNER — Adapts cleanly between Ruby crimson & Sapphire cobalt */}
+      <div
+        className={`relative overflow-hidden transition-colors duration-300 ${
+          isSapphireMode
+            ? 'bg-[radial-gradient(ellipse_at_top,rgba(37,99,235,0.22),transparent_68%)]'
+            : 'bg-[radial-gradient(ellipse_at_top,rgba(217,45,75,0.18),transparent_68%)]'
+        }`}
+      >
         <div className="max-w-[960px] mx-auto px-4 sm:px-6 pt-8 pb-6 sm:pt-10 sm:pb-8 text-center space-y-2">
-          <div className="inline-flex items-center justify-center gap-2 text-xs font-mono font-semibold uppercase tracking-[0.2em] text-[#FB7185]">
-            <RubyGemMark className="w-4 h-4" />
-            <span>{t.bannerSubtitle}</span>
+          <div
+            className={`inline-flex items-center justify-center gap-2 text-xs font-mono font-semibold uppercase tracking-[0.2em] ${
+              isSapphireMode ? 'text-[#60A5FA]' : 'text-[#FB7185]'
+            }`}
+          >
+            <EditionGemMark edition={activeEdition} className="w-4 h-4" />
+            <span>{editionMeta.bannerSubtitle}</span>
           </div>
           <h1 className="text-3xl sm:text-4xl md:text-[42px] font-bold tracking-tight text-white leading-tight">
             {t.bannerTitle}
@@ -292,16 +360,16 @@ export default function App() {
         </div>
       </div>
 
-      {/* TOOLBAR STRIP — Brand + Guide Button + Language Select (between crisp hairline rules) */}
+      {/* TOOLBAR STRIP — Brand + Guide Button + Language Select */}
       <header className="sticky top-0 z-30 border-y border-[#1E2635] bg-[#0B0E14]/95 backdrop-blur-md">
         <div className="max-w-[960px] mx-auto px-4 sm:px-6 h-14 sm:h-15 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <RubyGemMark className="w-4 h-4 shrink-0 hidden sm:block" />
+            <EditionGemMark edition={activeEdition} className="w-4 h-4 shrink-0 hidden sm:block" />
             <span
               className="text-sm sm:text-base font-bold tracking-tight text-white truncate"
               style={{ fontFamily: 'var(--font-display)' }}
             >
-              {t.toolbarBrand}
+              {editionMeta.toolbarBrand}
             </span>
           </div>
 
@@ -311,7 +379,7 @@ export default function App() {
               onClick={() => setShowGuide(true)}
               className="inline-flex items-center gap-1.5 h-10 px-3 sm:px-3.5 text-xs font-semibold text-[#E6ECF5] hover:text-white bg-[#131924] hover:bg-[#1B2433] border border-[#2A3548] hover:border-[#3E4E68] rounded-lg transition-colors cursor-pointer"
             >
-              <BookOpen className="w-3.5 h-3.5 text-[#F43F5E] shrink-0" />
+              <BookOpen className={`w-3.5 h-3.5 shrink-0 ${accentIconColor}`} />
               <span>{t.guideButton}</span>
             </button>
 
@@ -328,6 +396,8 @@ export default function App() {
                   setSlots((prev) => ({
                     AXVS: { ...prev.AXVS, errorMsg: null },
                     AXVE: { ...prev.AXVE, errorMsg: null },
+                    AXPS: { ...prev.AXPS, errorMsg: null },
+                    AXPE: { ...prev.AXPE, errorMsg: null },
                   }));
                 }}
                 className="h-10 pl-8 pr-7 text-xs font-semibold text-[#E6ECF5] bg-[#131924] hover:bg-[#1B2433] border border-[#2A3548] hover:border-[#3E4E68] rounded-lg transition-colors cursor-pointer appearance-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F43F5E]"
@@ -344,18 +414,54 @@ export default function App() {
         </div>
       </header>
 
-      {/* MAIN ACCORDION WORKSPACE */}
-      <main className="flex-1 max-w-[960px] w-full mx-auto px-4 sm:px-6 py-7 sm:py-10 space-y-5">
+      {/* MAIN WORKSPACE: EDITION SWITCHER (RUBY vs SAPPHIRE) + 2 REGION ACCORDIONS */}
+      <main className="flex-1 max-w-[960px] w-full mx-auto px-4 sm:px-6 py-7 sm:py-9 space-y-6">
+        {/* Clean Interactive Game Switcher — Keeps Ruby and Sapphire 100% separate */}
+        <div
+          role="tablist"
+          aria-label={t.gameSelectLabel}
+          className="grid grid-cols-2 gap-2 p-1.5 bg-[#10151D] border border-[#202938] rounded-xl"
+        >
+          {(['RUBY', 'SAPPHIRE'] as GameEditionId[]).map((edId) => {
+            const ed = t.editions[edId];
+            const selected = activeEdition === edId;
+            const isSap = edId === 'SAPPHIRE';
+            return (
+              <button
+                key={edId}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => handleSelectEdition(edId)}
+                className={`min-h-[46px] px-4 py-2.5 rounded-lg flex items-center justify-center gap-2.5 text-sm font-bold transition-all cursor-pointer ${
+                  selected
+                    ? isSap
+                      ? 'bg-[#172642] text-white border border-[#3B82F6]/55 shadow-sm'
+                      : 'bg-[#29131C] text-white border border-[#F43F5E]/55 shadow-sm'
+                    : 'text-[#8E9BB0] hover:text-white border border-transparent hover:bg-[#151C28]'
+                }`}
+              >
+                <EditionGemMark edition={edId} className="w-4 h-4 shrink-0" />
+                <span>{ed.name}</span>
+                <span className="hidden sm:inline font-mono text-[11px] font-medium text-[#9BA8BE]">
+                  {ed.targets.join(' / ')}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
         <p className="text-xs sm:text-sm text-[#9BA8BE] text-center sm:text-left">
-          {t.accordionSectionPrompt}
+          {editionMeta.accordionPrompt}
         </p>
 
+        {/* THE TWO ISOLATED REGION ACCORDIONS FOR THE SELECTED GAME */}
         <div className="space-y-4">
-          {(['AXVS', 'AXVE'] as RubyTargetId[]).map((regionId) => {
+          {editionMeta.targets.map((regionId) => {
             const meta = t.regions[regionId];
             const slot = slots[regionId];
             const isOpen = openAccordion === regionId;
-            const isSpanish = regionId === 'AXVS';
+            const isSpanish = regionId === 'AXVS' || regionId === 'AXPS';
             const isDragging = draggingRegion === regionId;
 
             const currentStep = slot.patchReport ? 2 : slot.analysis ? 1 : 0;
@@ -407,7 +513,7 @@ export default function App() {
                 key={regionId}
                 className={`rounded-xl border transition-colors overflow-hidden ${
                   isOpen
-                    ? 'bg-[#11161F] border-[#D92D4B]/55 shadow-[0_12px_36px_rgba(0,0,0,0.45)]'
+                    ? `bg-[#11161F] ${accentOpenBorder} shadow-[0_12px_36px_rgba(0,0,0,0.45)]`
                     : 'bg-[#10151D] border-[#232C3C] hover:border-[#36445C]'
                 }`}
               >
@@ -422,7 +528,13 @@ export default function App() {
                   <div className="flex items-center gap-4 min-w-0">
                     <span
                       className={`font-mono text-sm sm:text-base font-bold tracking-wider shrink-0 ${
-                        isSpanish ? 'text-[#FB7185]' : 'text-[#60A5FA]'
+                        isSapphireMode
+                          ? isSpanish
+                            ? 'text-[#60A5FA]'
+                            : 'text-[#38BDF8]'
+                          : isSpanish
+                            ? 'text-[#FB7185]'
+                            : 'text-[#93C5FD]'
                       }`}
                     >
                       {meta.code}
@@ -437,7 +549,11 @@ export default function App() {
                         </h2>
                         <span
                           className={`text-xs font-medium inline-flex items-center gap-1 ${
-                            isSpanish ? 'text-[#34D399]' : 'text-[#93C5FD]'
+                            regionId === 'AXVS'
+                              ? 'text-[#34D399]'
+                              : isSapphireMode
+                                ? 'text-[#60A5FA]'
+                                : 'text-[#93C5FD]'
                           }`}
                         >
                           <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
@@ -457,7 +573,7 @@ export default function App() {
                     <span
                       className={`w-9 h-9 rounded-lg flex items-center justify-center border transition-colors ${
                         isOpen
-                          ? 'bg-[#D92D4B]/15 border-[#D92D4B]/40 text-white'
+                          ? accentChevronOpen
                           : 'bg-[#161D29] border-[#263144] text-[#9BA8BE]'
                       }`}
                     >
@@ -498,8 +614,8 @@ export default function App() {
                                   done
                                     ? 'text-[#34D399] font-semibold'
                                     : active
-                                    ? 'text-white font-semibold'
-                                    : 'text-[#64748B]'
+                                      ? 'text-white font-semibold'
+                                      : 'text-[#64748B]'
                                 }
                               >
                                 {stepLabel}
@@ -535,12 +651,14 @@ export default function App() {
                         onClick={() => triggerFilePicker(regionId)}
                         className={`rounded-xl border-2 border-dashed px-6 py-10 sm:py-12 text-center transition-colors cursor-pointer ${
                           isDragging
-                            ? 'border-[#F43F5E] bg-[#1C1620]'
+                            ? isSapphireMode
+                              ? 'border-[#3B82F6] bg-[#121C2E]'
+                              : 'border-[#F43F5E] bg-[#1C1620]'
                             : 'border-[#2B374B] bg-[#0D1118] hover:border-[#495B7A]'
                         }`}
                       >
                         <div className="w-12 h-12 mx-auto mb-4 rounded-xl bg-[#18202E] border border-[#2C394F] flex items-center justify-center">
-                          <Upload className="w-5 h-5 text-[#F43F5E]" />
+                          <Upload className={`w-5 h-5 ${accentIconColor}`} />
                         </div>
                         <h3 className="text-base sm:text-lg font-semibold text-white">
                           {slot.isScanning
@@ -551,7 +669,9 @@ export default function App() {
                           {t.dropzoneHint(meta.code)}
                         </p>
                         <div className="mt-6">
-                          <span className="inline-flex items-center justify-center gap-2 px-5 py-3 text-xs font-semibold text-white bg-[#D92D4B] hover:bg-[#BE2440] rounded-lg transition-colors">
+                          <span
+                            className={`inline-flex items-center justify-center gap-2 px-5 py-3 text-xs font-semibold text-white rounded-lg transition-colors ${accentBtnBg}`}
+                          >
                             {t.selectRomBtn(meta.code)}
                           </span>
                         </div>
@@ -689,7 +809,9 @@ export default function App() {
                                     patchReport: null,
                                   })
                                 }
-                                className="w-4 h-4 accent-[#D92D4B] rounded shrink-0"
+                                className={`w-4 h-4 rounded shrink-0 ${
+                                  isSapphireMode ? 'accent-[#2563EB]' : 'accent-[#D92D4B]'
+                                }`}
                               />
                               <span className="leading-relaxed">{t.eggCensorLabel}</span>
                             </label>
@@ -700,7 +822,7 @@ export default function App() {
                                 type="button"
                                 onClick={() => handlePatchRom(regionId)}
                                 disabled={slot.isPatching || !slot.analysis.nativeSymbols.ready}
-                                className="w-full inline-flex items-center justify-center gap-2.5 px-6 py-3.5 text-sm font-semibold text-white bg-[#D92D4B] hover:bg-[#BE2440] disabled:opacity-50 rounded-xl transition-colors cursor-pointer"
+                                className={`w-full inline-flex items-center justify-center gap-2.5 px-6 py-3.5 text-sm font-semibold text-white disabled:opacity-50 rounded-xl transition-colors cursor-pointer ${accentBtnBg}`}
                               >
                                 <FileCode2 className="w-4 h-4" />
                                 {slot.isPatching
@@ -814,7 +936,7 @@ export default function App() {
                               }
                               className="inline-flex items-center gap-2 text-xs font-semibold text-[#9BA8BE] hover:text-white cursor-pointer"
                             >
-                              <Microscope className="w-4 h-4 text-[#F43F5E]" />
+                              <Microscope className={`w-4 h-4 ${accentIconColor}`} />
                               <span>{t.dissectorTitle}</span>
                               {slot.showDissection ? (
                                 <ChevronUp className="w-3.5 h-3.5" />
@@ -916,7 +1038,9 @@ export default function App() {
                 <ol className="divide-y divide-[#1E2635]">
                   {t.guideModal.steps.map((step) => (
                     <li key={step.num} className="py-3 first:pt-0 last:pb-0 flex gap-3.5">
-                      <span className="font-mono text-xs font-bold text-[#F43F5E] pt-0.5 shrink-0">
+                      <span
+                        className={`font-mono text-xs font-bold pt-0.5 shrink-0 ${accentIconColor}`}
+                      >
                         {step.num}
                       </span>
                       <div className="space-y-1">
@@ -956,7 +1080,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setShowGuide(false)}
-                className="px-5 py-2.5 text-xs font-semibold text-white bg-[#D92D4B] hover:bg-[#BE2440] rounded-lg transition-colors cursor-pointer"
+                className={`px-5 py-2.5 text-xs font-semibold text-white rounded-lg transition-colors cursor-pointer ${accentBtnBg}`}
               >
                 {t.guideModal.closeBtn}
               </button>

@@ -1,9 +1,10 @@
-import { RubyTargetId } from './gbaRomEngine';
+import { GameEditionId, RubyTargetId } from './gbaRomEngine';
 
 export type UiLang = 'es' | 'en';
 
 export interface RegionDisplayMeta {
   code: RubyTargetId;
+  edition: GameEditionId;
   label: string;
   gameTitle: string;
   revisions: string;
@@ -11,6 +12,15 @@ export interface RegionDisplayMeta {
   skillsPageName: string;
   infoPageName: string;
   description: string;
+}
+
+export interface EditionDisplayMeta {
+  id: GameEditionId;
+  name: string;
+  bannerSubtitle: string;
+  toolbarBrand: string;
+  accordionPrompt: string;
+  targets: readonly [RubyTargetId, RubyTargetId];
 }
 
 export interface GuideStepItem {
@@ -26,11 +36,9 @@ export interface GuideControlItem {
 
 export interface UiCopy {
   bannerTitle: string;
-  bannerSubtitle: string;
-  toolbarBrand: string;
   langSelectLabel: string;
   guideButton: string;
-  accordionSectionPrompt: string;
+  gameSelectLabel: string;
   accordionCollapsedHint: string;
   accordionOpenHint: string;
   stepsBar: [string, string, string];
@@ -82,12 +90,18 @@ export interface UiCopy {
   };
   errors: {
     invalidSize: string;
-    regionMismatch: (uploadedLabel: string, expectedLabel: string) => string;
-    wrongGame: (gameCode: string, expectedLabel: string) => string;
+    regionMismatch: (
+      uploadedGame: string,
+      uploadedLabel: string,
+      expectedGame: string,
+      expectedLabel: string
+    ) => string;
+    wrongGame: (gameCode: string, expectedGame: string, expectedLabel: string) => string;
     readFailed: string;
     copyFailed: string;
     patchFailed: string;
   };
+  editions: Record<GameEditionId, EditionDisplayMeta>;
   regions: Record<RubyTargetId, RegionDisplayMeta>;
   guideModal: {
     title: string;
@@ -104,20 +118,18 @@ export interface UiCopy {
 export const UI_COPY: Record<UiLang, UiCopy> = {
   es: {
     bannerTitle: 'Pantalla de EV-IV',
-    bannerSubtitle: 'Pokémon GBA · Ruby',
-    toolbarBrand: 'Ruby EV-IV Patcher',
     langSelectLabel: 'Idioma de la aplicación',
     guideButton: 'Guía',
-    accordionSectionPrompt: 'Elige la versión de tu ROM limpia para abrir su parcheador',
+    gameSelectLabel: 'Edición del juego',
     accordionCollapsedHint: 'Toca para abrir',
     accordionOpenHint: 'Abierto',
     stepsBar: ['01. Subir ROM', '02. Parchear', '03. Descargar'],
     footerNote:
-      '100 % local en tu navegador · Solo recursos originales de Pokémon Ruby · Sin paletas ni texturas extra',
+      '100 % local en tu navegador · Solo recursos originales de Rubí y Zafiro · Sin paletas ni texturas extra',
     scanningRom: (label) => `Analizando ROM ${label}...`,
     dropzoneTitle: (code) => `Coloca aquí tu ROM limpia ${code} (.gba)`,
     dropzoneHint: (code) =>
-      `Solo acepta archivos ${code} para mantener ambas regiones separadas. Detecta automáticamente los 22 símbolos nativos y el espacio libre 0xFF.`,
+      `Solo acepta archivos ${code} para mantener cada juego y región totalmente separados. Detecta los 22 símbolos nativos y el espacio libre 0xFF.`,
     selectRomBtn: (code) => `Seleccionar ROM ${code} (.gba)`,
     anotherRomBtn: 'Cambiar ROM',
     nativeCheckTitle: (label) => `Verificación nativa · ${label}`,
@@ -163,17 +175,37 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
     errors: {
       invalidSize:
         'El archivo no parece una ROM de GBA válida (debe pesar entre 1 MB y 32 MB).',
-      regionMismatch: (uploadedLabel, expectedLabel) =>
-        `Esta ROM es ${uploadedLabel}, pero abriste la sección ${expectedLabel}. Abre el acordeón de ${uploadedLabel} para no mezclar versiones.`,
-      wrongGame: (gameCode, expectedLabel) =>
-        `La ROM cargada (${gameCode}) no es Pokémon Ruby ${expectedLabel}. Sube una ROM limpia de la región seleccionada.`,
+      regionMismatch: (uploadedGame, uploadedLabel, expectedGame, expectedLabel) =>
+        `Esta ROM es ${uploadedGame} ${uploadedLabel}, pero abriste ${expectedGame} ${expectedLabel}. Cambia a ${uploadedGame} y abre ${uploadedLabel} para mantener todo separado.`,
+      wrongGame: (gameCode, expectedGame, expectedLabel) =>
+        `La ROM cargada (${gameCode}) no es ${expectedGame} ${expectedLabel}. Sube una ROM limpia correspondiente a esta sección.`,
       readFailed: 'No se pudo leer el archivo binario. Verifica que sea una ROM .gba válida.',
       copyFailed: 'No se pudo copiar al portapapeles. Usa el botón .txt.',
       patchFailed: 'Ocurrió un error al inyectar el código en la ROM.',
     },
+    editions: {
+      RUBY: {
+        id: 'RUBY',
+        name: 'Pokémon Rubí',
+        bannerSubtitle: 'Pokémon GBA · Rubí',
+        toolbarBrand: 'Ruby EV-IV Patcher',
+        accordionPrompt: 'Elige la región de tu ROM limpia de Pokémon Rubí para abrir su parcheador',
+        targets: ['AXVS', 'AXVE'],
+      },
+      SAPPHIRE: {
+        id: 'SAPPHIRE',
+        name: 'Pokémon Zafiro',
+        bannerSubtitle: 'Pokémon GBA · Zafiro',
+        toolbarBrand: 'Sapphire EV-IV Patcher',
+        accordionPrompt:
+          'Elige la región de tu ROM limpia de Pokémon Zafiro para abrir su parcheador aparte',
+        targets: ['AXPS', 'AXPE'],
+      },
+    },
     regions: {
       AXVS: {
         code: 'AXVS',
+        edition: 'RUBY',
         label: 'Español (AXVS)',
         gameTitle: 'Pokémon Edición Rubí',
         revisions: 'España · Rev 0 / Rev 1',
@@ -181,10 +213,11 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
         skillsPageName: 'HABIL. POKÉMON',
         infoPageName: 'INFO. POKÉMON',
         description:
-          'Parcheador dedicado para Pokémon Edición Rubí en español (AXVS). Textos nativos en español, pasos de eclosión en Huevos y cambio fluido con Arriba/Abajo.',
+          'Parcheador bloqueado para Pokémon Edición Rubí en español (AXVS). Textos nativos en español, pasos de eclosión en Huevos y cambio fluido con Arriba/Abajo.',
       },
       AXVE: {
         code: 'AXVE',
+        edition: 'RUBY',
         label: 'Inglés (AXVE)',
         gameTitle: 'Pokémon Ruby Version',
         revisions: 'USA / Europe · Rev 0 / Rev 1 / Rev 2',
@@ -194,21 +227,46 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
         description:
           'Parcheador independiente para Pokémon Ruby en inglés (AXVE Rev 0, 1 y 2). Separado de la versión española para evitar mezclar configuraciones.',
       },
+      AXPS: {
+        code: 'AXPS',
+        edition: 'SAPPHIRE',
+        label: 'Español (AXPS)',
+        gameTitle: 'Pokémon Edición Zafiro',
+        revisions: 'España · Rev 0 / Rev 1',
+        statusLabel: 'Zafiro aparte',
+        skillsPageName: 'HABIL. POKÉMON',
+        infoPageName: 'INFO. POKÉMON',
+        description:
+          'Parcheador dedicado y separado para Pokémon Edición Zafiro en español (AXPS). Escanea automáticamente los 22 símbolos nativos sin tocar Rubí.',
+      },
+      AXPE: {
+        code: 'AXPE',
+        edition: 'SAPPHIRE',
+        label: 'Inglés (AXPE)',
+        gameTitle: 'Pokémon Sapphire Version',
+        revisions: 'USA / Europe · Rev 0 / Rev 1 / Rev 2',
+        statusLabel: 'Zafiro aparte',
+        skillsPageName: 'POKéMON SKILLS',
+        infoPageName: 'POKéMON INFO',
+        description:
+          'Parcheador dedicado y separado para Pokémon Sapphire en inglés (AXPE Rev 0, 1 y 2). Incluye verificación 4-arg nativa e inyección aislada.',
+      },
     },
     guideModal: {
       title: 'Guía paso a paso',
-      subtitle: 'Cómo parchear tu ROM de Pokémon Ruby y usar la pantalla EV-IV en tu emulador.',
+      subtitle:
+        'Cómo parchear tu ROM de Pokémon Rubí o Zafiro y usar la pantalla EV-IV en tu emulador.',
       stepsHeading: 'Pasos para parchear',
       steps: [
         {
           num: '01',
-          title: 'Despliega el acordeón de tu región',
-          body: 'Toca Español (AXVS) o Inglés (AXVE) según la versión de tu ROM limpia. Cada acordeón usa su propio parcheador independiente.',
+          title: 'Elige tu edición (Rubí o Zafiro) y región',
+          body: 'Selecciona primero Pokémon Rubí o Pokémon Zafiro y abre el acordeón de tu idioma: Español (AXVS/AXPS) o Inglés (AXVE/AXPE).',
         },
         {
           num: '02',
           title: 'Sube tu ROM limpia (.gba)',
-          body: 'Arrastra o selecciona una ROM original sin modificar de Pokémon Ruby. La app verifica automáticamente que coincida con la región abierta.',
+          body: 'Arrastra o selecciona una ROM original sin modificar. La app comprueba automáticamente que coincida con el juego y la región abiertos.',
         },
         {
           num: '03',
@@ -225,7 +283,7 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
       controls: [
         {
           keyLabel: 'Página 2 + Botón A',
-          desc: 'En HABIL. POKÉMON (AXVS) o POKéMON SKILLS (AXVE), pulsa A para abrir Base Stats, EVs, IVs, Naturaleza, Felicidad y Poder Oculto.',
+          desc: 'En HABIL. POKÉMON (ES) o POKéMON SKILLS (EN), pulsa A para abrir Base Stats, EVs, IVs, Naturaleza, Felicidad y Poder Oculto.',
         },
         {
           keyLabel: 'Huevo (Página 1) + A',
@@ -247,20 +305,18 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
   },
   en: {
     bannerTitle: 'EV-IV Screen',
-    bannerSubtitle: 'Pokémon GBA · Ruby',
-    toolbarBrand: 'Ruby EV-IV Patcher',
     langSelectLabel: 'Application language',
     guideButton: 'Guide',
-    accordionSectionPrompt: 'Choose your clean ROM version to open its patcher',
+    gameSelectLabel: 'Game edition',
     accordionCollapsedHint: 'Tap to open',
     accordionOpenHint: 'Open',
     stepsBar: ['01. Upload ROM', '02. Patch', '03. Download'],
     footerNote:
-      '100% local in your browser · Uses only original Pokémon Ruby assets · Zero custom palettes or tilesets',
+      '100% local in your browser · Uses only original Ruby & Sapphire assets · Zero custom palettes or tilesets',
     scanningRom: (label) => `Analyzing ${label} ROM...`,
     dropzoneTitle: (code) => `Drop your clean ${code} ROM here (.gba)`,
     dropzoneHint: (code) =>
-      `Only accepts ${code} ROMs so both regions stay strictly separate. Automatically locates all 22 native symbols and 0xFF free space.`,
+      `Only accepts ${code} ROMs so each game and region stays strictly separate. Locates all 22 native symbols and 0xFF free space.`,
     selectRomBtn: (code) => `Select ${code} ROM (.gba)`,
     anotherRomBtn: 'Change ROM',
     nativeCheckTitle: (label) => `Native engine check · ${label}`,
@@ -306,17 +362,37 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
     errors: {
       invalidSize:
         'This file does not look like a valid GBA ROM (must be between 1 MB and 32 MB).',
-      regionMismatch: (uploadedLabel, expectedLabel) =>
-        `This ROM is ${uploadedLabel}, but you opened the ${expectedLabel} accordion. Open ${uploadedLabel} instead so versions never mix.`,
-      wrongGame: (gameCode, expectedLabel) =>
-        `The uploaded ROM (${gameCode}) is not Pokémon Ruby ${expectedLabel}. Please upload a clean ROM for this region.`,
+      regionMismatch: (uploadedGame, uploadedLabel, expectedGame, expectedLabel) =>
+        `This ROM is ${uploadedGame} ${uploadedLabel}, but you opened ${expectedGame} ${expectedLabel}. Switch to ${uploadedGame} and open ${uploadedLabel} to keep versions separate.`,
+      wrongGame: (gameCode, expectedGame, expectedLabel) =>
+        `The uploaded ROM (${gameCode}) is not ${expectedGame} ${expectedLabel}. Please upload a clean ROM matching this section.`,
       readFailed: 'Could not read the binary file. Make sure it is a valid .gba ROM.',
       copyFailed: 'Could not copy to clipboard. Use the .txt button instead.',
       patchFailed: 'An error occurred while injecting the code into the ROM.',
     },
+    editions: {
+      RUBY: {
+        id: 'RUBY',
+        name: 'Pokémon Ruby',
+        bannerSubtitle: 'Pokémon GBA · Ruby',
+        toolbarBrand: 'Ruby EV-IV Patcher',
+        accordionPrompt: 'Choose your clean Pokémon Ruby region to open its patcher',
+        targets: ['AXVS', 'AXVE'],
+      },
+      SAPPHIRE: {
+        id: 'SAPPHIRE',
+        name: 'Pokémon Sapphire',
+        bannerSubtitle: 'Pokémon GBA · Sapphire',
+        toolbarBrand: 'Sapphire EV-IV Patcher',
+        accordionPrompt:
+          'Choose your clean Pokémon Sapphire region to open its separate patcher',
+        targets: ['AXPS', 'AXPE'],
+      },
+    },
     regions: {
       AXVS: {
         code: 'AXVS',
+        edition: 'RUBY',
         label: 'Spanish (AXVS)',
         gameTitle: 'Pokémon Edición Rubí',
         revisions: 'Spain · Rev 0 / Rev 1',
@@ -324,10 +400,11 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
         skillsPageName: 'HABIL. POKÉMON',
         infoPageName: 'INFO. POKÉMON',
         description:
-          'Dedicated patcher for Spanish Pokémon Ruby (AXVS). Native Spanish labels, Egg Hatch Steps, and smooth Up/Down party scrolling.',
+          'Locked patcher for Spanish Pokémon Ruby (AXVS). Native Spanish labels, Egg Hatch Steps, and smooth Up/Down party scrolling.',
       },
       AXVE: {
         code: 'AXVE',
+        edition: 'RUBY',
         label: 'English (AXVE)',
         gameTitle: 'Pokémon Ruby Version',
         revisions: 'USA / Europe · Rev 0 / Rev 1 / Rev 2',
@@ -337,21 +414,46 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
         description:
           'Independent patcher for English Pokémon Ruby (AXVE Rev 0, 1, and 2). Isolated from the Spanish build so settings never mix.',
       },
+      AXPS: {
+        code: 'AXPS',
+        edition: 'SAPPHIRE',
+        label: 'Spanish (AXPS)',
+        gameTitle: 'Pokémon Edición Zafiro',
+        revisions: 'Spain · Rev 0 / Rev 1',
+        statusLabel: 'Separate Sapphire',
+        skillsPageName: 'HABIL. POKÉMON',
+        infoPageName: 'INFO. POKÉMON',
+        description:
+          'Dedicated isolated patcher for Spanish Pokémon Sapphire (AXPS). Scans all 22 native symbols automatically without touching Ruby.',
+      },
+      AXPE: {
+        code: 'AXPE',
+        edition: 'SAPPHIRE',
+        label: 'English (AXPE)',
+        gameTitle: 'Pokémon Sapphire Version',
+        revisions: 'USA / Europe · Rev 0 / Rev 1 / Rev 2',
+        statusLabel: 'Separate Sapphire',
+        skillsPageName: 'POKéMON SKILLS',
+        infoPageName: 'POKéMON INFO',
+        description:
+          'Dedicated isolated patcher for English Pokémon Sapphire (AXPE Rev 0, 1, and 2). Includes native 4-arg verification and isolated injection.',
+      },
     },
     guideModal: {
       title: 'Step-by-Step Guide',
-      subtitle: 'How to patch your Pokémon Ruby ROM and use the native EV-IV screen.',
+      subtitle:
+        'How to patch your Pokémon Ruby or Sapphire ROM and use the native EV-IV screen.',
       stepsHeading: 'How to patch',
       steps: [
         {
           num: '01',
-          title: 'Expand your ROM region accordion',
-          body: 'Tap Spanish (AXVS) or English (AXVE) to match your clean ROM. Each accordion runs its own isolated patcher.',
+          title: 'Choose your edition (Ruby or Sapphire) & region',
+          body: 'Select Pokémon Ruby or Pokémon Sapphire first, then expand your language accordion: Spanish (AXVS/AXPS) or English (AXVE/AXPE).',
         },
         {
           num: '02',
           title: 'Upload your clean .gba ROM',
-          body: 'Drop or select an unmodified Pokémon Ruby ROM. The app verifies it matches the open region automatically.',
+          body: 'Drop or select an unmodified ROM. The app verifies that it matches the open game edition and region automatically.',
         },
         {
           num: '03',
@@ -368,7 +470,7 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
       controls: [
         {
           keyLabel: 'Page 2 + A Button',
-          desc: 'On POKéMON SKILLS (AXVE) or HABIL. POKÉMON (AXVS), press A to view Base Stats, EVs, IVs, Nature, Happiness, and Hidden Power.',
+          desc: 'On POKéMON SKILLS (EN) or HABIL. POKÉMON (ES), press A to view Base Stats, EVs, IVs, Nature, Happiness, and Hidden Power.',
         },
         {
           keyLabel: 'Egg (Page 1) + A',

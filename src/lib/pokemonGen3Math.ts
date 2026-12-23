@@ -38,23 +38,29 @@ export interface SpeciesPreset {
 
 export const STAT_KEYS: StatKey[] = ['hp', 'atk', 'def', 'spa', 'spd', 'spe'];
 
-export const STAT_LABELS: Record<'AXVE' | 'AXVS', Record<StatKey, string>> = {
-  AXVE: {
-    hp: 'HP',
-    atk: 'ATK',
-    def: 'DEF',
-    spa: 'SP.A',
-    spd: 'SP.D',
-    spe: 'SPD',
-  },
-  AXVS: {
-    hp: 'PS',
-    atk: 'ATQ',
-    def: 'DEF',
-    spa: 'AT.E',
-    spd: 'DF.E',
-    spe: 'VEL',
-  },
+const EN_STAT_LABELS: Record<StatKey, string> = {
+  hp: 'HP',
+  atk: 'ATK',
+  def: 'DEF',
+  spa: 'SP.A',
+  spd: 'SP.D',
+  spe: 'SPD',
+};
+
+const ES_STAT_LABELS: Record<StatKey, string> = {
+  hp: 'PS',
+  atk: 'ATQ',
+  def: 'DEF',
+  spa: 'AT.E',
+  spd: 'DF.E',
+  spe: 'VEL',
+};
+
+export const STAT_LABELS: Record<'AXVE' | 'AXVS' | 'AXPE' | 'AXPS', Record<StatKey, string>> = {
+  AXVE: EN_STAT_LABELS,
+  AXVS: ES_STAT_LABELS,
+  AXPE: EN_STAT_LABELS,
+  AXPS: ES_STAT_LABELS,
 };
 
 export const GEN3_NATURES: NatureDef[] = [

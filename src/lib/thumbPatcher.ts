@@ -57,6 +57,38 @@ export const RUBY_REGION_PROFILES: Record<RubyTargetId, RubyRegionProfile> = {
     headerEraseLeft: 20,
     headerPromptX: 21,
   },
+  // Independent profile for Pokémon Edición Zafiro (Español — AXPS Rev 0/1)
+  AXPS: {
+    target: 'AXPS',
+    regionName: 'Español (AXPS)',
+    titleBar: 'POKÉMON EV-IV',
+    exitHint: '(B) SALIR',
+    eggLabel: 'HUEVO',
+    stepsLabel: 'PASOS:',
+    happinessPrefix: 'FEL:',
+    hiddenPowerPrefix: 'PODER OCULTO: ',
+    powerPrefix: 'POT:',
+    totalLabel: 'TOTAL',
+    statLabels: ['PS', 'ATQ', 'DEF', 'AT.E', 'DF.E', 'VEL'],
+    headerEraseLeft: 20,
+    headerPromptX: 21,
+  },
+  // Independent profile for Pokémon Sapphire (English USA/Europe — AXPE Rev 0/1/2)
+  AXPE: {
+    target: 'AXPE',
+    regionName: 'English (AXPE)',
+    titleBar: 'POKEMON EV-IV',
+    exitHint: '(B) BACK',
+    eggLabel: 'EGG',
+    stepsLabel: 'STEPS:',
+    happinessPrefix: 'HAP:',
+    hiddenPowerPrefix: 'HIDDEN POWER: ',
+    powerPrefix: 'PWR:',
+    totalLabel: 'TOTAL',
+    statLabels: ['HP', 'ATK', 'DEF', 'SPA', 'SPD', 'SPE'],
+    headerEraseLeft: 20,
+    headerPromptX: 21,
+  },
 };
 
 export interface PatchOptions {
@@ -542,8 +574,23 @@ function buildTrampoline(siteAddr: number, targetAddr: number): Uint8Array {
   return bytes;
 }
 
+function assert4ArgColoredTextPrinter(analysis: RomAnalysisResult, codeLabel: string): void {
+  if (!analysis.rawRom || !analysis.nativeSymbols.summaryPrintColoredText) return;
+  const fnOff = analysis.nativeSymbols.summaryPrintColoredText - 0x08000000;
+  if (fnOff >= 0 && fnOff + 0x1c <= analysis.rawRom.length) {
+    for (let m = 0; m < 0x1c; m += 2) {
+      const hw = analysis.rawRom[fnOff + m] | (analysis.rawRom[fnOff + m + 1] << 8);
+      if (hw === 0xb081 || hw === 0x9b07) {
+        throw new Error(
+          `Símbolo incompatible detectado en ${codeLabel} (${formatHex(analysis.nativeSymbols.summaryPrintColoredText)} usa 5 argumentos). Comparte el volcado de análisis para ajustarlo.`
+        );
+      }
+    }
+  }
+}
+
 /**
- * Dedicated Spanish (AXVS) patcher entrypoint — locked to the verified AXVS profile.
+ * Dedicated Ruby Spanish (AXVS) patcher entrypoint — locked to the verified AXVS profile.
  */
 export function patchRubyRomSpanish(
   analysis: RomAnalysisResult,
@@ -551,14 +598,14 @@ export function patchRubyRomSpanish(
 ): PatchExecutionReport {
   if (analysis.target !== 'AXVS') {
     throw new Error(
-      `Región incorrecta: el parcheador de Español (AXVS) no acepta ROMs ${analysis.header.gameCode}.`
+      `Región incorrecta: el parcheador de Rubí Español (AXVS) no acepta ROMs ${analysis.header.gameCode}.`
     );
   }
   return buildPatchedRubyBinary(analysis, options, RUBY_REGION_PROFILES.AXVS);
 }
 
 /**
- * Dedicated English (AXVE) patcher entrypoint — isolated from AXVS with Rev 0/1/2 safety checks.
+ * Dedicated Ruby English (AXVE) patcher entrypoint — isolated from AXVS with Rev 0/1/2 safety checks.
  */
 export function patchRubyRomEnglish(
   analysis: RomAnalysisResult,
@@ -566,38 +613,62 @@ export function patchRubyRomEnglish(
 ): PatchExecutionReport {
   if (analysis.target !== 'AXVE') {
     throw new Error(
-      `Región incorrecta: el parcheador de Inglés (AXVE) no acepta ROMs ${analysis.header.gameCode}.`
+      `Región incorrecta: el parcheador de Rubí Inglés (AXVE) no acepta ROMs ${analysis.header.gameCode}.`
     );
   }
-  // Safety guard: verify SummaryScreen_PrintColoredText is the 4-argument helper (never 5-arg 0x080A1F68)
-  if (analysis.rawRom && analysis.nativeSymbols.summaryPrintColoredText) {
-    const fnOff = analysis.nativeSymbols.summaryPrintColoredText - 0x08000000;
-    if (fnOff >= 0 && fnOff + 0x1c <= analysis.rawRom.length) {
-      for (let m = 0; m < 0x1c; m += 2) {
-        const hw = analysis.rawRom[fnOff + m] | (analysis.rawRom[fnOff + m + 1] << 8);
-        if (hw === 0xb081 || hw === 0x9b07) {
-          throw new Error(
-            `Símbolo incompatible detectado en AXVE (${formatHex(analysis.nativeSymbols.summaryPrintColoredText)} usa 5 argumentos). Comparte el volcado de análisis para ajustarlo.`
-          );
-        }
-      }
-    }
-  }
+  assert4ArgColoredTextPrinter(analysis, 'AXVE');
   return buildPatchedRubyBinary(analysis, options, RUBY_REGION_PROFILES.AXVE);
 }
 
 /**
- * Region-aware dispatcher: routes AXVS -> patchRubyRomSpanish and AXVE -> patchRubyRomEnglish
- * so both versions remain strictly isolated.
+ * Dedicated Sapphire Spanish (AXPS) patcher entrypoint — completely isolated from Ruby.
+ */
+export function patchSapphireRomSpanish(
+  analysis: RomAnalysisResult,
+  options: PatchOptions
+): PatchExecutionReport {
+  if (analysis.target !== 'AXPS') {
+    throw new Error(
+      `Región incorrecta: el parcheador de Zafiro Español (AXPS) no acepta ROMs ${analysis.header.gameCode}.`
+    );
+  }
+  assert4ArgColoredTextPrinter(analysis, 'AXPS');
+  return buildPatchedRubyBinary(analysis, options, RUBY_REGION_PROFILES.AXPS);
+}
+
+/**
+ * Dedicated Sapphire English (AXPE) patcher entrypoint — completely isolated from Ruby & AXPS.
+ */
+export function patchSapphireRomEnglish(
+  analysis: RomAnalysisResult,
+  options: PatchOptions
+): PatchExecutionReport {
+  if (analysis.target !== 'AXPE') {
+    throw new Error(
+      `Región incorrecta: el parcheador de Zafiro Inglés (AXPE) no acepta ROMs ${analysis.header.gameCode}.`
+    );
+  }
+  assert4ArgColoredTextPrinter(analysis, 'AXPE');
+  return buildPatchedRubyBinary(analysis, options, RUBY_REGION_PROFILES.AXPE);
+}
+
+/**
+ * Region-aware dispatcher: routes each Ruby & Sapphire edition to its isolated entrypoint.
  */
 export function patchRubyRomBinary(
   analysis: RomAnalysisResult,
   options: PatchOptions
 ): PatchExecutionReport {
-  if (analysis.target === 'AXVS') {
-    return patchRubyRomSpanish(analysis, options);
+  switch (analysis.target) {
+    case 'AXVS':
+      return patchRubyRomSpanish(analysis, options);
+    case 'AXVE':
+      return patchRubyRomEnglish(analysis, options);
+    case 'AXPS':
+      return patchSapphireRomSpanish(analysis, options);
+    case 'AXPE':
+      return patchSapphireRomEnglish(analysis, options);
   }
-  return patchRubyRomEnglish(analysis, options);
 }
 
 /**
@@ -609,20 +680,20 @@ function buildPatchedRubyBinary(
   profile: RubyRegionProfile
 ): PatchExecutionReport {
   if (!analysis.rawRom) {
-    throw new Error(`Primero debes cargar una ROM .gba limpia de Pokémon Ruby (${profile.regionName}).`);
+    throw new Error(`Primero debes cargar una ROM .gba limpia (${profile.regionName}).`);
   }
 
   const ns = analysis.nativeSymbols;
   if (!ns.ready) {
     throw new Error(
-      `No se pudieron verificar todos los símbolos nativos de Ruby (${ns.missing.join(', ')}). Comparte el análisis profundo para ajustarlo sin riesgo.`
+      `No se pudieron verificar todos los símbolos nativos (${ns.missing.join(', ')}). Comparte el análisis profundo para ajustarlo sin riesgo.`
     );
   }
 
   const warnings: string[] = [];
-  if (!analysis.header.isRuby) {
+  if (!analysis.header.isRuby && !analysis.header.isSapphire) {
     warnings.push(
-      `La ROM cargada (${analysis.header.gameCode}) no es AXVE/AXVS. Prueba en copia de respaldo.`
+      `La ROM cargada (${analysis.header.gameCode}) no es AXVE/AXVS/AXPE/AXPS. Prueba en copia de respaldo.`
     );
   }
   if (!ns.playSE) {
