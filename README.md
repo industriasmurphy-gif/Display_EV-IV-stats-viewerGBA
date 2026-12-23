@@ -3,12 +3,16 @@
 Parcheador web local para añadir una pantalla nativa de **EVs, IVs, Estadísticas Base, Naturaleza, Felicidad, Poder Oculto y Pasos de Huevo** a ROMs de **Pokémon Ruby (Español `AXVS` / Inglés `AXVE`)** usando solo recursos originales del juego.
 
 ### Resumen rápido (Requisitos y ejecución)
-- **Requisitos:** **Node.js 20 LTS o superior** (incluye `npm`) y **Visual Studio Code** (recomendado). No requiere internet tras instalar ni claves API.
-- **Ejecución rápida:**
+- **Requisitos locales:** **Node.js 20 LTS o superior** (incluye `npm`) y **Visual Studio Code** (recomendado). No requiere servidor ni claves API: todo se procesa en el navegador.
+- **Ejecución local:**
   ```bash
   npm install
   npm start
   ```
+- **Publicar gratis en GitHub Pages (web pública para suscriptores):**
+  1. Sube este repositorio a GitHub (rama `main`).
+  2. Entra en **Settings → Pages** y en **Build and deployment → Source** elige **GitHub Actions**.
+  3. GitHub compilará y publicará la web automáticamente en `https://<tu-usuario>.github.io/<tu-repositorio>/` (100 % gratis y sin que nadie instale nada).
 
 ---
 

@@ -447,9 +447,14 @@ export function createReferenceAnalysis(target: RubyTargetId): RomAnalysisResult
 /**
  * Perform real reverse-engineering signature scans on an uploaded .gba ROM binary
  */
-export function analyzeGbaRom(bytes: Uint8Array, fileName: string): RomAnalysisResult {
+export function analyzeGbaRom(
+  bytes: Uint8Array,
+  fileName: string,
+  expectedTarget?: RubyTargetId
+): RomAnalysisResult {
   const header = parseRomHeader(bytes, fileName);
-  const target: RubyTargetId = header.detectedTarget === 'AXVS' ? 'AXVS' : 'AXVE';
+  const target: RubyTargetId =
+    expectedTarget ?? (header.detectedTarget === 'AXVS' ? 'AXVS' : 'AXVE');
   const symbols = getReferenceSymbols(target).map((s) => ({ ...s }));
 
   // 1. Deterministic scan for gBaseStats (Bulbasaur -> Ivysaur -> Venusaur at stride 0x1C)
@@ -699,9 +704,9 @@ export function analyzeGbaRom(bytes: Uint8Array, fileName: string): RomAnalysisR
   }
 
   // 4. Scan for REAL SummaryScreen_HandleInput strictly inside pokemon_summary_screen.o
-  // (excludes pokemon_storage_system.o which ends ~0x2200 bytes before PrintSkillsPage)
-  const summaryScanBase = skillsMatch >= 0 ? Math.max(0x09dc00, skillsMatch - 0x2200) : 0x09dc00;
-  const summaryScanEnd = skillsMatch >= 0 ? Math.min(bytes.length - 0x40, skillsMatch + 0x1000) : Math.min(0x0a3000, bytes.length);
+  // (excludes pokemon_storage_system.o while covering earlier AXVE Rev 0/1/2 addresses too)
+  const summaryScanBase = skillsMatch >= 0 ? Math.max(0x09c000, skillsMatch - 0x2800) : 0x09c000;
+  const summaryScanEnd = skillsMatch >= 0 ? Math.min(bytes.length - 0x40, skillsMatch + 0x1400) : Math.min(0x0a3800, bytes.length);
   const realInputFuncs: Array<{ addr: number; gMainAddr: number; testsA: boolean; testsLR: boolean }> = [];
   let detectedGMainAddr: number | null = null;
 
@@ -759,7 +764,7 @@ export function analyzeGbaRom(bytes: Uint8Array, fileName: string): RomAnalysisR
           // Find the BL right before BL PrintSkills (draws static labels / header)
           for (let q = callerOff; q < p; q += 2) {
             const blT = decodeBlTarget(bytes, q);
-            if (blT && blT !== targetAddr && blT >= 0x0809dc00 && blT < 0x080a3000) {
+            if (blT && blT !== targetAddr && blT >= 0x0809c000 && blT < 0x080a4000) {
               if (!labelHelpers.includes(blT)) labelHelpers.push(blT);
             }
           }
@@ -811,9 +816,14 @@ export function analyzeGbaRom(bytes: Uint8Array, fileName: string): RomAnalysisR
           const p1 = readU32(p + 4);
           const p2 = readU32(p + 8);
           const p3 = readU32(p + 12);
-          if (p1 > 0x08100000 && p2 > 0x08100000 && p3 > 0x08100000 && p1 < 0x08700000) {
-            natureNamesTableAddr = (0x08000000 + p) >>> 0;
-            break;
+          if (p1 > 0x08100000 && p2 > 0x08100000 && p3 > 0x08100000 && p1 < 0x08700000 && p1 !== p2 && p2 !== p3) {
+            const secondChar = bytes[p1 - 0x08000000];
+            // Verify 2nd entry starts with 'H' (HURAÑA in AXVS) or 'L' (LONELY in AXVE)
+            const expectedSecond = target === 'AXVS' ? 0xc2 : 0xc6;
+            if (secondChar === expectedSecond) {
+              natureNamesTableAddr = (0x08000000 + p) >>> 0;
+              break;
+            }
           }
         }
       }
@@ -830,7 +840,10 @@ export function analyzeGbaRom(bytes: Uint8Array, fileName: string): RomAnalysisR
     if (idx < 0) break;
     const nextB0 = bytes[idx + 7];
     const nextB1 = bytes[idx + 8];
-    if ((nextB0 === 0xc6 && nextB1 === 0xcf) || (nextB0 === 0xc0 && nextB1 === 0xc3)) {
+    const thirdB0 = bytes[idx + 14];
+    const isEsTypes = nextB0 === 0xc6 && nextB1 === 0xcf && thirdB0 === 0xd0; // LUCHA + VOLAD.
+    const isEnTypes = nextB0 === 0xc0 && nextB1 === 0xc3 && thirdB0 === 0xc0; // FIGHT + FLYING
+    if (isEsTypes || isEnTypes) {
       typeNamesAddr = (0x08000000 + idx) >>> 0;
       break;
     }
@@ -994,24 +1007,45 @@ export function analyzeGbaRom(bytes: Uint8Array, fileName: string): RomAnalysisR
       let firstHelper = 0;
       for (let k = 0; k < 0x20 && cOff + k + 4 <= bytes.length; k += 2) {
         const blT = decodeBlTarget(bytes, cOff + k);
-        if (blT && blT !== printSkillsAddr && blT >= 0x0809dc00 && blT < 0x080a3000) {
+        if (blT && blT !== printSkillsAddr && blT >= 0x0809c000 && blT < 0x080a4000) {
           firstHelper = blT;
           break;
         }
       }
       if (!firstHelper) continue;
-      // Count repeated calls to a single 0x08072xxx Menu function inside firstHelper
+      // Count repeated calls to a single 0x08070xxx..0x08075xxx Menu function inside firstHelper
       const hOff = firstHelper - 0x08000000;
       const menuCallCounts = new Map<number, number>();
       let firstHighSummaryBl = 0;
       let firstMenuPrintBl = 0;
-      for (let k = 0; k < 0x70 && hOff + k + 4 <= bytes.length; k += 2) {
+      // Structurally verify the 4-argument SummaryScreen_PrintColoredText(str, color, x, y)
+      // and reject the 5-argument right-aligned variant (e.g. AXVE Rev 2 0x080A1F68) which uses
+      // `sub sp, #4` (0xB081) and `ldr r3, [sp, #0x1C]` (0x9B07).
+      const is4ArgColoredTextPrinter = (fnAddr: number): boolean => {
+        const fnOff = fnAddr - 0x08000000;
+        if (fnOff < 0 || fnOff + 0x38 > bytes.length) return false;
+        for (let m = 0; m < 0x1c; m += 2) {
+          const hw = bytes[fnOff + m] | (bytes[fnOff + m + 1] << 8);
+          if (hw === 0xb081 || hw === 0x9b07) return false;
+        }
+        for (let m = 0; m < 0x40 && fnOff + m + 4 <= bytes.length; m += 2) {
+          const innerBl = decodeBlTarget(bytes, fnOff + m);
+          if (innerBl && innerBl >= 0x08070000 && innerBl < 0x08075000) return true;
+        }
+        return false;
+      };
+      for (let k = 0; k < 0x80 && hOff + k + 4 <= bytes.length; k += 2) {
         const blT = decodeBlTarget(bytes, hOff + k);
         if (!blT) continue;
-        if (blT >= 0x08072000 && blT < 0x08074000) {
+        if (blT >= 0x08070000 && blT < 0x08075000) {
           menuCallCounts.set(blT, (menuCallCounts.get(blT) ?? 0) + 1);
           if (!firstMenuPrintBl) firstMenuPrintBl = blT;
-        } else if (blT >= 0x080a1800 && blT < 0x080a2a00 && !firstHighSummaryBl) {
+        } else if (
+          blT >= printSkillsAddr &&
+          blT < printSkillsAddr + 0x3000 &&
+          !firstHighSummaryBl &&
+          is4ArgColoredTextPrinter(blT)
+        ) {
           firstHighSummaryBl = blT;
         }
       }
@@ -1041,7 +1075,7 @@ export function analyzeGbaRom(bytes: Uint8Array, fileName: string): RomAnalysisR
     const pOff = summaryPrintColoredText - 0x08000000;
     for (let k = 0; k < 0x40 && pOff + k + 4 <= bytes.length; k += 2) {
       const blT = decodeBlTarget(bytes, pOff + k);
-      if (blT && blT >= 0x08072000 && blT < 0x08073000) {
+      if (blT && blT >= 0x08070000 && blT < 0x08075000) {
         menuPrintText = blT;
         break;
       }
@@ -1052,9 +1086,9 @@ export function analyzeGbaRom(bytes: Uint8Array, fileName: string): RomAnalysisR
   let menuBlankWindowRect = 0;
   if (menuEraseWindowRect) {
     const eOff = menuEraseWindowRect - 0x08000000;
-    for (let k = 0x20; k <= 0x60 && eOff + k + 4 <= bytes.length; k += 2) {
+    for (let k = 0x20; k <= 0x80 && eOff + k + 4 <= bytes.length; k += 2) {
       const hw = bytes[eOff + k] | (bytes[eOff + k + 1] << 8);
-      if (hw === 0xb570) {
+      if (hw === 0xb570 || hw === 0xb5f0 || hw === 0xb530) {
         menuBlankWindowRect = (0x08000000 + eOff + k) >>> 0;
         break;
       }
@@ -1163,7 +1197,7 @@ export function analyzeGbaRom(bytes: Uint8Array, fileName: string): RomAnalysisR
   let summaryChangeMon = 0;
   if (summaryHandleInput) {
     const hOff = summaryHandleInput - 0x08000000;
-    for (let k = 0; k < 0x50 && hOff + k + 4 <= bytes.length; k += 2) {
+    for (let k = 0; k < 0x60 && hOff + k + 4 <= bytes.length; k += 2) {
       const hw = bytes[hOff + k] | (bytes[hOff + k + 1] << 8);
       if (hw === 0x2040) {
         // Look ahead up to 24 bytes for BL SummaryScreen_ChangeMon

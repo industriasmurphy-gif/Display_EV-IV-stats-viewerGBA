@@ -6,7 +6,58 @@
  * sound effects (PlaySE), and GBA hardware fade registers (zero custom palettes/tilesets).
  */
 
-import { computeCrc32, formatHex, RomAnalysisResult } from './gbaRomEngine';
+import { computeCrc32, formatHex, RomAnalysisResult, RubyTargetId } from './gbaRomEngine';
+
+export interface RubyRegionProfile {
+  readonly target: RubyTargetId;
+  readonly regionName: string;
+  readonly titleBar: string;
+  readonly exitHint: string;
+  readonly eggLabel: string;
+  readonly stepsLabel: string;
+  readonly happinessPrefix: string;
+  readonly hiddenPowerPrefix: string;
+  readonly powerPrefix: string;
+  readonly totalLabel: string;
+  readonly statLabels: readonly [string, string, string, string, string, string];
+  readonly headerEraseLeft: number;
+  readonly headerPromptX: number;
+}
+
+export const RUBY_REGION_PROFILES: Record<RubyTargetId, RubyRegionProfile> = {
+  // Verified working profile for Pokémon Edición Rubí (Español — AXVS)
+  AXVS: {
+    target: 'AXVS',
+    regionName: 'Español (AXVS)',
+    titleBar: 'POKÉMON EV-IV',
+    exitHint: '(B) SALIR',
+    eggLabel: 'HUEVO',
+    stepsLabel: 'PASOS:',
+    happinessPrefix: 'FEL:',
+    hiddenPowerPrefix: 'PODER OCULTO: ',
+    powerPrefix: 'POT:',
+    totalLabel: 'TOTAL',
+    statLabels: ['PS', 'ATQ', 'DEF', 'AT.E', 'DF.E', 'VEL'],
+    headerEraseLeft: 20,
+    headerPromptX: 21,
+  },
+  // Independent profile for Pokémon Ruby (English USA/Europe — AXVE Rev 0/1/2)
+  AXVE: {
+    target: 'AXVE',
+    regionName: 'English (AXVE)',
+    titleBar: 'POKEMON EV-IV',
+    exitHint: '(B) BACK',
+    eggLabel: 'EGG',
+    stepsLabel: 'STEPS:',
+    happinessPrefix: 'HAP:',
+    hiddenPowerPrefix: 'HIDDEN POWER: ',
+    powerPrefix: 'PWR:',
+    totalLabel: 'TOTAL',
+    statLabels: ['HP', 'ATK', 'DEF', 'SPA', 'SPD', 'SPE'],
+    headerEraseLeft: 20,
+    headerPromptX: 21,
+  },
+};
 
 export interface PatchOptions {
   enableEggCensor: boolean; // Censor Egg EV/IV/BS/HP with '?' while showing Hatch Steps
@@ -492,16 +543,73 @@ function buildTrampoline(siteAddr: number, targetAddr: number): Uint8Array {
 }
 
 /**
- * Compile and inject the Native Ruby "(A) EV-IV" prompt & Acimut-inspired
- * EV/IV/BS/Nature/Friendship/Hidden Power + Egg Hatch Steps screen directly into
- * a copy of the user's .gba ROM (AXVS & AXVE).
+ * Dedicated Spanish (AXVS) patcher entrypoint — locked to the verified AXVS profile.
+ */
+export function patchRubyRomSpanish(
+  analysis: RomAnalysisResult,
+  options: PatchOptions
+): PatchExecutionReport {
+  if (analysis.target !== 'AXVS') {
+    throw new Error(
+      `Región incorrecta: el parcheador de Español (AXVS) no acepta ROMs ${analysis.header.gameCode}.`
+    );
+  }
+  return buildPatchedRubyBinary(analysis, options, RUBY_REGION_PROFILES.AXVS);
+}
+
+/**
+ * Dedicated English (AXVE) patcher entrypoint — isolated from AXVS with Rev 0/1/2 safety checks.
+ */
+export function patchRubyRomEnglish(
+  analysis: RomAnalysisResult,
+  options: PatchOptions
+): PatchExecutionReport {
+  if (analysis.target !== 'AXVE') {
+    throw new Error(
+      `Región incorrecta: el parcheador de Inglés (AXVE) no acepta ROMs ${analysis.header.gameCode}.`
+    );
+  }
+  // Safety guard: verify SummaryScreen_PrintColoredText is the 4-argument helper (never 5-arg 0x080A1F68)
+  if (analysis.rawRom && analysis.nativeSymbols.summaryPrintColoredText) {
+    const fnOff = analysis.nativeSymbols.summaryPrintColoredText - 0x08000000;
+    if (fnOff >= 0 && fnOff + 0x1c <= analysis.rawRom.length) {
+      for (let m = 0; m < 0x1c; m += 2) {
+        const hw = analysis.rawRom[fnOff + m] | (analysis.rawRom[fnOff + m + 1] << 8);
+        if (hw === 0xb081 || hw === 0x9b07) {
+          throw new Error(
+            `Símbolo incompatible detectado en AXVE (${formatHex(analysis.nativeSymbols.summaryPrintColoredText)} usa 5 argumentos). Comparte el volcado de análisis para ajustarlo.`
+          );
+        }
+      }
+    }
+  }
+  return buildPatchedRubyBinary(analysis, options, RUBY_REGION_PROFILES.AXVE);
+}
+
+/**
+ * Region-aware dispatcher: routes AXVS -> patchRubyRomSpanish and AXVE -> patchRubyRomEnglish
+ * so both versions remain strictly isolated.
  */
 export function patchRubyRomBinary(
   analysis: RomAnalysisResult,
   options: PatchOptions
 ): PatchExecutionReport {
+  if (analysis.target === 'AXVS') {
+    return patchRubyRomSpanish(analysis, options);
+  }
+  return patchRubyRomEnglish(analysis, options);
+}
+
+/**
+ * Internal ARM7TDMI Thumb-1 assembler & ROM injector parameterized by an isolated RubyRegionProfile.
+ */
+function buildPatchedRubyBinary(
+  analysis: RomAnalysisResult,
+  options: PatchOptions,
+  profile: RubyRegionProfile
+): PatchExecutionReport {
   if (!analysis.rawRom) {
-    throw new Error('Primero debes cargar una ROM .gba de Pokémon Ruby (AXVE o AXVS).');
+    throw new Error(`Primero debes cargar una ROM .gba limpia de Pokémon Ruby (${profile.regionName}).`);
   }
 
   const ns = analysis.nativeSymbols;
@@ -529,7 +637,6 @@ export function patchRubyRomBinary(
     throw new Error(`Offset de espacio libre fuera de rango: ${formatHex(freeSpaceAddr)}`);
   }
 
-  const isES = analysis.target === 'AXVS';
   const asm = new ThumbAssembler(freeSpaceAddr);
 
   const R0 = 1 << 0;
@@ -541,15 +648,17 @@ export function patchRubyRomBinary(
   const R6 = 1 << 6;
   const R7 = 1 << 7;
 
-  // Safe EWRAM scratch inside gSharedMem (ONLY 0x02019000..0x0201E80A — verified 100% safe on AXVS/AXVE!)
+  // Safe EWRAM scratch inside gSharedMem (ONLY 0x02019000..0x0201E80F — verified 100% safe on AXVS/AXVE!)
   const EWRAM_CHAR_BACKUP = 0x02019000;   // 20 KB (0x5000 bytes = 5120 words = 640 tiles -> all 30x20=600 screen tiles!)
   const EWRAM_MAP_BACKUP = 0x0201e000;    // 2 KB (0x0800 bytes = 512 words = full 32x32 tilemap)
   const EWRAM_DISPCNT_SAVED = 0x0201e800; // u16 saved REG_DISPCNT
   const EWRAM_BLDCNT_SAVED = 0x0201e802;  // u16 saved REG_BLDCNT
   const EWRAM_ANIM_STATE = 0x0201e804;    // u8 fade state (0=interactive, 1..7=fadeIn, 16..20=fadeOut, 22..26=fadeBack)
   const EWRAM_BG0CNT_SAVED = 0x0201e806;  // u16 saved REG_BG0CNT (priority restored on exit)
-  const EWRAM_STAY_IN_EVIV = 0x0201e808;  // u8 1 = auto-reopen EV-IV on the settled frame after native Task_SwitchMon
-  const EWRAM_SILENT_OPEN = 0x0201e80a;   // u8 1 = instant Up/Down redraw (skip SE & black fade, keep BLDY=0!)
+  const EWRAM_SCROLL_DELTA = 0x0201e808;  // u8 0=exit, 1=next mon (+1), 0xFF=prev mon (-1)
+  const EWRAM_SILENT_OPEN = 0x0201e80a;   // u8 1 = Up/Down reopen (skip SE_WIN_OPEN & preserve EWRAM_BLDCNT_SAVED)
+  const EWRAM_STAY_MAGIC = 0x0201e80c;    // u32 0x52554259 ('RUBY') = auto-reopen EV-IV after native Task_SwitchMon
+  const STAY_MAGIC_VAL = 0x52554259;      // 'RUBY' — impossible to false-trigger from uninitialized gSharedMem!
   const REG_DISPCNT = 0x04000000;
   const REG_BG0CNT = 0x04000008;
   const REG_BLDCNT = 0x04000050;
@@ -784,14 +893,14 @@ export function patchRubyRomBinary(
     .label('update_header_prompt')
     .push(R4, true)
     .movLo(4, 0)
-    .movImm(0, 20)
+    .movImm(0, profile.headerEraseLeft)
     .movImm(1, 0)
     .movImm(2, 29)
     .movImm(3, 1)
     .blxLong(ns.menuEraseWindowRect)
     .ldrLabel(0, 'str_A_EV_IV')
     .movImm(1, 0x0d)
-    .movImm(2, 21)
+    .movImm(2, profile.headerPromptX)
     .movImm(3, 0)
     .blxLong(ns.summaryPrintColoredText)
     .pop(R4, true);
@@ -841,16 +950,17 @@ export function patchRubyRomBinary(
     .movImm(2, 0x80)
     .tst(1, 2)
     .bne('hi_ret_now')
-    // Auto-reopen EV-IV screen immediately after Ruby's Task_SwitchMon finished an Up/Down switch!
-    .ldrLiteral(0, EWRAM_STAY_IN_EVIV)
-    .ldrbImm(1, 0, 0)
-    .cmpImm(1, 0)
-    .beq('hi_normal_input')
+    // Auto-reopen EV-IV screen cleanly after Ruby's native Task_SwitchMon finished an Up/Down switch!
+    .ldrLiteral(0, EWRAM_STAY_MAGIC)
+    .ldrImm(1, 0, 0)
+    .ldrLiteral(2, STAY_MAGIC_VAL)
+    .cmpReg(1, 2)
+    .bne('hi_normal_input')
     .movImm(1, 0)
-    .strbImm(1, 0, 0) // clear STAY_IN_EVIV
+    .strImm(1, 0, 0) // disarm STAY_MAGIC immediately
     .ldrLiteral(0, EWRAM_SILENT_OPEN)
     .movImm(1, 1)
-    .strbImm(1, 0, 0) // silent reopen (SummaryScreen_ChangeMon already played SE + cry!)
+    .strbImm(1, 0, 0) // silent reopen (Ruby already played SE_SELECT + cry!)
     .b('hi_open_eviv')
     .label('hi_normal_input')
     // Read eSummaryScreenData->currentPage (offset 0x0B) & gMain.newKeys (offset 0x2E)
@@ -900,8 +1010,10 @@ export function patchRubyRomBinary(
     .movImm(1, 0)
     .ldrLiteral(0, EWRAM_SILENT_OPEN)
     .strbImm(1, 0, 0)
-    .ldrLiteral(0, EWRAM_STAY_IN_EVIV)
+    .ldrLiteral(0, EWRAM_SCROLL_DELTA)
     .strbImm(1, 0, 0)
+    .ldrLiteral(0, EWRAM_STAY_MAGIC)
+    .strImm(1, 0, 0)
     .label('hi_open_eviv')
     .movLo(0, 4) // r0 = taskId
     .bl('open_ev_iv_window')
@@ -958,7 +1070,7 @@ export function patchRubyRomBinary(
     .strhImm(1, 0, 0)
     .b('tw_done')
 
-    // --- Phase 2: Interactive (state == 0): A/B exits, DPAD_UP/DOWN switches INSTANTLY (zero black screen!) ---
+    // --- Phase 2: Interactive (state == 0): A/B exits, DPAD_UP/DOWN fades smoothly to black & switches mon ---
     .label('tw_interactive')
     .bl('apply_eviv_dispcnt')
     .ldrLiteral(0, ns.gMain)
@@ -974,6 +1086,9 @@ export function patchRubyRomBinary(
   }
 
   asm
+    .ldrLiteral(0, EWRAM_SCROLL_DELTA)
+    .movImm(1, 0) // 0 = exit back to Summary Screen
+    .strbImm(1, 0, 0)
     .b('tw_start_fadeout')
 
     .label('tw_check_dpad');
@@ -983,62 +1098,17 @@ export function patchRubyRomBinary(
       .movImm(2, 0x40) // DPAD_UP -> previous Pokémon (-1)
       .tst(1, 2)
       .beq('tw_check_down')
-      .movImm(5, 1)
-      .negReg(5, 5) // r5 = -1
-      .b('tw_native_switch')
+      .movImm(1, 0xff)
+      .b('tw_queue_switch')
       .label('tw_check_down')
       .movImm(2, 0x80) // DPAD_DOWN -> next Pokémon (+1)
       .tst(1, 2)
       .beq('tw_go_done')
-      .movImm(5, 1) // r5 = +1
-      .label('tw_native_switch')
-      // 1. Restore 100% genuine native Ruby BG0 + BG0CNT + DISPCNT + BLDCNT (BLDY=0 -> ZERO black screen!)
-      .ldrLiteral(0, EWRAM_CHAR_BACKUP)
-      .ldrLiteral(1, EWRAM_MAP_BACKUP)
-      .movImm(2, 1) // EWRAM_VANILLA -> VRAM
-      .bl('copy_bg0_vram')
-      .ldrLiteral(0, EWRAM_BG0CNT_SAVED)
-      .ldrhImm(1, 0, 0)
-      .ldrLiteral(0, REG_BG0CNT)
-      .strhImm(1, 0, 0)
-      .ldrLiteral(0, EWRAM_DISPCNT_SAVED)
-      .ldrhImm(1, 0, 0)
-      .ldrLiteral(0, REG_DISPCNT)
-      .strhImm(1, 0, 0)
-      .ldrLiteral(0, REG_BLDY)
-      .movImm(1, 0)
-      .strhImm(1, 0, 0)
-      .ldrLiteral(0, EWRAM_BLDCNT_SAVED)
-      .ldrhImm(1, 0, 0)
-      .ldrLiteral(0, REG_BLDCNT)
-      .strhImm(1, 0, 0)
-      // 2. Arm native auto-reopen flag (hook_summary_input reopens EV-IV cleanly on the settled frame after Task_SwitchMon)
-      .ldrLiteral(0, EWRAM_STAY_IN_EVIV)
       .movImm(1, 1)
+      .label('tw_queue_switch')
+      .ldrLiteral(0, EWRAM_SCROLL_DELTA)
       .strbImm(1, 0, 0)
-      // 3. Call Ruby's native SummaryScreen_ChangeMon(taskId, delta) and let Ruby run Task_SwitchMon 100% natively!
-      .movLo(0, 4) // r0 = taskId
-      .movLo(1, 5) // r1 = delta (+1 or -1)
-      .blxLong(ns.summaryChangeMon)
-      // 4. Did gTasks[taskId].func change (switch accepted)? If rejected (1-mon party/boundary), reopen EV-IV immediately!
-      .lslImm(0, 4, 2)
-      .addReg(0, 0, 4)
-      .lslImm(0, 0, 3) // taskId * 40
-      .ldrLiteral(1, ns.gTasks)
-      .addReg(5, 0, 1) // r5 = &gTasks[taskId]
-      .ldrImm(0, 5, 0)
-      .ldrLabel(1, 'task_ev_iv_wait', true)
-      .cmpReg(0, 1)
-      .bne('tw_go_done')
-      // Rejected -> disarm STAY_IN_EVIV & instantly redraw current EV-IV without black screen
-      .ldrLiteral(0, EWRAM_STAY_IN_EVIV)
-      .movImm(1, 0)
-      .strbImm(1, 0, 0)
-      .ldrLiteral(0, EWRAM_SILENT_OPEN)
-      .movImm(1, 1)
-      .strbImm(1, 0, 0)
-      .movLo(0, 4)
-      .bl('open_ev_iv_window')
+      .b('tw_start_fadeout')
       .label('tw_go_done')
       .b('tw_done');
   } else {
@@ -1058,7 +1128,7 @@ export function patchRubyRomBinary(
     .strhImm(1, 0, 0)
     .b('tw_done')
 
-    // --- Phase 3: Fade-Out on A/B exit (states 16..20 -> BLDY 3..15, then tear-free restore) ---
+    // --- Phase 3: Fade-Out (states 16..20 -> BLDY 3..15, then tear-free restore while 100% black) ---
     .label('tw_fade_out')
     .bl('apply_eviv_dispcnt')
     .movLo(1, 5)
@@ -1077,7 +1147,10 @@ export function patchRubyRomBinary(
     .beq('tw_do_restore')
     .b('tw_done')
     .label('tw_do_restore')
-    // Lock 100% black (BLDY=16) while restoring vanilla BG0 (DMA3) + BG0CNT + DISPCNT tear-free!
+    // Lock 100% black (BLDCNT=0xFF, BLDY=16) while restoring vanilla BG0 + BG0CNT + DISPCNT tear-free!
+    .ldrLiteral(0, REG_BLDCNT)
+    .movImm(1, 0xff)
+    .strhImm(1, 0, 0)
     .ldrLiteral(0, REG_BLDY)
     .movImm(1, 16)
     .strhImm(1, 0, 0)
@@ -1092,7 +1165,50 @@ export function patchRubyRomBinary(
     .ldrLiteral(0, EWRAM_DISPCNT_SAVED)
     .ldrhImm(1, 0, 0)
     .ldrLiteral(0, REG_DISPCNT)
-    .strhImm(1, 0, 0)
+    .strhImm(1, 0, 0);
+
+  if (ns.summaryChangeMon) {
+    asm
+      // Check if this fade-out was triggered by DPAD_UP/DOWN (EWRAM_SCROLL_DELTA != 0)
+      .ldrLiteral(0, EWRAM_SCROLL_DELTA)
+      .ldrbImm(5, 0, 0)
+      .cmpImm(5, 0)
+      .beq('tw_exit_fadeback')
+      .movImm(1, 0)
+      .strbImm(1, 0, 0) // clear EWRAM_SCROLL_DELTA
+      // Restore gTasks[taskId].func = SummaryScreenHandleKeyInput | 1 BEFORE calling SummaryScreen_ChangeMon
+      // so Ruby sees 100% genuine vanilla task state (and handles both accepted & rejected switches cleanly!)
+      .lslImm(0, 4, 2)
+      .addReg(0, 0, 4)
+      .lslImm(0, 0, 3) // taskId * 40
+      .ldrLiteral(1, ns.gTasks)
+      .addReg(0, 0, 1)
+      .ldrLiteral(1, (ns.summaryHandleInput | 1) >>> 0)
+      .strImm(1, 0, 0)
+      // Arm 32-bit magic auto-reopen flag so hook_summary_input reopens EV-IV cleanly after native Task_SwitchMon!
+      .ldrLiteral(0, EWRAM_STAY_MAGIC)
+      .ldrLiteral(1, STAY_MAGIC_VAL)
+      .strImm(1, 0, 0)
+      // Sign-extend r5 (0x01 -> +1, 0xFF -> -1) and call Ruby's native SummaryScreen_ChangeMon(taskId, delta)
+      .movImm(1, 1)
+      .cmpImm(5, 1)
+      .beq('tw_call_chg')
+      .negReg(1, 1) // r1 = -1
+      .label('tw_call_chg')
+      .movLo(0, 4) // r0 = taskId
+      .blxLong(ns.summaryChangeMon)
+      // Keep screen smoothly black (BLDCNT=0xFF, BLDY=16) while Ruby runs Task_SwitchMon natively!
+      .ldrLiteral(0, REG_BLDCNT)
+      .movImm(1, 0xff)
+      .strhImm(1, 0, 0)
+      .ldrLiteral(0, REG_BLDY)
+      .movImm(1, 16)
+      .strhImm(1, 0, 0)
+      .b('tw_done')
+      .label('tw_exit_fadeback');
+  }
+
+  asm
     .ldrLiteral(0, EWRAM_ANIM_STATE)
     .movImm(1, 22)
     .strbImm(1, 0, 0)
@@ -1124,6 +1240,9 @@ export function patchRubyRomBinary(
     .ldrhImm(1, 0, 0)
     .ldrLiteral(0, REG_BLDCNT)
     .strhImm(1, 0, 0)
+    .ldrLiteral(0, EWRAM_STAY_MAGIC)
+    .movImm(1, 0)
+    .strImm(1, 0, 0)
     // Restore gTasks[taskId].func = SummaryScreenHandleKeyInput | 1
     .lslImm(0, 4, 2)
     .addReg(0, 0, 4)
@@ -1220,8 +1339,8 @@ export function patchRubyRomBinary(
     .label('oei_store_metric')
     .strSp(0, 0x9c)
 
-    // A. Always save current native GPU regs (handles Pokémon <-> Egg switches cleanly!).
-    //    Fresh open (silentOpen==0): fade in from black; Up/Down switch (silentOpen==1): stay 100% bright (ZERO black screen!).
+    // A. Always save current native REG_DISPCNT & REG_BG0CNT (handles Pokémon <-> Egg switches cleanly!).
+    //    Only save REG_BLDCNT on fresh open (silentOpen==0), because Up/Down reopen enters while screen is smoothly black (0x00FF).
     .ldrLiteral(0, REG_DISPCNT)
     .ldrhImm(1, 0, 0)
     .ldrLiteral(2, EWRAM_DISPCNT_SAVED)
@@ -1230,27 +1349,20 @@ export function patchRubyRomBinary(
     .ldrhImm(1, 0, 0)
     .ldrLiteral(2, EWRAM_BG0CNT_SAVED)
     .strhImm(1, 2, 0)
+    .ldrSp(1, 0xa0) // silentOpen?
+    .cmpImm(1, 0)
+    .bne('oei_lock_black')
     .ldrLiteral(0, REG_BLDCNT)
     .ldrhImm(1, 0, 0)
     .ldrLiteral(2, EWRAM_BLDCNT_SAVED)
     .strhImm(1, 2, 0)
-    .ldrSp(1, 0xa0) // silentOpen?
-    .cmpImm(1, 0)
-    .bne('oei_instant_bright')
+    .label('oei_lock_black')
     .ldrLiteral(0, REG_BLDCNT)
     .movImm(1, 0xff)
-    .strhImm(1, 0, 0) // REG_BLDCNT = 0x00FF (fade to black on fresh open)
+    .strhImm(1, 0, 0) // REG_BLDCNT = 0x00FF (smooth black transition!)
     .ldrLiteral(0, REG_BLDY)
     .movImm(1, 16)
     .strhImm(1, 0, 0)
-    .b('oei_setup_layers')
-    .label('oei_instant_bright')
-    .movImm(1, 0)
-    .ldrLiteral(0, REG_BLDY)
-    .strhImm(1, 0, 0)
-    .ldrLiteral(0, REG_BLDCNT)
-    .strhImm(1, 0, 0)
-    .label('oei_setup_layers')
     .bl('apply_eviv_dispcnt')
     .label('oei_backup_vram')
     // Safe CPU backup of vanilla BG0 MapBase (2KB) & CharBase (20KB) into proven-safe 0x02019000..0x0201E7FF
@@ -1645,20 +1757,13 @@ export function patchRubyRomBinary(
     .movImm(2, 18)
     .blxLong(ns.menuPrintText)
 
-    // H. Reveal BG0 cleanly now that all 10 EV-IV rows are 100% rendered!
-    //    Fresh open: smooth 7-frame fade-in; Up/Down switch: INSTANT interactive (state=0, BLDY=0, ZERO black screen!)
+    // H. Smooth 7-frame fade-in from black now that all 10 EV-IV rows are 100% rendered!
     .bl('apply_eviv_dispcnt')
-    .movImm(1, 7)
-    .movImm(3, 14)
-    .ldrSp(2, 0xa0) // silentOpen?
-    .cmpImm(2, 0)
-    .beq('oei_set_anim')
-    .movImm(1, 0) // INSTANT interactive on Up/Down switch!
-    .movImm(3, 0) // BLDY = 0 (100% bright!)
-    .label('oei_set_anim')
     .ldrLiteral(0, REG_BLDY)
+    .movImm(3, 14)
     .strhImm(3, 0, 0)
     .ldrLiteral(0, EWRAM_ANIM_STATE)
+    .movImm(1, 7)
     .strbImm(1, 0, 0)
     .ldrSp(4, 0x64) // taskId
     .lslImm(0, 4, 2)
@@ -1676,14 +1781,14 @@ export function patchRubyRomBinary(
   // 8. READ-ONLY GEN 3 STRINGS & STAT DESCRIPTOR TABLES
   // =========================================================================
   asm.addData('str_A_EV_IV', encodeGen3('(A) EV-IV'));
-  asm.addData('str_TitleBar', encodeGen3(isES ? 'POKÉMON EV-IV' : 'POKEMON EV-IV'));
-  asm.addData('str_B_EXIT', encodeGen3(isES ? '(B) SALIR' : '(B) BACK'));
-  asm.addData('str_EGG', encodeGen3(isES ? 'HUEVO' : 'EGG'));
-  asm.addData('str_STEPS_LBL', encodeGen3(isES ? 'PASOS:' : 'STEPS:'));
-  asm.addData('str_FEL_PREFIX', encodeGen3(isES ? 'FEL:' : 'HAP:'));
-  asm.addData('str_HP_FULL', encodeGen3(isES ? 'PODER OCULTO: ' : 'HIDDEN POWER: '));
-  asm.addData('str_PWR_PREFIX', encodeGen3(isES ? 'POT:' : 'PWR:'));
-  asm.addData('str_TOT', encodeGen3('TOTAL'));
+  asm.addData('str_TitleBar', encodeGen3(profile.titleBar));
+  asm.addData('str_B_EXIT', encodeGen3(profile.exitHint));
+  asm.addData('str_EGG', encodeGen3(profile.eggLabel));
+  asm.addData('str_STEPS_LBL', encodeGen3(profile.stepsLabel));
+  asm.addData('str_FEL_PREFIX', encodeGen3(profile.happinessPrefix));
+  asm.addData('str_HP_FULL', encodeGen3(profile.hiddenPowerPrefix));
+  asm.addData('str_PWR_PREFIX', encodeGen3(profile.powerPrefix));
+  asm.addData('str_TOT', encodeGen3(profile.totalLabel));
   asm.addData('str_ColHeader', [
     0xfc, 0x13, 140,
     ...encodeGen3('BS', false),
@@ -1693,10 +1798,7 @@ export function patchRubyRomBinary(
     ...encodeGen3('IV', true),
   ]);
 
-  const statLabels = isES
-    ? ['PS', 'ATQ', 'DEF', 'AT.E', 'DF.E', 'VEL']
-    : ['HP', 'ATK', 'DEF', 'SPA', 'SPD', 'SPE'];
-  statLabels.forEach((lbl, idx) => {
+  profile.statLabels.forEach((lbl, idx) => {
     asm.addData(`str_stat_${idx}`, encodeGen3(lbl));
   });
 
