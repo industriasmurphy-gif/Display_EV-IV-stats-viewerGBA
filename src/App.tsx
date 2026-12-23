@@ -3,11 +3,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowLeft,
-  ArrowRight,
+  BookOpen,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -15,11 +14,12 @@ import {
   Copy,
   Download,
   FileCode2,
-  Globe2,
+  Languages,
   Microscope,
   RotateCcw,
   ShieldCheck,
   Upload,
+  X,
 } from 'lucide-react';
 import {
   analyzeGbaRom,
@@ -36,6 +36,29 @@ import {
 } from './lib/thumbPatcher';
 import { disassembleThumb } from './lib/thumbDisassembler';
 import { CompactGbaPreview } from './components/CompactGbaPreview';
+import { detectInitialUiLang, UI_COPY, UiLang } from './lib/i18n';
+
+interface RegionSlotState {
+  analysis: RomAnalysisResult | null;
+  patchReport: PatchExecutionReport | null;
+  errorMsg: string | null;
+  isScanning: boolean;
+  isPatching: boolean;
+  showDissection: boolean;
+  showPatchAsm: boolean;
+  enableEggCensor: boolean;
+}
+
+const createInitialSlot = (): RegionSlotState => ({
+  analysis: null,
+  patchReport: null,
+  errorMsg: null,
+  isScanning: false,
+  isPatching: false,
+  showDissection: false,
+  showPatchAsm: false,
+  enableEggCensor: true,
+});
 
 function downloadBinary(bytes: Uint8Array, filename: string) {
   const blob = new Blob([new Uint8Array(bytes)], { type: 'application/octet-stream' });
@@ -61,210 +84,189 @@ function downloadText(text: string, filename: string) {
   URL.revokeObjectURL(url);
 }
 
-const REGION_META: Record<
-  RubyTargetId,
-  {
-    code: RubyTargetId;
-    label: string;
-    gameTitle: string;
-    revisions: string;
-    statusLabel: string;
-    skillsPageName: string;
-    infoPageName: string;
-    description: string;
-  }
-> = {
-  AXVS: {
-    code: 'AXVS',
-    label: 'Español (AXVS)',
-    gameTitle: 'Pokémon Edición Rubí',
-    revisions: 'España · Rev 0 / Rev 1',
-    statusLabel: 'Verificada y lista',
-    skillsPageName: 'HABIL. POKÉMON',
-    infoPageName: 'INFO. POKÉMON',
-    description:
-      'Perfil dedicado y bloqueado para la versión española (AXVS). Incluye textos en español, pasos de eclosión en Huevos y cambio fluido con arriba/abajo.',
-  },
-  AXVE: {
-    code: 'AXVE',
-    label: 'Inglés (AXVE)',
-    gameTitle: 'Pokémon Ruby Version',
-    revisions: 'USA / Europe · Rev 0 / Rev 1 / Rev 2',
-    statusLabel: 'Perfil independiente',
-    skillsPageName: 'POKéMON SKILLS',
-    infoPageName: 'POKéMON INFO',
-    description:
-      'Perfil aparte para la versión inglesa (AXVE Rev 0, 1 y 2). Usa su propio parcheador aislado para no mezclar ni alterar la versión española.',
-  },
-};
+/** Minimal bespoke Ruby gem mark */
+function RubyGemMark({ className = 'w-5 h-5' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className={className}>
+      <path
+        d="M7 3.5H17L21 9.5L12 20.5L3 9.5L7 3.5Z"
+        fill="url(#rubyGrad)"
+        stroke="#FF6B84"
+        strokeWidth="1.4"
+        strokeLinejoin="round"
+      />
+      <path d="M3 9.5H21" stroke="#FF8FA3" strokeOpacity="0.55" strokeWidth="1.2" />
+      <path
+        d="M7 3.5L9 9.5L12 20.5L15 9.5L17 3.5"
+        stroke="#FF8FA3"
+        strokeOpacity="0.45"
+        strokeWidth="1.1"
+        strokeLinejoin="round"
+      />
+      <defs>
+        <linearGradient id="rubyGrad" x1="12" y1="3.5" x2="12" y2="20.5" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#F43F5E" />
+          <stop offset="1" stopColor="#881337" />
+        </linearGradient>
+      </defs>
+    </svg>
+  );
+}
 
 export default function App() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [selectedRegion, setSelectedRegion] = useState<RubyTargetId | null>(null);
-  const [analysis, setAnalysis] = useState<RomAnalysisResult | null>(null);
-  const [patchReport, setPatchReport] = useState<PatchExecutionReport | null>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [isDragging, setIsDragging] = useState(false);
-  const [isScanning, setIsScanning] = useState(false);
-  const [isPatching, setIsPatching] = useState(false);
-  const [copiedDump, setCopiedDump] = useState(false);
-  const [showDissection, setShowDissection] = useState(false);
-  const [showPatchAsm, setShowPatchAsm] = useState(false);
-  const [enableEggCensor, setEnableEggCensor] = useState(true);
+  const uploadTargetRef = useRef<RubyTargetId>('AXVS');
 
-  const activeRegionMeta = selectedRegion ? REGION_META[selectedRegion] : null;
+  const [uiLang, setUiLang] = useState<UiLang>(() => detectInitialUiLang());
+  const [showGuide, setShowGuide] = useState(false);
+  const [openAccordion, setOpenAccordion] = useState<RubyTargetId | null>(null);
+  const [draggingRegion, setDraggingRegion] = useState<RubyTargetId | null>(null);
+  const [copiedRegion, setCopiedRegion] = useState<RubyTargetId | null>(null);
+  const [slots, setSlots] = useState<Record<RubyTargetId, RegionSlotState>>({
+    AXVS: createInitialSlot(),
+    AXVE: createInitialSlot(),
+  });
 
-  const handleSelectRegion = (region: RubyTargetId) => {
-    setSelectedRegion(region);
-    setAnalysis(null);
-    setPatchReport(null);
-    setErrorMsg(null);
-    setShowDissection(false);
-    setShowPatchAsm(false);
-  };
+  const t = UI_COPY[uiLang];
 
-  const handleChangeRegion = () => {
-    setSelectedRegion(null);
-    setAnalysis(null);
-    setPatchReport(null);
-    setErrorMsg(null);
-    setShowDissection(false);
-    setShowPatchAsm(false);
-  };
-
-  const handleLoadRom = async (file: File) => {
-    if (!selectedRegion) {
-      setErrorMsg('Primero debes elegir obligatoriamente la región (Español AXVS o Inglés AXVE).');
-      return;
+  useEffect(() => {
+    document.documentElement.lang = uiLang;
+    try {
+      window.localStorage.setItem('rubyev_ui_lang', uiLang);
+    } catch {
+      // Ignore storage errors
     }
+  }, [uiLang]);
 
-    setErrorMsg(null);
-    setPatchReport(null);
+  useEffect(() => {
+    if (!showGuide) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowGuide(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showGuide]);
+
+  const updateSlot = (region: RubyTargetId, patch: Partial<RegionSlotState>) => {
+    setSlots((prev) => ({
+      ...prev,
+      [region]: { ...prev[region], ...patch },
+    }));
+  };
+
+  const triggerFilePicker = (region: RubyTargetId) => {
+    uploadTargetRef.current = region;
+    fileInputRef.current?.click();
+  };
+
+  const handleLoadRom = async (region: RubyTargetId, file: File) => {
+    updateSlot(region, { errorMsg: null, patchReport: null });
 
     if (file.size < 0x100000 || file.size > 32 * 1024 * 1024 + 4096) {
-      setErrorMsg('El archivo no parece una ROM de GBA válida (debe pesar entre 1 MB y 32 MB).');
+      updateSlot(region, { errorMsg: t.errors.invalidSize });
       return;
     }
 
-    setIsScanning(true);
+    updateSlot(region, { isScanning: true });
     try {
       const buffer = await file.arrayBuffer();
       const bytes = new Uint8Array(buffer);
       const header = parseRomHeader(bytes, file.name);
 
-      if (header.detectedTarget !== selectedRegion) {
+      if (header.detectedTarget !== region) {
         if (header.detectedTarget === 'AXVS' || header.detectedTarget === 'AXVE') {
-          const uploadedLabel = REGION_META[header.detectedTarget].label;
-          const expectedLabel = REGION_META[selectedRegion].label;
-          setErrorMsg(
-            `Esta ROM es ${uploadedLabel}, pero elegiste ${expectedLabel}. Pulsa "Cambiar región" y selecciona ${uploadedLabel} para mantener ambas versiones separadas.`
-          );
+          const uploadedLabel = t.regions[header.detectedTarget].label;
+          const expectedLabel = t.regions[region].label;
+          updateSlot(region, {
+            errorMsg: t.errors.regionMismatch(uploadedLabel, expectedLabel),
+          });
         } else {
-          setErrorMsg(
-            `La ROM cargada (${header.gameCode}) no es Pokémon Ruby ${REGION_META[selectedRegion].label}. Sube una ROM limpia correspondiente a la región elegida.`
-          );
+          updateSlot(region, {
+            errorMsg: t.errors.wrongGame(header.gameCode, t.regions[region].label),
+          });
         }
         return;
       }
 
-      const result = analyzeGbaRom(bytes, file.name, selectedRegion);
-      setAnalysis(result);
-      setShowDissection(!result.nativeSymbols.ready);
+      const result = analyzeGbaRom(bytes, file.name, region);
+      updateSlot(region, {
+        analysis: result,
+        showDissection: !result.nativeSymbols.ready,
+        errorMsg: null,
+      });
     } catch {
-      setErrorMsg('No se pudo leer el archivo binario. Verifica que sea una ROM .gba válida.');
+      updateSlot(region, { errorMsg: t.errors.readFailed });
     } finally {
-      setIsScanning(false);
+      updateSlot(region, { isScanning: false });
     }
   };
 
-  const handleCopyDissection = async () => {
-    if (!analysis?.diagnosticSummary) return;
+  const handlePatchRom = (region: RubyTargetId) => {
+    const slot = slots[region];
+    if (!slot.analysis) return;
+
+    updateSlot(region, { errorMsg: null, isPatching: true });
     try {
-      await navigator.clipboard.writeText(analysis.diagnosticSummary);
-      setCopiedDump(true);
-      setTimeout(() => setCopiedDump(false), 2000);
-    } catch {
-      setErrorMsg('No se pudo copiar al portapapeles. Usa el botón .txt.');
+      const report =
+        region === 'AXVS'
+          ? patchRubyRomSpanish(slot.analysis, { enableEggCensor: slot.enableEggCensor })
+          : patchRubyRomEnglish(slot.analysis, { enableEggCensor: slot.enableEggCensor });
+      updateSlot(region, { patchReport: report });
+    } catch (err) {
+      updateSlot(region, {
+        errorMsg: err instanceof Error ? err.message : t.errors.patchFailed,
+      });
+    } finally {
+      updateSlot(region, { isPatching: false });
     }
   };
 
-  const handleDownloadDissection = () => {
+  const handleCopyDissection = async (region: RubyTargetId) => {
+    const summary = slots[region].analysis?.diagnosticSummary;
+    if (!summary) return;
+    try {
+      await navigator.clipboard.writeText(summary);
+      setCopiedRegion(region);
+      setTimeout(() => setCopiedRegion((cur) => (cur === region ? null : cur)), 2000);
+    } catch {
+      updateSlot(region, { errorMsg: t.errors.copyFailed });
+    }
+  };
+
+  const handleDownloadDissection = (region: RubyTargetId) => {
+    const analysis = slots[region].analysis;
     if (!analysis?.diagnosticSummary) return;
     const base = analysis.header.fileName.replace(/\.gba$/i, '');
     downloadText(analysis.diagnosticSummary, `${base}_dissection_${analysis.target}.txt`);
   };
 
-  const handlePatchRom = () => {
-    if (!analysis || !selectedRegion) return;
-    setErrorMsg(null);
-    setIsPatching(true);
-    try {
-      const report =
-        selectedRegion === 'AXVS'
-          ? patchRubyRomSpanish(analysis, { enableEggCensor })
-          : patchRubyRomEnglish(analysis, { enableEggCensor });
-      setPatchReport(report);
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Ocurrió un error al inyectar el código en la ROM.'
-      );
-    } finally {
-      setIsPatching(false);
-    }
+  const handleDownloadPatchedRom = (region: RubyTargetId) => {
+    const report = slots[region].patchReport;
+    if (!report) return;
+    downloadBinary(report.patchedRom, report.outputFileName);
   };
 
-  const handleDownloadPatchedRom = () => {
-    if (!patchReport) return;
-    downloadBinary(patchReport.patchedRom, patchReport.outputFileName);
-  };
-
-  const handleDownloadIps = () => {
-    if (!patchReport) return;
+  const handleDownloadIps = (region: RubyTargetId) => {
+    const report = slots[region].patchReport;
+    if (!report) return;
     const ips = buildIpsPatch([
-      ...patchReport.hooks.map((h) => ({
+      ...report.hooks.map((h) => ({
         fileOffset: h.fileOffset,
         data: h.bytes,
       })),
       {
-        fileOffset: patchReport.injectedPayloadAddr - 0x08000000,
-        data: patchReport.injectedPayloadBytes,
+        fileOffset: report.injectedPayloadAddr - 0x08000000,
+        data: report.injectedPayloadBytes,
       },
     ]);
-    const base = patchReport.outputFileName.replace(/\.gba$/i, '');
+    const base = report.outputFileName.replace(/\.gba$/i, '');
     downloadBinary(ips, `${base}.ips`);
   };
 
-  const handleResetRom = () => {
-    setAnalysis(null);
-    setPatchReport(null);
-    setErrorMsg(null);
-  };
-
-  const verifiedNativeList = useMemo(() => {
-    if (!analysis) return [];
-    const ns = analysis.nativeSymbols;
-    return [
-      { name: 'SummaryScreen_HandleInput (Botón A)', addr: ns.summaryHandleInput },
-      { name: 'SummaryScreen_EnterSkillsPage (Prompt A)', addr: ns.summaryEnterSkills },
-      { name: 'SummaryScreen_RedrawSkillsPage', addr: ns.summaryRedrawSkills },
-      { name: 'SummaryScreen_GetCurrentMon (Equipo/PC)', addr: ns.summaryGetCurrentMon },
-      { name: 'SummaryScreen_PrintColoredText (4-arg)', addr: ns.summaryPrintColoredText },
-      { name: 'Menu_BlankWindowRect / Menu_PrintText', addr: ns.menuBlankWindowRect },
-      { name: 'GetMonData + gBaseStats + Naturalezas', addr: ns.getMonData },
-    ];
-  }, [analysis]);
-
-  const injectedDisassembly = useMemo(() => {
-    if (!patchReport) return [];
-    return disassembleThumb(
-      patchReport.patchedRom,
-      patchReport.injectedPayloadAddr - 0x08000000,
-      44
-    );
-  }, [patchReport]);
+  const previewCopy = t.previewDesc();
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#0B0E13] text-[#E6ECF5]">
+    <div className="min-h-screen flex flex-col bg-[#090C11] text-[#E6ECF5]">
       <input
         ref={fileInputRef}
         type="file"
@@ -272,414 +274,696 @@ export default function App() {
         className="hidden"
         onChange={(e) => {
           const f = e.target.files?.[0];
-          if (f) handleLoadRom(f);
+          if (f) handleLoadRom(uploadTargetRef.current, f);
           e.target.value = '';
         }}
       />
 
-      {/* Minimal Top Bar */}
-      <header className="border-b border-[#1E2532] bg-[#0B0E13]">
-        <div className="max-w-[1100px] mx-auto px-6 h-16 flex items-center justify-between gap-8">
-          <span
-            className="text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0"
-            style={{ fontFamily: 'var(--font-display)' }}
-          >
-            RubyEV Patcher
-          </span>
+      {/* TOP HERO BANNER — Centered Title matching the sketch with subtle Ruby atmosphere */}
+      <div className="relative overflow-hidden bg-[radial-gradient(ellipse_at_top,rgba(217,45,75,0.18),transparent_68%)]">
+        <div className="max-w-[960px] mx-auto px-4 sm:px-6 pt-8 pb-6 sm:pt-10 sm:pb-8 text-center space-y-2">
+          <div className="inline-flex items-center justify-center gap-2 text-xs font-mono font-semibold uppercase tracking-[0.2em] text-[#FB7185]">
+            <RubyGemMark className="w-4 h-4" />
+            <span>{t.bannerSubtitle}</span>
+          </div>
+          <h1 className="text-3xl sm:text-4xl md:text-[42px] font-bold tracking-tight text-white leading-tight">
+            {t.bannerTitle}
+          </h1>
+        </div>
+      </div>
 
-          <div className="hidden sm:flex items-center gap-4 text-xs text-[#8E9BB0]">
-            <span>Pantalla Completa Nativa (A) EV-IV · AXVS / AXVE</span>
-            <span aria-hidden="true">·</span>
-            <span>Sin paletas ni texturas extra</span>
+      {/* TOOLBAR STRIP — Brand + Guide Button + Language Select (between crisp hairline rules) */}
+      <header className="sticky top-0 z-30 border-y border-[#1E2635] bg-[#0B0E14]/95 backdrop-blur-md">
+        <div className="max-w-[960px] mx-auto px-4 sm:px-6 h-14 sm:h-15 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <RubyGemMark className="w-4 h-4 shrink-0 hidden sm:block" />
+            <span
+              className="text-sm sm:text-base font-bold tracking-tight text-white truncate"
+              style={{ fontFamily: 'var(--font-display)' }}
+            >
+              {t.toolbarBrand}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowGuide(true)}
+              className="inline-flex items-center gap-1.5 h-10 px-3 sm:px-3.5 text-xs font-semibold text-[#E6ECF5] hover:text-white bg-[#131924] hover:bg-[#1B2433] border border-[#2A3548] hover:border-[#3E4E68] rounded-lg transition-colors cursor-pointer"
+            >
+              <BookOpen className="w-3.5 h-3.5 text-[#F43F5E] shrink-0" />
+              <span>{t.guideButton}</span>
+            </button>
+
+            <div className="relative flex items-center">
+              <Languages
+                aria-hidden="true"
+                className="w-3.5 h-3.5 text-[#8E9BB0] absolute left-2.5 pointer-events-none"
+              />
+              <select
+                aria-label={t.langSelectLabel}
+                value={uiLang}
+                onChange={(e) => {
+                  setUiLang(e.target.value as UiLang);
+                  setSlots((prev) => ({
+                    AXVS: { ...prev.AXVS, errorMsg: null },
+                    AXVE: { ...prev.AXVE, errorMsg: null },
+                  }));
+                }}
+                className="h-10 pl-8 pr-7 text-xs font-semibold text-[#E6ECF5] bg-[#131924] hover:bg-[#1B2433] border border-[#2A3548] hover:border-[#3E4E68] rounded-lg transition-colors cursor-pointer appearance-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F43F5E]"
+              >
+                <option value="es">Español</option>
+                <option value="en">English</option>
+              </select>
+              <ChevronDown
+                aria-hidden="true"
+                className="w-3.5 h-3.5 text-[#8E9BB0] absolute right-2 pointer-events-none"
+              />
+            </div>
           </div>
         </div>
       </header>
 
-      <main className="flex-1 max-w-[1100px] w-full mx-auto px-6 py-8 space-y-6">
-        <div className="space-y-2 max-w-3xl">
-          <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-white">
-            Parcheador Nativo (A) EV-IV para Pokémon Ruby
-          </h1>
-          <p className="text-sm text-[#9BA8BE] leading-relaxed">
-            Selecciona primero la región de tu ROM limpia para mantener completamente separadas la versión <span className="font-mono text-[#DCE3F0]">Español (AXVS)</span> y la versión <span className="font-mono text-[#DCE3F0]">Inglés (AXVE)</span>. Inyecta el aviso <span className="font-mono text-white">(A) EV-IV</span> y la pantalla nativa (240×160) usando solo recursos originales del juego.
-          </p>
-        </div>
+      {/* MAIN ACCORDION WORKSPACE */}
+      <main className="flex-1 max-w-[960px] w-full mx-auto px-4 sm:px-6 py-7 sm:py-10 space-y-5">
+        <p className="text-xs sm:text-sm text-[#9BA8BE] text-center sm:text-left">
+          {t.accordionSectionPrompt}
+        </p>
 
-        {errorMsg && (
-          <div className="bg-[#2A151B] border border-[#7F2435] rounded-xl px-4 py-3 text-xs text-[#FCA5A5] flex items-center gap-2.5">
-            <AlertTriangle className="w-4 h-4 shrink-0" />
-            <span>{errorMsg}</span>
-          </div>
-        )}
+        <div className="space-y-4">
+          {(['AXVS', 'AXVE'] as RubyTargetId[]).map((regionId) => {
+            const meta = t.regions[regionId];
+            const slot = slots[regionId];
+            const isOpen = openAccordion === regionId;
+            const isSpanish = regionId === 'AXVS';
+            const isDragging = draggingRegion === regionId;
 
-        {/* STEP 1: MANDATORY REGION SELECTOR BEFORE ROM UPLOAD */}
-        {!selectedRegion ? (
-          <section className="space-y-5 pt-2">
-            <div className="flex items-center gap-2.5 text-xs font-medium text-[#9BA8BE]">
-              <Globe2 className="w-4 h-4 text-[#D92D4B]" />
-              <span>Paso 1 obligatorio: elige la región de tu ROM antes de subir el archivo .gba</span>
-            </div>
+            const currentStep = slot.patchReport ? 2 : slot.analysis ? 1 : 0;
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              {(['AXVS', 'AXVE'] as RubyTargetId[]).map((regionId) => {
-                const meta = REGION_META[regionId];
-                const isSpanish = regionId === 'AXVS';
-                return (
-                  <button
-                    key={regionId}
-                    type="button"
-                    onClick={() => handleSelectRegion(regionId)}
-                    className="group text-left bg-[#131820] hover:bg-[#171E2A] border border-[#263042] hover:border-[#D92D4B] rounded-xl p-6 transition-colors cursor-pointer flex flex-col justify-between gap-6"
-                  >
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between gap-3">
-                        <span className="font-mono text-xs font-bold tracking-wider text-white bg-[#1D2534] border border-[#313E55] px-2.5 py-1 rounded">
-                          {meta.code}
-                        </span>
+            const verifiedNativeList = slot.analysis
+              ? [
+                  {
+                    name: t.verifiedLabels.handleInput,
+                    addr: slot.analysis.nativeSymbols.summaryHandleInput,
+                  },
+                  {
+                    name: t.verifiedLabels.enterSkills,
+                    addr: slot.analysis.nativeSymbols.summaryEnterSkills,
+                  },
+                  {
+                    name: t.verifiedLabels.redrawSkills,
+                    addr: slot.analysis.nativeSymbols.summaryRedrawSkills,
+                  },
+                  {
+                    name: t.verifiedLabels.getCurrentMon,
+                    addr: slot.analysis.nativeSymbols.summaryGetCurrentMon,
+                  },
+                  {
+                    name: t.verifiedLabels.coloredText,
+                    addr: slot.analysis.nativeSymbols.summaryPrintColoredText,
+                  },
+                  {
+                    name: t.verifiedLabels.menuFuncs,
+                    addr: slot.analysis.nativeSymbols.menuBlankWindowRect,
+                  },
+                  {
+                    name: t.verifiedLabels.monData,
+                    addr: slot.analysis.nativeSymbols.getMonData,
+                  },
+                ]
+              : [];
+
+            const injectedDisassembly =
+              slot.patchReport && slot.showPatchAsm
+                ? disassembleThumb(
+                    slot.patchReport.patchedRom,
+                    slot.patchReport.injectedPayloadAddr - 0x08000000,
+                    44
+                  )
+                : [];
+
+            return (
+              <section
+                key={regionId}
+                className={`rounded-xl border transition-colors overflow-hidden ${
+                  isOpen
+                    ? 'bg-[#11161F] border-[#D92D4B]/55 shadow-[0_12px_36px_rgba(0,0,0,0.45)]'
+                    : 'bg-[#10151D] border-[#232C3C] hover:border-[#36445C]'
+                }`}
+              >
+                {/* ACCORDION HEADER BUTTON */}
+                <button
+                  type="button"
+                  aria-expanded={isOpen}
+                  aria-controls={`region-panel-${regionId}`}
+                  onClick={() => setOpenAccordion((cur) => (cur === regionId ? null : regionId))}
+                  className="w-full min-h-[76px] px-5 sm:px-6 py-4 flex items-center justify-between gap-4 text-left cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#F43F5E]"
+                >
+                  <div className="flex items-center gap-4 min-w-0">
+                    <span
+                      className={`font-mono text-sm sm:text-base font-bold tracking-wider shrink-0 ${
+                        isSpanish ? 'text-[#FB7185]' : 'text-[#60A5FA]'
+                      }`}
+                    >
+                      {meta.code}
+                    </span>
+
+                    <span aria-hidden="true" className="w-px h-7 bg-[#253042] shrink-0" />
+
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                        <h2 className="text-base sm:text-lg font-bold text-white truncate">
+                          {meta.label}
+                        </h2>
                         <span
-                          className={`text-xs font-medium inline-flex items-center gap-1.5 ${
+                          className={`text-xs font-medium inline-flex items-center gap-1 ${
                             isSpanish ? 'text-[#34D399]' : 'text-[#93C5FD]'
                           }`}
                         >
-                          <ShieldCheck className="w-3.5 h-3.5" />
-                          {meta.statusLabel}
+                          <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                          <span>{meta.statusLabel}</span>
                         </span>
                       </div>
-
-                      <div>
-                        <h2 className="text-lg font-bold text-white group-hover:text-white">
-                          {meta.label}
-                        </h2>
-                        <p className="text-xs text-[#8E9BB0] mt-0.5">
-                          {meta.gameTitle} · {meta.revisions}
-                        </p>
-                      </div>
-
-                      <p className="text-xs text-[#9BA8BE] leading-relaxed">
-                        {meta.description}
+                      <p className="text-xs text-[#8E9BB0] truncate mt-0.5">
+                        {meta.gameTitle} · {meta.revisions}
                       </p>
                     </div>
+                  </div>
 
-                    <div className="pt-4 border-t border-[#1E2635] flex items-center justify-between text-xs font-semibold text-[#E6ECF5] group-hover:text-white">
-                      <span>Continuar con {meta.label}</span>
-                      <ArrowRight className="w-4 h-4 text-[#D92D4B] transition-transform group-hover:translate-x-0.5" />
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-        ) : (
-          <div className="space-y-6">
-            {/* Active Region Strip */}
-            <div className="bg-[#131820] border border-[#232B38] rounded-xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-3 text-xs">
-                <span className="font-mono font-bold text-white bg-[#1D2534] border border-[#313E55] px-2.5 py-1 rounded">
-                  {activeRegionMeta!.code}
-                </span>
-                <span className="font-semibold text-white">{activeRegionMeta!.label}</span>
-                <span aria-hidden="true" className="text-[#4B5870]">·</span>
-                <span className="text-[#8E9BB0]">
-                  {activeRegionMeta!.gameTitle} ({activeRegionMeta!.revisions})
-                </span>
-              </div>
-
-              <button
-                type="button"
-                onClick={handleChangeRegion}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#DCE3F0] hover:text-white bg-[#1A212D] hover:bg-[#232C3C] border border-[#2C374C] rounded-lg transition-colors cursor-pointer"
-              >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                Cambiar región
-              </button>
-            </div>
-
-            {/* STEP 2: REGION-LOCKED ROM UPLOAD */}
-            {!analysis ? (
-              <div
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setIsDragging(true);
-                }}
-                onDragLeave={() => setIsDragging(false)}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  setIsDragging(false);
-                  const f = e.dataTransfer.files?.[0];
-                  if (f) handleLoadRom(f);
-                }}
-                onClick={() => fileInputRef.current?.click()}
-                className={`bg-[#131820] border-2 border-dashed rounded-xl p-12 text-center transition-colors cursor-pointer ${
-                  isDragging
-                    ? 'border-[#D92D4B] bg-[#1B1D28]'
-                    : 'border-[#2A3446] hover:border-[#465570]'
-                }`}
-              >
-                <div className="w-12 h-12 mx-auto mb-4 rounded-xl bg-[#1B2230] border border-[#2C374B] flex items-center justify-center">
-                  <Upload className="w-5 h-5 text-[#D92D4B]" />
-                </div>
-                <h2 className="text-lg font-semibold text-white">
-                  {isScanning
-                    ? `Analizando ROM ${activeRegionMeta!.label}...`
-                    : `Sube tu ROM limpia de ${activeRegionMeta!.gameTitle} — ${activeRegionMeta!.label}`}
-                </h2>
-                <p className="text-xs text-[#8E9BB0] mt-2 max-w-lg mx-auto leading-relaxed">
-                  Solo aceptará archivos <span className="font-mono text-[#DCE3F0]">{activeRegionMeta!.code}</span> para evitar mezclar regiones. Detecta automáticamente los 22 símbolos nativos y el espacio libre <span className="font-mono">0xFF</span>.
-                </p>
-                <div className="mt-6">
-                  <span className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-white bg-[#D92D4B] hover:bg-[#BE2440] rounded-lg transition-colors">
-                    Seleccionar ROM {activeRegionMeta!.code} (.gba)
-                  </span>
-                </div>
-              </div>
-            ) : (
-              <div className="space-y-6">
-                {/* MAIN WORKSPACE: Patcher + Live Native Preview */}
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-                  <div className="lg:col-span-7 bg-[#131820] border border-[#232B38] rounded-xl p-6 space-y-5">
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="space-y-1 min-w-0">
-                        <div className="flex flex-wrap items-center gap-2 text-xs text-[#8E9BB0]">
-                          <span className="font-mono font-semibold text-white">
-                            {analysis.header.gameCode} Rev {analysis.header.version}
-                          </span>
-                          <span aria-hidden="true">·</span>
-                          <span className="font-mono tabular-nums">CRC32 {analysis.header.crc32}</span>
-                          <span aria-hidden="true">·</span>
-                          <span className="font-mono tabular-nums">
-                            {(analysis.header.fileSize / (1024 * 1024)).toFixed(0)} MB
-                          </span>
-                        </div>
-                        <h2 className="text-base font-semibold text-white truncate">
-                          {analysis.header.matchedDumpName ?? analysis.header.fileName}
-                        </h2>
-                      </div>
-
-                      <button
-                        onClick={handleResetRom}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#9BA8BE] hover:text-white bg-[#1A212D] border border-[#2A3446] rounded-lg transition-colors cursor-pointer shrink-0"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                        Otra ROM {activeRegionMeta!.code}
-                      </button>
-                    </div>
-
-                    {/* Native Window Verification Checklist */}
-                    <div className="divide-y divide-[#1D2432] bg-[#0D1117] border border-[#202836] rounded-lg px-4">
-                      <div className="py-2.5 flex items-center justify-between gap-3 text-xs">
-                        <span className="font-medium text-white">
-                          Verificación motor nativo {activeRegionMeta!.label}
-                        </span>
-                        <span
-                          className={`font-mono font-semibold ${
-                            analysis.nativeSymbols.ready ? 'text-[#34D399]' : 'text-[#FBBF24]'
-                          }`}
-                        >
-                          {analysis.nativeSymbols.ready
-                            ? '22/22 LISTO'
-                            : `Faltan ${analysis.nativeSymbols.missing.length}`}
-                        </span>
-                      </div>
-
-                      {verifiedNativeList.map((item) => {
-                        const ok = item.addr > 0;
-                        return (
-                          <div
-                            key={item.name}
-                            className="py-2 flex items-center justify-between gap-3 text-xs"
-                          >
-                            <div className="flex items-center gap-2 min-w-0">
-                              {ok ? (
-                                <CheckCircle2 className="w-3.5 h-3.5 text-[#34D399] shrink-0" />
-                              ) : (
-                                <AlertTriangle className="w-3.5 h-3.5 text-[#FBBF24] shrink-0" />
-                              )}
-                              <span className="font-mono text-[#DCE3F0] truncate">{item.name}</span>
-                            </div>
-                            <span className="font-mono tabular-nums text-[#8E9BB0] shrink-0">
-                              {ok ? formatHex(item.addr) : 'N/A'}
-                            </span>
-                          </div>
-                        );
-                      })}
-
-                      <div className="py-2.5 flex items-center justify-between gap-3 text-xs">
-                        <div className="flex items-center gap-2">
-                          <CheckCircle2 className="w-3.5 h-3.5 text-[#34D399] shrink-0" />
-                          <span className="text-[#E6ECF5]">Espacio libre (0xFF)</span>
-                        </div>
-                        <select
-                          value={analysis.selectedFreeSpace}
-                          onChange={(e) => {
-                            setAnalysis((prev) =>
-                              prev ? { ...prev, selectedFreeSpace: Number(e.target.value) } : prev
-                            );
-                            setPatchReport(null);
-                          }}
-                          className="bg-[#131820] border border-[#283244] rounded px-2 py-1 font-mono text-xs text-white"
-                        >
-                          {analysis.freeSpaceBlocks.map((b) => (
-                            <option key={b.gbaAddress} value={b.gbaAddress}>
-                              {formatHex(b.gbaAddress)} ({Math.round(b.sizeBytes / 1024)} KB)
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-
-                    <label className="flex items-center gap-2.5 px-3.5 py-2.5 bg-[#0D1117] border border-[#202836] rounded-lg text-xs text-[#DCE3F0] cursor-pointer select-none hover:border-[#344056] transition-colors">
-                      <input
-                        type="checkbox"
-                        checked={enableEggCensor}
-                        onChange={(e) => {
-                          setEnableEggCensor(e.target.checked);
-                          setPatchReport(null);
-                        }}
-                        className="accent-[#D92D4B] rounded"
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    <span className="hidden sm:inline text-xs text-[#8E9BB0]">
+                      {isOpen ? t.accordionOpenHint : t.accordionCollapsedHint}
+                    </span>
+                    <span
+                      className={`w-9 h-9 rounded-lg flex items-center justify-center border transition-colors ${
+                        isOpen
+                          ? 'bg-[#D92D4B]/15 border-[#D92D4B]/40 text-white'
+                          : 'bg-[#161D29] border-[#263144] text-[#9BA8BE]'
+                      }`}
+                    >
+                      <ChevronDown
+                        className={`w-4 h-4 transition-transform duration-200 ${
+                          isOpen ? 'rotate-180' : ''
+                        }`}
                       />
-                      <span>Censurar EV, IV y BS en Huevos con &apos;?&apos; (mostrar solo pasos de eclosión)</span>
-                    </label>
+                    </span>
+                  </div>
+                </button>
 
-                    {/* Primary Patch -> Download CTA */}
-                    {!patchReport ? (
-                      <button
-                        onClick={handlePatchRom}
-                        disabled={isPatching || !analysis.nativeSymbols.ready}
-                        className="w-full inline-flex items-center justify-center gap-2.5 px-6 py-3.5 text-sm font-semibold text-white bg-[#D92D4B] hover:bg-[#BE2440] disabled:opacity-50 rounded-xl transition-colors cursor-pointer"
-                      >
-                        <FileCode2 className="w-4 h-4" />
-                        {isPatching
-                          ? `Compilando e inyectando Thumb-1 (${activeRegionMeta!.code})...`
-                          : `Parchear ROM ${activeRegionMeta!.label} con pantalla (A) EV-IV`}
-                      </button>
-                    ) : (
-                      <div className="bg-[#0F211B] border border-[#1E5640] rounded-xl p-5 space-y-4">
-                        <div className="flex flex-wrap items-start justify-between gap-2">
-                          <div className="space-y-1 min-w-0">
-                            <div className="flex items-center gap-2 text-sm font-semibold text-[#34D399]">
-                              <CheckCircle2 className="w-4 h-4 shrink-0" />
-                              <span>ROM {activeRegionMeta!.code} parcheada · Lista para My Boy! / mGBA</span>
-                            </div>
-                            <div className="text-xs text-[#A7D9C4] font-mono tabular-nums">
-                              {patchReport.outputFileName} · CRC32 {patchReport.patchedCrc32} ·{' '}
-                              {patchReport.injectedPayloadBytes.length} bytes en{' '}
-                              {formatHex(patchReport.injectedPayloadAddr)}
-                            </div>
-                          </div>
-                          <button
-                            onClick={() => setShowPatchAsm((v) => !v)}
-                            className="text-xs text-[#9EE8C8] hover:text-white underline underline-offset-4 cursor-pointer"
-                          >
-                            {showPatchAsm ? 'Ocultar ASM' : 'Ver ASM inyectado'}
-                          </button>
-                        </div>
+                {/* ACCORDION EXPANDED BODY */}
+                {isOpen && (
+                  <div
+                    id={`region-panel-${regionId}`}
+                    className="border-t border-[#1E2635] px-5 sm:px-6 py-6 space-y-6"
+                  >
+                    {/* Step indicator + concise region description */}
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-5 border-b border-[#1C2432]">
+                      <p className="text-xs text-[#9BA8BE] leading-relaxed max-w-xl">
+                        {meta.description}
+                      </p>
 
-                        <div className="flex flex-col sm:flex-row gap-2.5">
-                          <button
-                            onClick={handleDownloadPatchedRom}
-                            className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold text-[#061811] bg-[#34D399] hover:bg-[#2BC08A] rounded-lg transition-colors cursor-pointer"
-                          >
-                            <Download className="w-4 h-4" />
-                            Descargar ROM parcheada (.gba)
-                          </button>
-                          <button
-                            onClick={handleDownloadIps}
-                            className="inline-flex items-center justify-center px-4 py-3 text-xs font-medium text-[#D1F5E5] bg-[#143026] hover:bg-[#1A3E31] border border-[#25634A] rounded-lg transition-colors cursor-pointer"
-                          >
-                            Descargar .ips
-                          </button>
-                        </div>
-
-                        {showPatchAsm && (
-                          <div className="bg-[#08120F] border border-[#1E4737] rounded-lg p-3 font-mono text-[11px] leading-5 overflow-x-auto max-h-56 overflow-y-auto">
-                            {injectedDisassembly.map((ins) => (
-                              <div key={ins.address} className="flex gap-3">
-                                <span className="text-[#6E9E8B] tabular-nums shrink-0">
-                                  {formatHex(ins.address)}
+                      <div className="flex items-center gap-2 text-xs font-mono shrink-0">
+                        {t.stepsBar.map((stepLabel, idx) => {
+                          const done = idx < currentStep;
+                          const active = idx === currentStep;
+                          return (
+                            <React.Fragment key={stepLabel}>
+                              {idx > 0 && (
+                                <span aria-hidden="true" className="text-[#3A475E]">
+                                  /
                                 </span>
-                                <span className="text-[#E6ECF5]">
-                                  <span className="text-[#34D399]">{ins.mnemonic}</span> {ins.operands}
-                                  {ins.comment && (
-                                    <span className="text-[#8E9BB0] ml-2">; {ins.comment}</span>
-                                  )}
+                              )}
+                              <span
+                                className={
+                                  done
+                                    ? 'text-[#34D399] font-semibold'
+                                    : active
+                                    ? 'text-white font-semibold'
+                                    : 'text-[#64748B]'
+                                }
+                              >
+                                {stepLabel}
+                              </span>
+                            </React.Fragment>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Region-scoped Error Banner */}
+                    {slot.errorMsg && (
+                      <div className="bg-[#2A151B] border border-[#7F2435] rounded-lg px-4 py-3 text-xs text-[#FCA5A5] flex items-center gap-2.5">
+                        <AlertTriangle className="w-4 h-4 shrink-0" />
+                        <span>{slot.errorMsg}</span>
+                      </div>
+                    )}
+
+                    {/* STEP 1 INSIDE ACCORDION: UPLOAD CLEAN ROM */}
+                    {!slot.analysis ? (
+                      <div
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          setDraggingRegion(regionId);
+                        }}
+                        onDragLeave={() => setDraggingRegion(null)}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          setDraggingRegion(null);
+                          const f = e.dataTransfer.files?.[0];
+                          if (f) handleLoadRom(regionId, f);
+                        }}
+                        onClick={() => triggerFilePicker(regionId)}
+                        className={`rounded-xl border-2 border-dashed px-6 py-10 sm:py-12 text-center transition-colors cursor-pointer ${
+                          isDragging
+                            ? 'border-[#F43F5E] bg-[#1C1620]'
+                            : 'border-[#2B374B] bg-[#0D1118] hover:border-[#495B7A]'
+                        }`}
+                      >
+                        <div className="w-12 h-12 mx-auto mb-4 rounded-xl bg-[#18202E] border border-[#2C394F] flex items-center justify-center">
+                          <Upload className="w-5 h-5 text-[#F43F5E]" />
+                        </div>
+                        <h3 className="text-base sm:text-lg font-semibold text-white">
+                          {slot.isScanning
+                            ? t.scanningRom(meta.label)
+                            : t.dropzoneTitle(meta.code)}
+                        </h3>
+                        <p className="text-xs text-[#8E9BB0] mt-2 max-w-md mx-auto leading-relaxed">
+                          {t.dropzoneHint(meta.code)}
+                        </p>
+                        <div className="mt-6">
+                          <span className="inline-flex items-center justify-center gap-2 px-5 py-3 text-xs font-semibold text-white bg-[#D92D4B] hover:bg-[#BE2440] rounded-lg transition-colors">
+                            {t.selectRomBtn(meta.code)}
+                          </span>
+                        </div>
+                      </div>
+                    ) : (
+                      /* STEP 2 & 3 INSIDE ACCORDION: VERIFY, PATCH, DOWNLOAD + PREVIEW */
+                      <div className="space-y-6">
+                        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+                          {/* Left column: ROM header + verification + patch/download */}
+                          <div className="lg:col-span-7 space-y-5">
+                            <div className="flex flex-wrap items-start justify-between gap-3">
+                              <div className="space-y-1 min-w-0">
+                                <div className="flex flex-wrap items-center gap-2 text-xs text-[#8E9BB0]">
+                                  <span className="font-mono font-semibold text-white">
+                                    {slot.analysis.header.gameCode} Rev{' '}
+                                    {slot.analysis.header.version}
+                                  </span>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="font-mono tabular-nums">
+                                    CRC32 {slot.analysis.header.crc32}
+                                  </span>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="font-mono tabular-nums">
+                                    {(slot.analysis.header.fileSize / (1024 * 1024)).toFixed(0)} MB
+                                  </span>
+                                </div>
+                                <h3 className="text-base font-semibold text-white truncate">
+                                  {slot.analysis.header.matchedDumpName ??
+                                    slot.analysis.header.fileName}
+                                </h3>
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateSlot(regionId, {
+                                    analysis: null,
+                                    patchReport: null,
+                                    errorMsg: null,
+                                  })
+                                }
+                                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#9BA8BE] hover:text-white bg-[#171E2B] hover:bg-[#1F2838] border border-[#2B374B] rounded-lg transition-colors cursor-pointer shrink-0"
+                              >
+                                <RotateCcw className="w-3.5 h-3.5" />
+                                {t.anotherRomBtn}
+                              </button>
+                            </div>
+
+                            {/* Clean Hairline Native Verification List */}
+                            <div className="divide-y divide-[#1D2534] border-y border-[#1D2534]">
+                              <div className="py-2.5 flex items-center justify-between gap-3 text-xs">
+                                <span className="font-semibold text-white">
+                                  {t.nativeCheckTitle(meta.label)}
+                                </span>
+                                <span
+                                  className={`font-mono font-semibold ${
+                                    slot.analysis.nativeSymbols.ready
+                                      ? 'text-[#34D399]'
+                                      : 'text-[#FBBF24]'
+                                  }`}
+                                >
+                                  {slot.analysis.nativeSymbols.ready
+                                    ? t.readyBadge
+                                    : t.missingBadge(slot.analysis.nativeSymbols.missing.length)}
                                 </span>
                               </div>
-                            ))}
+
+                              {verifiedNativeList.map((item) => {
+                                const ok = item.addr > 0;
+                                return (
+                                  <div
+                                    key={item.name}
+                                    className="py-2 flex items-center justify-between gap-3 text-xs"
+                                  >
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      {ok ? (
+                                        <CheckCircle2 className="w-3.5 h-3.5 text-[#34D399] shrink-0" />
+                                      ) : (
+                                        <AlertTriangle className="w-3.5 h-3.5 text-[#FBBF24] shrink-0" />
+                                      )}
+                                      <span className="font-mono text-[#DCE3F0] truncate">
+                                        {item.name}
+                                      </span>
+                                    </div>
+                                    <span className="font-mono tabular-nums text-[#8E9BB0] shrink-0">
+                                      {ok ? formatHex(item.addr) : 'N/A'}
+                                    </span>
+                                  </div>
+                                );
+                              })}
+
+                              <div className="py-2.5 flex items-center justify-between gap-3 text-xs">
+                                <div className="flex items-center gap-2">
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-[#34D399] shrink-0" />
+                                  <span className="text-[#E6ECF5]">{t.freeSpaceLabel}</span>
+                                </div>
+                                <select
+                                  value={slot.analysis.selectedFreeSpace}
+                                  onChange={(e) => {
+                                    const nextFree = Number(e.target.value);
+                                    setSlots((prev) => ({
+                                      ...prev,
+                                      [regionId]: {
+                                        ...prev[regionId],
+                                        analysis: prev[regionId].analysis
+                                          ? {
+                                              ...prev[regionId].analysis!,
+                                              selectedFreeSpace: nextFree,
+                                            }
+                                          : null,
+                                        patchReport: null,
+                                      },
+                                    }));
+                                  }}
+                                  className="bg-[#0C1017] border border-[#283347] rounded px-2.5 py-1.5 font-mono text-xs text-white"
+                                >
+                                  {slot.analysis.freeSpaceBlocks.map((b) => (
+                                    <option key={b.gbaAddress} value={b.gbaAddress}>
+                                      {formatHex(b.gbaAddress)} ({Math.round(b.sizeBytes / 1024)}{' '}
+                                      KB)
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            </div>
+
+                            {/* Egg Censor Toggle */}
+                            <label className="flex items-center gap-3 py-1 text-xs text-[#DCE3F0] cursor-pointer select-none">
+                              <input
+                                type="checkbox"
+                                checked={slot.enableEggCensor}
+                                onChange={(e) =>
+                                  updateSlot(regionId, {
+                                    enableEggCensor: e.target.checked,
+                                    patchReport: null,
+                                  })
+                                }
+                                className="w-4 h-4 accent-[#D92D4B] rounded shrink-0"
+                              />
+                              <span className="leading-relaxed">{t.eggCensorLabel}</span>
+                            </label>
+
+                            {/* Primary Action: Patch -> Download */}
+                            {!slot.patchReport ? (
+                              <button
+                                type="button"
+                                onClick={() => handlePatchRom(regionId)}
+                                disabled={slot.isPatching || !slot.analysis.nativeSymbols.ready}
+                                className="w-full inline-flex items-center justify-center gap-2.5 px-6 py-3.5 text-sm font-semibold text-white bg-[#D92D4B] hover:bg-[#BE2440] disabled:opacity-50 rounded-xl transition-colors cursor-pointer"
+                              >
+                                <FileCode2 className="w-4 h-4" />
+                                {slot.isPatching
+                                  ? t.patchingBtn(meta.code)
+                                  : t.patchBtn(meta.code)}
+                              </button>
+                            ) : (
+                              <div className="bg-[#0D1E18] border border-[#1E5640] rounded-xl p-5 space-y-4">
+                                <div className="flex flex-wrap items-start justify-between gap-2">
+                                  <div className="space-y-1 min-w-0">
+                                    <div className="flex items-center gap-2 text-sm font-semibold text-[#34D399]">
+                                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                                      <span>{t.patchedTitle(meta.code)}</span>
+                                    </div>
+                                    <div className="text-xs text-[#A7D9C4] font-mono tabular-nums break-all">
+                                      {slot.patchReport.outputFileName} · CRC32{' '}
+                                      {slot.patchReport.patchedCrc32} ·{' '}
+                                      {slot.patchReport.injectedPayloadBytes.length} bytes @{' '}
+                                      {formatHex(slot.patchReport.injectedPayloadAddr)}
+                                    </div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      updateSlot(regionId, { showPatchAsm: !slot.showPatchAsm })
+                                    }
+                                    className="text-xs text-[#9EE8C8] hover:text-white underline underline-offset-4 cursor-pointer"
+                                  >
+                                    {slot.showPatchAsm ? t.hideAsm : t.showAsm}
+                                  </button>
+                                </div>
+
+                                <div className="flex flex-col sm:flex-row gap-2.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDownloadPatchedRom(regionId)}
+                                    className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold text-[#061811] bg-[#34D399] hover:bg-[#2BC08A] rounded-lg transition-colors cursor-pointer"
+                                  >
+                                    <Download className="w-4 h-4" />
+                                    {t.downloadGba}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDownloadIps(regionId)}
+                                    className="inline-flex items-center justify-center px-4 py-3 text-xs font-medium text-[#D1F5E5] bg-[#143026] hover:bg-[#1A3E31] border border-[#25634A] rounded-lg transition-colors cursor-pointer"
+                                  >
+                                    {t.downloadIps}
+                                  </button>
+                                </div>
+
+                                {slot.showPatchAsm && (
+                                  <div className="bg-[#08120F] border border-[#1E4737] rounded-lg p-3 font-mono text-[11px] leading-5 overflow-x-auto max-h-56 overflow-y-auto">
+                                    {injectedDisassembly.map((ins) => (
+                                      <div key={ins.address} className="flex gap-3">
+                                        <span className="text-[#6E9E8B] tabular-nums shrink-0">
+                                          {formatHex(ins.address)}
+                                        </span>
+                                        <span className="text-[#E6ECF5]">
+                                          <span className="text-[#34D399]">{ins.mnemonic}</span>{' '}
+                                          {ins.operands}
+                                          {ins.comment && (
+                                            <span className="text-[#8E9BB0] ml-2">
+                                              ; {ins.comment}
+                                            </span>
+                                          )}
+                                        </span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            )}
                           </div>
-                        )}
+
+                          {/* Right column: Live GBA Preview */}
+                          <div className="lg:col-span-5 lg:border-l lg:border-[#1D2534] lg:pl-7 space-y-3.5">
+                            <div>
+                              <h3 className="text-sm font-semibold text-white">
+                                {t.previewTitle}
+                              </h3>
+                              <p className="text-xs text-[#8E9BB0] mt-1 leading-relaxed">
+                                {previewCopy.beforePage}
+                                <span className="font-mono text-white">{meta.skillsPageName}</span>
+                                {previewCopy.betweenPageAndPrompt}
+                                <span className="font-mono text-white">(A) EV-IV</span>
+                                {previewCopy.afterPrompt}
+                                <span className="font-mono text-white">A</span>
+                                {previewCopy.betweenAAndDpad}
+                                <span className="font-mono text-white">
+                                  {previewCopy.dpadLabel}
+                                </span>
+                                {previewCopy.betweenDpadAndExit}
+                                <span className="font-mono text-white">A</span>
+                                {previewCopy.orLabel}
+                                <span className="font-mono text-white">B</span>
+                                {previewCopy.afterExit}
+                              </p>
+                            </div>
+
+                            <CompactGbaPreview target={regionId} uiLang={uiLang} />
+                          </div>
+                        </div>
+
+                        {/* Collapsible Deep Reverse-Engineering Dump */}
+                        <div className="pt-4 border-t border-[#1D2534]">
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateSlot(regionId, { showDissection: !slot.showDissection })
+                              }
+                              className="inline-flex items-center gap-2 text-xs font-semibold text-[#9BA8BE] hover:text-white cursor-pointer"
+                            >
+                              <Microscope className="w-4 h-4 text-[#F43F5E]" />
+                              <span>{t.dissectorTitle}</span>
+                              {slot.showDissection ? (
+                                <ChevronUp className="w-3.5 h-3.5" />
+                              ) : (
+                                <ChevronDown className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handleCopyDissection(regionId)}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#DCE3F0] bg-[#171E2B] hover:bg-[#222C3F] border border-[#2A3548] rounded-lg transition-colors cursor-pointer"
+                              >
+                                {copiedRegion === regionId ? (
+                                  <>
+                                    <Check className="w-3.5 h-3.5 text-[#34D399]" />
+                                    {t.copied}
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="w-3.5 h-3.5" />
+                                    {t.copyAnalysis}
+                                  </>
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDownloadDissection(regionId)}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#DCE3F0] bg-[#171E2B] hover:bg-[#222C3F] border border-[#2A3548] rounded-lg transition-colors cursor-pointer"
+                              >
+                                <Download className="w-3.5 h-3.5" />
+                                .txt
+                              </button>
+                            </div>
+                          </div>
+
+                          {slot.showDissection && (
+                            <pre className="mt-4 p-4 rounded-lg bg-[#090C11] border border-[#1E2635] text-[11px] font-mono leading-5 text-[#DCE3F0] overflow-x-auto max-h-80 overflow-y-auto">
+                              <code>{slot.analysis.diagnosticSummary}</code>
+                            </pre>
+                          )}
+                        </div>
                       </div>
                     )}
                   </div>
-
-                  {/* Right Column: Live Native Ruby (A) EV-IV Window Preview */}
-                  <div className="lg:col-span-5 bg-[#131820] border border-[#232B38] rounded-xl p-5 space-y-4">
-                    <div>
-                      <h2 className="text-base font-semibold text-white">
-                        Cómo se verá en tu emulador
-                      </h2>
-                      <p className="text-xs text-[#8E9BB0] mt-1 leading-relaxed">
-                        En la página 2 (<span className="font-mono text-white">{activeRegionMeta!.skillsPageName}</span>) aparecerá <span className="font-mono text-white">(A) EV-IV</span> arriba a la derecha. Pulsa <span className="font-mono text-white">A</span> para abrir la pantalla nativa, <span className="font-mono text-white">Arriba/Abajo</span> para cambiar de Pokémon y <span className="font-mono text-white">A</span> o <span className="font-mono text-white">B</span> para salir.
-                      </p>
-                    </div>
-
-                    <CompactGbaPreview target={analysis.target} />
-                  </div>
-                </div>
-
-                {/* Collapsible Deep Reverse-Engineering Dissector (for inspecting or adapting other ROMs) */}
-                <section className="bg-[#131820] border border-[#232B38] rounded-xl overflow-hidden">
-                  <div className="px-6 py-4 flex flex-wrap items-center justify-between gap-3">
-                    <button
-                      onClick={() => setShowDissection((v) => !v)}
-                      className="inline-flex items-center gap-2 text-xs font-semibold text-[#DCE3F0] hover:text-white cursor-pointer"
-                    >
-                      <Microscope className="w-4 h-4 text-[#D92D4B]" />
-                      <span>Ingeniería inversa profunda (volcado Thumb-1 y direcciones)</span>
-                      {showDissection ? (
-                        <ChevronUp className="w-3.5 h-3.5 text-[#8E9BB0]" />
-                      ) : (
-                        <ChevronDown className="w-3.5 h-3.5 text-[#8E9BB0]" />
-                      )}
-                    </button>
-
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={handleCopyDissection}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#DCE3F0] bg-[#1A212D] hover:bg-[#242E40] border border-[#2C374C] rounded-lg transition-colors cursor-pointer"
-                      >
-                        {copiedDump ? (
-                          <>
-                            <Check className="w-3.5 h-3.5 text-[#34D399]" />
-                            Copiado
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="w-3.5 h-3.5" />
-                            Copiar análisis
-                          </>
-                        )}
-                      </button>
-                      <button
-                        onClick={handleDownloadDissection}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#DCE3F0] bg-[#1A212D] hover:bg-[#242E40] border border-[#2C374C] rounded-lg transition-colors cursor-pointer"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        .txt
-                      </button>
-                    </div>
-                  </div>
-
-                  {showDissection && (
-                    <pre className="p-5 bg-[#0A0D12] border-t border-[#1E2532] text-[11px] font-mono leading-5 text-[#DCE3F0] overflow-x-auto max-h-80 overflow-y-auto">
-                      <code>{analysis.diagnosticSummary}</code>
-                    </pre>
-                  )}
-                </section>
-              </div>
-            )}
-          </div>
-        )}
+                )}
+              </section>
+            );
+          })}
+        </div>
       </main>
+
+      {/* Quiet Footer */}
+      <footer className="border-t border-[#18202D] py-5 px-4 sm:px-6 text-center text-xs text-[#6E7D96]">
+        {t.footerNote}
+      </footer>
+
+      {/* STEP-BY-STEP GUIDE MODAL */}
+      {showGuide && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="guide-modal-title"
+          onClick={() => setShowGuide(false)}
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-[2px] flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-xl max-h-[88vh] flex flex-col bg-[#11161F] border border-[#283347] rounded-xl overflow-hidden shadow-2xl"
+          >
+            <div className="px-6 py-4 border-b border-[#1E2635] flex items-start justify-between gap-4">
+              <div className="space-y-1">
+                <h2
+                  id="guide-modal-title"
+                  className="text-lg font-bold text-white tracking-tight"
+                >
+                  {t.guideModal.title}
+                </h2>
+                <p className="text-xs text-[#8E9BB0] leading-relaxed">
+                  {t.guideModal.subtitle}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowGuide(false)}
+                aria-label={t.guideModal.closeBtn}
+                className="w-9 h-9 rounded-lg flex items-center justify-center text-[#9BA8BE] hover:text-white hover:bg-[#1B2433] transition-colors cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="px-6 py-5 overflow-y-auto space-y-6">
+              <div className="space-y-3">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-[#9BA8BE]">
+                  {t.guideModal.stepsHeading}
+                </h3>
+                <ol className="divide-y divide-[#1E2635]">
+                  {t.guideModal.steps.map((step) => (
+                    <li key={step.num} className="py-3 first:pt-0 last:pb-0 flex gap-3.5">
+                      <span className="font-mono text-xs font-bold text-[#F43F5E] pt-0.5 shrink-0">
+                        {step.num}
+                      </span>
+                      <div className="space-y-1">
+                        <p className="text-sm font-semibold text-white">{step.title}</p>
+                        <p className="text-xs text-[#9BA8BE] leading-relaxed">{step.body}</p>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+
+              <div className="pt-3 border-t border-[#1E2635] space-y-3">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-[#9BA8BE]">
+                  {t.guideModal.controlsHeading}
+                </h3>
+                <div className="divide-y divide-[#1E2635]">
+                  {t.guideModal.controls.map((ctrl) => (
+                    <div
+                      key={ctrl.keyLabel}
+                      className="py-2.5 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-baseline gap-1 sm:gap-4"
+                    >
+                      <span className="font-mono text-xs font-semibold text-white sm:w-44 shrink-0">
+                        {ctrl.keyLabel}
+                      </span>
+                      <span className="text-xs text-[#9BA8BE] leading-relaxed">{ctrl.desc}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <p className="text-xs text-[#8E9BB0] pt-3 border-t border-[#1E2635] leading-relaxed">
+                {t.guideModal.privacyNote}
+              </p>
+            </div>
+
+            <div className="px-6 py-4 border-t border-[#1E2635] flex justify-end">
+              <button
+                type="button"
+                onClick={() => setShowGuide(false)}
+                className="px-5 py-2.5 text-xs font-semibold text-white bg-[#D92D4B] hover:bg-[#BE2440] rounded-lg transition-colors cursor-pointer"
+              >
+                {t.guideModal.closeBtn}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

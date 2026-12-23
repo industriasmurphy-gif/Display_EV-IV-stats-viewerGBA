@@ -1,10 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { RubyTargetId } from '../lib/gbaRomEngine';
+import { UI_COPY, UiLang } from '../lib/i18n';
 
 export type NativePreviewView = 'page2' | 'window' | 'egg';
 
 interface CompactGbaPreviewProps {
   target: RubyTargetId;
+  uiLang?: UiLang;
 }
 
 function drawText(
@@ -77,10 +79,14 @@ function drawPokeballIcon(ctx: CanvasRenderingContext2D, x: number, y: number) {
   ctx.fillRect(x + 5, y + 5, 2, 2);
 }
 
-export const CompactGbaPreview: React.FC<CompactGbaPreviewProps> = ({ target }) => {
+export const CompactGbaPreview: React.FC<CompactGbaPreviewProps> = ({
+  target,
+  uiLang = 'es',
+}) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [view, setView] = useState<NativePreviewView>('window');
   const isES = target === 'AXVS';
+  const tabs = UI_COPY[uiLang].previewTabs;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -285,7 +291,7 @@ export const CompactGbaPreview: React.FC<CompactGbaPreviewProps> = ({ target }) 
               : 'bg-[#121720] border-[#252E3E] text-[#9BA8BE] hover:text-white'
           }`}
         >
-          Página 2
+          {tabs.page2}
         </button>
         <button
           onClick={() => setView('window')}
@@ -295,7 +301,7 @@ export const CompactGbaPreview: React.FC<CompactGbaPreviewProps> = ({ target }) 
               : 'bg-[#121720] border-[#252E3E] text-[#9BA8BE] hover:text-white'
           }`}
         >
-          Pokémon (A)
+          {tabs.pokemon}
         </button>
         <button
           onClick={() => setView('egg')}
@@ -305,7 +311,7 @@ export const CompactGbaPreview: React.FC<CompactGbaPreviewProps> = ({ target }) 
               : 'bg-[#121720] border-[#252E3E] text-[#9BA8BE] hover:text-white'
           }`}
         >
-          Huevo (A)
+          {tabs.egg}
         </button>
       </div>
     </div>
