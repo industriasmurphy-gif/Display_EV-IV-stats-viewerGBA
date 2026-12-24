@@ -9,6 +9,7 @@
  */
 
 import { computeCrc32, formatHex, RomAnalysisResult, RubyTargetId } from './gbaRomEngine';
+import { buildReusableRepelModule } from './reusableRepelEngine';
 
 export interface RubyRegionProfile {
   readonly target: RubyTargetId;
@@ -145,6 +146,7 @@ export const RUBY_REGION_PROFILES: Record<RubyTargetId, RubyRegionProfile> = {
 
 export interface PatchOptions {
   enableEggCensor: boolean; // Censor Egg EV/IV/BS/HP with '?' while showing Hatch Steps
+  enableReusableRepel?: boolean; // Optional BW2-style Yes/No warning prompt when any Repel wears off
 }
 
 export interface HookSiteRecord {
@@ -2013,13 +2015,41 @@ function buildPatchedRubyBinary(
     .bl('fill_rect')
     .label('sl_no_sep')
 
-    // Print stat name in white + mint-shadow at (x=10, y=rowY)
+    // Compute Nature modifier (0=neutral, 1=+10% red, 0xFF=-10% blue) into [sp+0x94]
+    .movImm(1, 0)
+    .ldrSp(0, 0x88) // isCensored Egg?
+    .cmpImm(0, 0)
+    .bne('sl_store_nat')
+    .cmpImm(6, 0xff) // HP has no nature mod
+    .beq('sl_store_nat')
+    .ldrSp(0, 0x6c) // nature (0..24)
+    .movImm(2, 5)
+    .mul(0, 2)
+    .addReg(0, 0, 6)
+    .ldrLiteral(2, ns.gNatureStatTable)
+    .ldrbReg(1, 2, 0) // 0=neutral, 1=+10%, 0xFF=-10%
+    .label('sl_store_nat')
+    .strSp(1, 0x94)
+
+    // Choose stat label color from Nature: Red (+10%), Blue (-10%), White (neutral)
+    .ldrLiteral(1, (C_MSHD << 8) | C_WHITE)
+    .ldrSp(0, 0x94)
+    .cmpImm(0, 1)
+    .bne('sl_lbl_chk_blue')
+    .ldrLiteral(1, (C_MSHD << 8) | C_RED)
+    .b('sl_lbl_draw')
+    .label('sl_lbl_chk_blue')
+    .cmpImm(0, 0xff)
+    .bne('sl_lbl_draw')
+    .ldrLiteral(1, (C_MSHD << 8) | C_BLUE)
+
+    .label('sl_lbl_draw')
+    // Print stat name at (x=10, y=rowY)
     .ldrLabel(2, 'stat_label_ptrs')
-    .lslImm(1, 4, 2)
-    .ldrReg(2, 2, 1)
+    .lslImm(3, 4, 2)
+    .ldrReg(2, 2, 3)
     .lslImm(0, 7, 8)
     .addImm8(0, 10)
-    .ldrLiteral(1, (C_MSHD << 8) | C_WHITE)
     .bl('draw_str') // returns r0 = X right after stat label!
     .push(R0) // save postLabelX on stack
 
@@ -2036,16 +2066,7 @@ function buildPatchedRubyBinary(
     .label('sl_real')
     .pop(R0) // r0 = postLabelX
     // Draw red '+' or blue '-' right after stat label if Nature affects this stat!
-    .cmpImm(6, 0xff)
-    .beq('sl_skip_nat')
-    .push(R0)
-    .ldrSp(0, 0x6c + 4) // nature
-    .movImm(1, 5)
-    .mul(0, 1)
-    .addReg(0, 0, 6)
-    .ldrLiteral(1, ns.gNatureStatTable)
-    .ldrbReg(1, 1, 0) // 1 = +10%, 0xFF = -10%
-    .pop(R0)
+    .ldrSp(1, 0x94)
     .cmpImm(1, 1)
     .bne('sl_chk_minus')
     // Red '+' (glyph 45)
@@ -2092,7 +2113,7 @@ function buildPatchedRubyBinary(
     .ldrLiteral(1, (C_LGRAY << 8) | C_DARK)
     .bl('draw_num_right')
 
-    // 3) IV -> accumulate totIV + HP bits & draw right-aligned at rightX=149
+    // 3) IV -> accumulate totIV + HP bits & draw right-aligned at rightX=149 (colored Red/Blue by Nature!)
     .movHi(0, 13)
     .movLo(1, 5)
     .addImm8(1, 39)
@@ -2117,9 +2138,20 @@ function buildPatchedRubyBinary(
     .ldrSp(2, 0x80)
     .orrReg(2, 1)
     .strSp(2, 0x80)
+    // Color IV by Nature: Red (+10%), Blue (-10%), Dark Charcoal (neutral)
+    .ldrLiteral(1, (C_LGRAY << 8) | C_DARK)
+    .ldrSp(0, 0x94)
+    .cmpImm(0, 1)
+    .bne('sl_iv_chk_blue')
+    .ldrLiteral(1, (C_LGRAY << 8) | C_RED)
+    .b('sl_iv_draw')
+    .label('sl_iv_chk_blue')
+    .cmpImm(0, 0xff)
+    .bne('sl_iv_draw')
+    .ldrLiteral(1, (C_LGRAY << 8) | C_BLUE)
+    .label('sl_iv_draw')
     .movLo(2, 6)
     .lslImm(0, 7, 8).addImm8(0, 149)
-    .ldrLiteral(1, (C_LGRAY << 8) | C_DARK)
     .bl('draw_num_right')
 
     .label('sl_next')
@@ -2316,10 +2348,10 @@ function buildPatchedRubyBinary(
     'str_stat_5',
   ]);
 
-  // Assemble full payload
-  const injectedPayloadBytes = asm.finalize();
+  // Assemble full EV-IV payload
+  const evIvPayloadBytes = asm.finalize();
 
-  // Build the 3 hook trampolines pointing into our assembled free-space payload
+  // Build the 3 core EV-IV hook trampolines pointing into our assembled free-space payload
   const hooks: HookSiteRecord[] = [
     {
       name: 'SummaryScreen_HandleInput (Botón A + Huevos)',
@@ -2341,7 +2373,38 @@ function buildPatchedRubyBinary(
     },
   ];
 
-  // Write payload + all 3 hook trampolines into ROM copy
+  // Optional Module: Reusable Repels with [!] Yes/No prompt (same repel or next available in bag)
+  let injectedPayloadBytes = evIvPayloadBytes;
+  if (options.enableReusableRepel) {
+    if (analysis.repelSymbols?.ready) {
+      const isSpanish = analysis.target === 'AXVS' || analysis.target === 'AXPS';
+      const padLen = (4 - (evIvPayloadBytes.length & 3)) & 3;
+      const repelBaseAddr = (freeSpaceAddr + evIvPayloadBytes.length + padLen) >>> 0;
+      const repelMod = buildReusableRepelModule(analysis.repelSymbols, repelBaseAddr, isSpanish);
+      const combined = new Uint8Array(evIvPayloadBytes.length + padLen + repelMod.payloadBytes.length);
+      combined.set(evIvPayloadBytes, 0);
+      combined.set(repelMod.payloadBytes, evIvPayloadBytes.length + padLen);
+      injectedPayloadBytes = combined;
+      hooks.push({
+        name: 'UpdateRepelCounter (Repelentes reutilizables Sí/No)',
+        addr: repelMod.hookAddr,
+        fileOffset: repelMod.hookFileOffset,
+        bytes: repelMod.hookBytes,
+      });
+    } else {
+      warnings.push(
+        'No se localizó UpdateRepelCounter en esta ROM; se omitió el módulo opcional de repelentes reutilizables.'
+      );
+    }
+  }
+
+  if (freeSpaceFileOff + injectedPayloadBytes.length > romCopy.length) {
+    throw new Error(
+      `El payload combinado (${injectedPayloadBytes.length} bytes) excede el tamaño de la ROM en ${formatHex(freeSpaceAddr)}.`
+    );
+  }
+
+  // Write payload + all hook trampolines into ROM copy
   romCopy.set(injectedPayloadBytes, freeSpaceFileOff);
   for (const h of hooks) {
     if (h.fileOffset < 0 || h.fileOffset + h.bytes.length > romCopy.length) {

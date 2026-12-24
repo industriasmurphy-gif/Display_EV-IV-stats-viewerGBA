@@ -54,6 +54,7 @@ interface RegionSlotState {
   showDissection: boolean;
   showPatchAsm: boolean;
   enableEggCensor: boolean;
+  enableReusableRepel: boolean;
 }
 
 const createInitialSlot = (): RegionSlotState => ({
@@ -65,6 +66,7 @@ const createInitialSlot = (): RegionSlotState => ({
   showDissection: false,
   showPatchAsm: false,
   enableEggCensor: true,
+  enableReusableRepel: true,
 });
 
 function downloadBinary(bytes: Uint8Array, filename: string) {
@@ -300,7 +302,11 @@ export default function App() {
 
     updateSlot(region, { errorMsg: null, isPatching: true });
     try {
-      const opts = { enableEggCensor: slot.enableEggCensor };
+      const opts = {
+        enableEggCensor: slot.enableEggCensor,
+        enableReusableRepel:
+          slot.enableReusableRepel && Boolean(slot.analysis.repelSymbols?.ready),
+      };
       let report: PatchExecutionReport;
       switch (region) {
         case 'AXVS':
@@ -1160,23 +1166,63 @@ export default function App() {
                               </div>
                             </div>
 
-                            {/* Egg Censor Toggle */}
-                            <label className="flex items-center gap-3 py-1 text-xs text-[#DCE3F0] cursor-pointer select-none">
-                              <input
-                                type="checkbox"
-                                checked={slot.enableEggCensor}
-                                onChange={(e) =>
-                                  updateSlot(regionId, {
-                                    enableEggCensor: e.target.checked,
-                                    patchReport: null,
-                                  })
-                                }
-                                className={`w-4 h-4 rounded shrink-0 ${
-                                  isSapphireMode ? 'accent-[#2563EB]' : 'accent-[#D92D4B]'
+                            {/* Optional Patch Toggles (Egg Censor & Reusable Repels; Colored Natures are always built-in) */}
+                            <div className="space-y-2.5">
+                              <label className="flex items-start gap-3 p-3 rounded-lg bg-[#0D121A] border border-[#1E2736] text-xs text-[#DCE3F0] cursor-pointer select-none">
+                                <input
+                                  type="checkbox"
+                                  checked={slot.enableEggCensor}
+                                  onChange={(e) =>
+                                    updateSlot(regionId, {
+                                      enableEggCensor: e.target.checked,
+                                      patchReport: null,
+                                    })
+                                  }
+                                  className={`mt-0.5 w-4 h-4 rounded shrink-0 ${
+                                    isSapphireMode ? 'accent-[#2563EB]' : 'accent-[#D92D4B]'
+                                  }`}
+                                />
+                                <span className="font-medium leading-relaxed">
+                                  {t.eggCensorLabel}
+                                </span>
+                              </label>
+
+                              <label
+                                className={`flex items-start gap-3 p-3 rounded-lg bg-[#0D121A] border border-[#1E2736] text-xs select-none ${
+                                  slot.analysis.repelSymbols?.ready
+                                    ? 'text-[#DCE3F0] cursor-pointer'
+                                    : 'text-[#64748B] opacity-75 cursor-not-allowed'
                                 }`}
-                              />
-                              <span className="leading-relaxed">{t.eggCensorLabel}</span>
-                            </label>
+                              >
+                                <input
+                                  type="checkbox"
+                                  disabled={!slot.analysis.repelSymbols?.ready}
+                                  checked={
+                                    Boolean(slot.analysis.repelSymbols?.ready) &&
+                                    slot.enableReusableRepel
+                                  }
+                                  onChange={(e) =>
+                                    updateSlot(regionId, {
+                                      enableReusableRepel: e.target.checked,
+                                      patchReport: null,
+                                    })
+                                  }
+                                  className={`mt-0.5 w-4 h-4 rounded shrink-0 ${
+                                    isSapphireMode ? 'accent-[#2563EB]' : 'accent-[#D92D4B]'
+                                  }`}
+                                />
+                                <div className="space-y-0.5">
+                                  <div className="font-semibold text-[#E6ECF5]">
+                                    {t.reusableRepelLabel}
+                                  </div>
+                                  <div className="text-[#8E9BB0] leading-relaxed">
+                                    {slot.analysis.repelSymbols?.ready
+                                      ? t.reusableRepelDesc
+                                      : t.reusableRepelMissing}
+                                  </div>
+                                </div>
+                              </label>
+                            </div>
 
                             {/* Primary Action: Patch -> Download */}
                             {!slot.patchReport ? (

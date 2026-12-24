@@ -327,29 +327,30 @@ export const LeafGreenPreview: React.FC<LeafGreenPreviewProps> = ({
       lbl: string;
       ev: string;
       iv: string;
+      pillColor: string;
       ivColor: string;
       ivShadow: string;
     }> = isES
       ? [
-          { lbl: 'PS', ev: '0', iv: '0', ivColor: '#424142', ivShadow: '#DEDBC6' },
-          { lbl: 'ATQ', ev: '0', iv: '3', ivColor: '#3151CE', ivShadow: '#A5C3F7' },
-          { lbl: 'DEF', ev: '0', iv: '13', ivColor: '#E70808', ivShadow: '#FFBA73' },
-          { lbl: 'AT.E', ev: '0', iv: '17', ivColor: '#424142', ivShadow: '#DEDBC6' },
-          { lbl: 'DF.E', ev: '0', iv: '6', ivColor: '#424142', ivShadow: '#DEDBC6' },
-          { lbl: 'VEL', ev: '0', iv: '9', ivColor: '#424142', ivShadow: '#DEDBC6' },
+          { lbl: 'PS', ev: '0', iv: '0', pillColor: '#7B8294', ivColor: '#424142', ivShadow: '#DEDBC6' },
+          { lbl: 'ATQ', ev: '0', iv: '3', pillColor: '#3151CE', ivColor: '#3151CE', ivShadow: '#A5C3F7' },
+          { lbl: 'DEF', ev: '0', iv: '13', pillColor: '#E70808', ivColor: '#E70808', ivShadow: '#FFBA73' },
+          { lbl: 'AT.E', ev: '0', iv: '17', pillColor: '#7B8294', ivColor: '#424142', ivShadow: '#DEDBC6' },
+          { lbl: 'DF.E', ev: '0', iv: '6', pillColor: '#7B8294', ivColor: '#424142', ivShadow: '#DEDBC6' },
+          { lbl: 'VEL', ev: '0', iv: '9', pillColor: '#7B8294', ivColor: '#424142', ivShadow: '#DEDBC6' },
         ]
       : [
-          { lbl: 'HP', ev: '0', iv: '0', ivColor: '#424142', ivShadow: '#DEDBC6' },
-          { lbl: 'ATK', ev: '0', iv: '3', ivColor: '#3151CE', ivShadow: '#A5C3F7' },
-          { lbl: 'DEF', ev: '0', iv: '13', ivColor: '#E70808', ivShadow: '#FFBA73' },
-          { lbl: 'SPA', ev: '0', iv: '17', ivColor: '#424142', ivShadow: '#DEDBC6' },
-          { lbl: 'SPD', ev: '0', iv: '6', ivColor: '#424142', ivShadow: '#DEDBC6' },
-          { lbl: 'SPE', ev: '0', iv: '9', ivColor: '#424142', ivShadow: '#DEDBC6' },
+          { lbl: 'HP', ev: '0', iv: '0', pillColor: '#7B8294', ivColor: '#424142', ivShadow: '#DEDBC6' },
+          { lbl: 'ATK', ev: '0', iv: '3', pillColor: '#3151CE', ivColor: '#3151CE', ivShadow: '#A5C3F7' },
+          { lbl: 'DEF', ev: '0', iv: '13', pillColor: '#E70808', ivColor: '#E70808', ivShadow: '#FFBA73' },
+          { lbl: 'SPA', ev: '0', iv: '17', pillColor: '#7B8294', ivColor: '#424142', ivShadow: '#DEDBC6' },
+          { lbl: 'SPD', ev: '0', iv: '6', pillColor: '#7B8294', ivColor: '#424142', ivShadow: '#DEDBC6' },
+          { lbl: 'SPE', ev: '0', iv: '9', pillColor: '#7B8294', ivColor: '#424142', ivShadow: '#DEDBC6' },
         ];
 
     statRows.forEach((row, i) => {
       const boxY = 32 + i * 12;
-      drawPillBadge(ctx, 125, boxY, 38, 10);
+      drawPillBadge(ctx, 125, boxY, 38, 10, isEggView ? '#7B8294' : row.pillColor);
       drawText(ctx, row.lbl, 144, boxY + 2, '#FFFBFF', '#63697B', 7, 'center');
 
       if (!isEggView) {

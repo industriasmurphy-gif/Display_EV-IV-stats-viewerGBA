@@ -60,6 +60,9 @@ export interface UiCopy {
   missingBadge: (count: number) => string;
   freeSpaceLabel: string;
   eggCensorLabel: string;
+  reusableRepelLabel: string;
+  reusableRepelDesc: string;
+  reusableRepelMissing: string;
   patchingBtn: (code: string) => string;
   patchBtn: (code: string) => string;
   patchedTitle: (code: string) => string;
@@ -164,6 +167,10 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
     missingBadge: (count) => `Faltan ${count}`,
     freeSpaceLabel: 'Espacio libre (0xFF)',
     eggCensorLabel: "Censurar EV, IV y BS en Huevos con '?' (mostrar solo pasos de eclosión)",
+    reusableRepelLabel: 'Repelentes reutilizables al acabarse (aviso [!] Sí / No)',
+    reusableRepelDesc:
+      'Al terminarse cualquier repelente muestra un aviso corto para aplicar otro igual o el siguiente disponible en tu mochila.',
+    reusableRepelMissing: 'No disponible en esta ROM (no se localizó UpdateRepelCounter).',
     patchingBtn: (code) => `Compilando Thumb-1 (${code})...`,
     patchBtn: (code) => `Parchear ROM ${code} con pantalla (A) EV-IV`,
     patchedTitle: (code) => `ROM ${code} parcheada · Lista para My Boy! / mGBA`,
@@ -297,8 +304,8 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
         },
         {
           num: '03',
-          title: 'Verifica los símbolos y parchea',
-          body: 'Confirma que marque 22/22 LISTO (Rubí/Zafiro) o LISTO PARA PARCHAR (29/29 en Verde Hoja), decide si quieres ocultar los datos de Huevos con "?" (dejando visibles los pasos de eclosión) y pulsa Parchear.',
+          title: 'Verifica los símbolos, elige opciones y parchea',
+          body: 'Confirma que marque 22/22 LISTO (Rubí/Zafiro) o LISTO PARA PARCHAR (29/29 en Verde Hoja). Las naturalezas coloreadas (rojo sube, azul baja) ya vienen integradas en EV-IV; opcionalmente puedes activar la censura de Huevos y los repelentes reutilizables con aviso Sí/No.',
         },
         {
           num: '04',
@@ -310,7 +317,7 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
       controls: [
         {
           keyLabel: 'Página 2 + Botón A',
-          desc: 'En HABIL. POKÉMON (ES) o POKéMON SKILLS (EN) verás el aviso (A) EV-IV arriba a la derecha (botón circular rojo en Rubí/Zafiro y cápsula gris en Verde Hoja). Pulsa A para ver Base Stats, EVs, IVs, totales, Naturaleza (+/-), Felicidad y Poder Oculto.',
+          desc: 'En HABIL. POKÉMON (ES) o POKéMON SKILLS (EN) verás el aviso (A) EV-IV arriba a la derecha (botón circular rojo en Rubí/Zafiro y cápsula gris en Verde Hoja). Pulsa A para ver Base Stats, EVs, IVs, estadísticas coloreadas por Naturaleza (rojo +10 %, azul -10 %), Felicidad y Poder Oculto.',
         },
         {
           keyLabel: 'Huevo (Página 1) + A',
@@ -323,6 +330,10 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
         {
           keyLabel: 'Botón A o B',
           desc: 'Cierra la pantalla EV-IV al instante y vuelve al resumen normal conservando todos los sprites, colores y bordes.',
+        },
+        {
+          keyLabel: 'Repelentes (opcional)',
+          desc: 'Si activaste la casilla al parchar, cuando se acabe un Repelente, Superrepel o Maxirrepel saldrá un aviso [!] con ventana pequeña Sí/No para aplicar otro igual o el siguiente disponible en la mochila.',
         },
       ],
       privacyNote:
@@ -340,9 +351,9 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
       langEs: 'Español',
       langEn: 'Inglés',
       hoennCaption:
-        'Rubí y Zafiro (AXVS / AXVE / AXPS / AXPE): diseño nativo con botón circular rojo (A) EV-IV, panel menta/dorado con bordes originales, tabla BS/EV/IV con Naturaleza (+/-), Poder Oculto, totales y NAT/FEL bajo el nombre.',
+        'Rubí y Zafiro (AXVS / AXVE / AXPS / AXPE): diseño nativo con botón circular rojo (A) EV-IV, panel menta/dorado con bordes originales, estadísticas e IVs coloreados por Naturaleza (rojo sube, azul baja), Poder Oculto, totales y NAT/FEL bajo el nombre.',
       leafGreenCaption:
-        'Verde Hoja (BPGS / BPGE): mantiene la barra HABIL. POKÉMON con la cápsula EV-IV (A), panel amarillo a rayas, etiquetas en cápsulas grises, cajas crema e IVs coloreados según Naturaleza.',
+        'Verde Hoja (BPGS / BPGE): mantiene la barra HABIL. POKÉMON con la cápsula EV-IV (A), panel amarillo a rayas, etiquetas e IVs coloreados por Naturaleza (rojo sube, azul baja) y cajas crema nativas.',
       closeBtn: 'Cerrar',
     },
   },
@@ -374,6 +385,10 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
     missingBadge: (count) => `Missing ${count}`,
     freeSpaceLabel: 'Free space (0xFF)',
     eggCensorLabel: "Censor Egg EV, IV & BS values with '?' (show Hatch Steps only)",
+    reusableRepelLabel: 'Reusable Repels when worn off ([!] Yes / No prompt)',
+    reusableRepelDesc:
+      'Shows a compact Yes/No warning when any Repel runs out to reuse the same kind or the next available in your Bag.',
+    reusableRepelMissing: 'Unavailable in this ROM (UpdateRepelCounter was not found).',
     patchingBtn: (code) => `Assembling Thumb-1 (${code})...`,
     patchBtn: (code) => `Patch ${code} ROM with (A) EV-IV screen`,
     patchedTitle: (code) => `${code} ROM patched · Ready for My Boy! / mGBA`,
@@ -507,8 +522,8 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
         },
         {
           num: '03',
-          title: 'Verify symbols & patch',
-          body: 'Check that the scan shows 22/22 READY (Ruby/Sapphire) or READY TO PATCH (29/29 on LeafGreen), choose whether to censor Egg stats with "?" (still showing Hatch Steps), and tap Patch.',
+          title: 'Verify symbols, choose options & patch',
+          body: 'Check that the scan shows 22/22 READY (Ruby/Sapphire) or READY TO PATCH (29/29 on LeafGreen). Nature-colored stats (red boosted, blue lowered) are built into EV-IV automatically; optionally toggle Egg censoring and Reusable Repels with a Yes/No prompt.',
         },
         {
           num: '04',
@@ -520,7 +535,7 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
       controls: [
         {
           keyLabel: 'Page 2 + A Button',
-          desc: 'On POKéMON SKILLS (EN) or HABIL. POKÉMON (ES), the (A) EV-IV prompt appears at the top-right (red circle button in Ruby/Sapphire, slate pill in LeafGreen). Press A for Base Stats, EVs, IVs, Totals, Nature (+/-), Happiness, and Hidden Power.',
+          desc: 'On POKéMON SKILLS (EN) or HABIL. POKÉMON (ES), the (A) EV-IV prompt appears at the top-right (red circle button in Ruby/Sapphire, slate pill in LeafGreen). Press A for Base Stats, EVs, IVs, nature-colored stats (red +10%, blue -10%), Happiness, and Hidden Power.',
         },
         {
           keyLabel: 'Egg (Page 1) + A',
@@ -533,6 +548,10 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
         {
           keyLabel: 'A or B Button',
           desc: 'Instantly closes the EV-IV screen and returns to the standard Summary Screen with every sprite, color, and border intact.',
+        },
+        {
+          keyLabel: 'Repels (optional)',
+          desc: 'When enabled at patch time, any worn-off Repel, Super Repel, or Max Repel opens a compact [!] Yes/No prompt to immediately apply the same type or the next available in your Bag.',
         },
       ],
       privacyNote:
@@ -550,9 +569,9 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
       langEs: 'Spanish',
       langEn: 'English',
       hoennCaption:
-        'Ruby & Sapphire (AXVS / AXVE / AXPS / AXPE): native mint/gold overlay with the red circle (A) EV-IV prompt, original outer borders, BS/EV/IV table with Nature (+/-), Hidden Power, totals, and NAT/HAP below the name.',
+        'Ruby & Sapphire (AXVS / AXVE / AXPS / AXPE): native mint/gold overlay with the red circle (A) EV-IV prompt, original outer borders, nature-colored stats & IVs (red +10%, blue -10%), Hidden Power, totals, and NAT/HAP below the name.',
       leafGreenCaption:
-        'LeafGreen (BPGS / BPGE): keeps the POKéMON SKILLS bar with the EV-IV (A) badge, yellow-striped background, slate label pills, cream value boxes, and nature-colored IVs.',
+        'LeafGreen (BPGS / BPGE): keeps the POKéMON SKILLS bar with the EV-IV (A) badge, yellow-striped background, nature-colored stat pills & IVs (red +10%, blue -10%), and cream value boxes.',
       closeBtn: 'Close',
     },
   },

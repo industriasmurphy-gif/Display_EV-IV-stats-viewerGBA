@@ -4,6 +4,7 @@
  */
 
 import { disassembleThumb } from './thumbDisassembler';
+import { RepelEngineSymbols, scanRepelEngineSymbols } from './reusableRepelEngine';
 
 export type GameEditionId = 'RUBY' | 'SAPPHIRE';
 export type RubyTargetId = 'AXVE' | 'AXVS' | 'AXPE' | 'AXPS';
@@ -99,6 +100,7 @@ export interface RomAnalysisResult {
   skillsRangeEnd: number; // Exact upper bound for lr check during Summary Skills
   statCandidates: StatClusterCandidate[];
   nativeSymbols: NativeWindowSymbols;
+  repelSymbols?: RepelEngineSymbols;
   diagnosticSummary: string;
   rawRom: Uint8Array | null;
 }
@@ -1336,10 +1338,13 @@ export function analyzeGbaRom(
     sym.signatureNote = `Menu_PrintText=${formatHex(menuPrintText)} | Erase=${formatHex(menuEraseWindowRect)} | PlaySE=${playSEAddr ? formatHex(playSEAddr) : 'N/A'}`;
   }
 
+  const repelSymbols = scanRepelEngineSymbols(bytes, 'pokeruby');
+
   diagnosticLines.splice(
     2,
     0,
     `NativeWindowSymbols: ${nativeSymbols.ready ? 'READY (22/22 verified)' : `MISSING [${missingNative.join(', ')}]`}`,
+    `RepelEngine: ${repelSymbols.ready ? `READY (Update=${formatHex(repelSymbols.updateRepelCounterAddr)} VarGet=${formatHex(repelSymbols.varGetAddr)} VarSet=${formatHex(repelSymbols.varSetAddr)} Setup=${formatHex(repelSymbols.scriptContextSetupAddr)} Vanilla=${formatHex(repelSymbols.vanillaRepelScriptAddr)})` : `NOT READY (${repelSymbols.diagnosticNote})`}`,
     `Resolved: Input=${formatHex(summaryHandleInput)} ChangeMon=${summaryChangeMon ? formatHex(summaryChangeMon) : 'N/A'} EnterSkills=${formatHex(summaryEnterSkills)} RedrawSkills=${formatHex(summaryRedrawSkills)} GetMon=${formatHex(summaryGetCurrentMon)}`,
     `ResolvedMenu: PrintText=${formatHex(menuPrintText)} Blank=${formatHex(menuBlankWindowRect)} Erase=${formatHex(menuEraseWindowRect)} Colored=${formatHex(summaryPrintColoredText)} ConvInt=${formatHex(convertIntAddr)} StrVar1=${formatHex(gStringVar1Addr)} PlaySE=${playSEAddr ? formatHex(playSEAddr) : 'N/A'}`,
     `ResolvedRAM: gMain=${formatHex(nativeMap.gMain)} gTasks=${formatHex(gTasksAddr)} gPaletteFade=${formatHex(gPaletteFadeAddr)} eSummary=${formatHex(eSummaryScreenDataAddr)}`
@@ -1356,6 +1361,7 @@ export function analyzeGbaRom(
     skillsRangeEnd,
     statCandidates,
     nativeSymbols,
+    repelSymbols,
     diagnosticSummary: diagnosticLines.join('\n'),
     rawRom: bytes,
   };

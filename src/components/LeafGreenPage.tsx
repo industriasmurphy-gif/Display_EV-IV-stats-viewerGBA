@@ -34,6 +34,7 @@ interface LeafGreenSlotState {
   patchResult: LeafGreenPatchResult | null;
   selectedFreeSpace: number;
   censorEggIv: boolean;
+  enableReusableRepel: boolean;
   errorMsg: string | null;
   isScanning: boolean;
   isPatching: boolean;
@@ -45,6 +46,7 @@ const createInitialLgSlot = (): LeafGreenSlotState => ({
   patchResult: null,
   selectedFreeSpace: 0,
   censorEggIv: false,
+  enableReusableRepel: true,
   errorMsg: null,
   isScanning: false,
   isPatching: false,
@@ -147,6 +149,10 @@ const LG_COPY = {
     freeSpace: 'Espacio libre (0xFF)',
     eggCensorLabel: 'Ocultar IVs y Naturaleza en Huevos como "?" (mostrar solo pasos)',
     eggCensorDesc: 'Si está desactivado, verás los IVs reales del Huevo además de los pasos y ciclos para eclosionar.',
+    reusableRepelLabel: 'Repelentes reutilizables al acabarse (aviso [!] Sí / No)',
+    reusableRepelDesc:
+      'Al terminarse cualquier repelente muestra un aviso corto para aplicar otro igual o el siguiente disponible en tu mochila.',
+    reusableRepelMissing: 'No disponible en esta ROM (no se localizó UpdateRepelCounter).',
     patchBtn: (code: string) => `Aplicar parche EV-IV nativo (${code})`,
     patchingBtn: 'Ensamblando Thumb-1...',
     patchedTitle: 'Parche aplicado correctamente',
@@ -162,7 +168,7 @@ const LG_COPY = {
     downloadTxt: 'Descargar .txt',
     previewTitle: 'Vista previa en emulador (Verde Hoja)',
     previewDesc:
-      'Usa ventanas nativas BG0, Paleta 14 con rayas amarillas nativas, badges redondeados, cajas crema e IVs coloreados según Naturaleza.',
+      'Usa ventanas nativas BG0, Paleta 14 con rayas amarillas nativas, etiquetas e IVs coloreados por Naturaleza (rojo sube, azul baja) y cajas crema.',
     dissectorTitle: 'Detalle técnico binario (pokefirered Thumb-1)',
     footer:
       '100 % local en tu navegador · Página aparte para Pokémon Verde Hoja (BPGS / BPGE) · Sin tocar Rubí ni Zafiro',
@@ -224,6 +230,10 @@ const LG_COPY = {
     freeSpace: 'Free space (0xFF)',
     eggCensorLabel: 'Censor Egg IVs & Nature as "?" (show hatch steps only)',
     eggCensorDesc: 'When disabled, Eggs show full IVs alongside remaining hatch steps and cycles.',
+    reusableRepelLabel: 'Reusable Repels when worn off ([!] Yes / No prompt)',
+    reusableRepelDesc:
+      'Shows a compact Yes/No warning when any Repel runs out to reuse the same kind or the next available in your Bag.',
+    reusableRepelMissing: 'Unavailable in this ROM (UpdateRepelCounter was not found).',
     patchBtn: (code: string) => `Apply native EV-IV patch (${code})`,
     patchingBtn: 'Assembling Thumb-1...',
     patchedTitle: 'Patch applied cleanly',
@@ -239,7 +249,7 @@ const LG_COPY = {
     downloadTxt: 'Download .txt',
     previewTitle: 'Emulator preview (LeafGreen)',
     previewDesc:
-      'Uses native BG0 windows, custom Palette 14 with LeafGreen yellow stripes, slate pill badges, cream value boxes, and nature-colored IVs.',
+      'Uses native BG0 windows, custom Palette 14 with LeafGreen yellow stripes, nature-colored stat pills & IVs (red +10%, blue -10%), and cream value boxes.',
     dissectorTitle: 'Binary technical breakdown (pokefirered Thumb-1)',
     footer:
       '100% local in your browser · Dedicated Pokémon LeafGreen page (BPGS / BPGE) · Ruby & Sapphire untouched',
@@ -364,6 +374,8 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
         target: region,
         freeSpaceAddress: slot.selectedFreeSpace || slot.analysis.selectedFreeSpace,
         censorEggIv: slot.censorEggIv,
+        enableReusableRepel:
+          slot.enableReusableRepel && Boolean(slot.analysis.repelSymbols?.ready),
       });
       updateSlot(region, { patchResult: result, errorMsg: null });
     } catch (err) {
@@ -781,28 +793,64 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
 
                             {slot.analysis.symbols.patcherCalibrated ? (
                               <div className="space-y-4">
-                                {/* Egg IV Censor Toggle */}
-                                <label className="flex items-start gap-3 p-3.5 rounded-lg bg-[#0D1614] border border-[#1E332B] cursor-pointer">
-                                  <input
-                                    type="checkbox"
-                                    checked={slot.censorEggIv}
-                                    onChange={(e) =>
-                                      updateSlot(regionId, {
-                                        censorEggIv: e.target.checked,
-                                        patchResult: null,
-                                      })
-                                    }
-                                    className="mt-0.5 accent-[#10B981] w-4 h-4 cursor-pointer"
-                                  />
-                                  <div className="space-y-0.5 text-xs">
-                                    <div className="font-semibold text-[#E6ECF5]">
-                                      {t.eggCensorLabel}
+                                {/* Optional Patch Toggles (Egg Censor & Reusable Repels; Colored Natures are always built-in) */}
+                                <div className="space-y-2.5">
+                                  <label className="flex items-start gap-3 p-3.5 rounded-lg bg-[#0D1614] border border-[#1E332B] cursor-pointer select-none">
+                                    <input
+                                      type="checkbox"
+                                      checked={slot.censorEggIv}
+                                      onChange={(e) =>
+                                        updateSlot(regionId, {
+                                          censorEggIv: e.target.checked,
+                                          patchResult: null,
+                                        })
+                                      }
+                                      className="mt-0.5 accent-[#10B981] w-4 h-4 cursor-pointer shrink-0"
+                                    />
+                                    <div className="space-y-0.5 text-xs">
+                                      <div className="font-semibold text-[#E6ECF5]">
+                                        {t.eggCensorLabel}
+                                      </div>
+                                      <div className="text-[#8E9BB0] leading-relaxed">
+                                        {t.eggCensorDesc}
+                                      </div>
                                     </div>
-                                    <div className="text-[#8E9BB0] leading-relaxed">
-                                      {t.eggCensorDesc}
+                                  </label>
+
+                                  <label
+                                    className={`flex items-start gap-3 p-3.5 rounded-lg bg-[#0D1614] border border-[#1E332B] select-none ${
+                                      slot.analysis.repelSymbols?.ready
+                                        ? 'cursor-pointer'
+                                        : 'opacity-70 cursor-not-allowed'
+                                    }`}
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      disabled={!slot.analysis.repelSymbols?.ready}
+                                      checked={
+                                        Boolean(slot.analysis.repelSymbols?.ready) &&
+                                        slot.enableReusableRepel
+                                      }
+                                      onChange={(e) =>
+                                        updateSlot(regionId, {
+                                          enableReusableRepel: e.target.checked,
+                                          patchResult: null,
+                                        })
+                                      }
+                                      className="mt-0.5 accent-[#10B981] w-4 h-4 cursor-pointer shrink-0"
+                                    />
+                                    <div className="space-y-0.5 text-xs">
+                                      <div className="font-semibold text-[#E6ECF5]">
+                                        {t.reusableRepelLabel}
+                                      </div>
+                                      <div className="text-[#8E9BB0] leading-relaxed">
+                                        {slot.analysis.repelSymbols?.ready
+                                          ? t.reusableRepelDesc
+                                          : t.reusableRepelMissing}
+                                      </div>
                                     </div>
-                                  </div>
-                                </label>
+                                  </label>
+                                </div>
 
                                 {!slot.patchResult ? (
                                   <button

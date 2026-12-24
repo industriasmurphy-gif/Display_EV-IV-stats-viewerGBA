@@ -5,6 +5,7 @@
 
 import { computeCrc32, formatHex, FreeSpaceBlock } from './gbaRomEngine';
 import { disassembleThumb } from './thumbDisassembler';
+import { RepelEngineSymbols, scanRepelEngineSymbols } from './reusableRepelEngine';
 
 export type LeafGreenTargetId = 'BPGS' | 'BPGE';
 
@@ -69,6 +70,7 @@ export interface LeafGreenAnalysisResult {
   freeSpaceBlocks: FreeSpaceBlock[];
   selectedFreeSpace: number;
   symbols: LeafGreenSymbols;
+  repelSymbols?: RepelEngineSymbols;
   diagnosticSummary: string;
   rawRom: Uint8Array;
 }
@@ -1280,8 +1282,12 @@ export function analyzeLeafGreenRom(
   lines.push(
     `BgAndHook: FillBg0=${formatHex(summary.fillBgTilemapBufferRect0Addr)} SchedBg=${formatHex(summary.scheduleBgCopyTilemapToVramAddr)} TaskInput=${formatHex(summaryHandleInput)} HookA=${formatHex(summary.buttonAHookAddr)} Exit=${formatHex(summary.taskHandleInputExitAddr)} CtrlTail=${formatHex(summary.printControlsTailAddr)}`
   );
+  const repelSymbols = scanRepelEngineSymbols(bytes, 'pokefirered');
   lines.push(
     `RAM: gMain=${formatHex(summary.gMain)} gTasks=${formatHex(summary.gTasks)} gPaletteFade=${formatHex(summary.gPaletteFade)} sMonSummaryScreenPtr=${formatHex(summary.sMonSummaryScreenPtr)} sHpBarSpritesPtr=${formatHex(summary.sHpBarSpritesPtr)} sExpBarSpritesPtr=${formatHex(summary.sExpBarSpritesPtr)}`
+  );
+  lines.push(
+    `RepelEngine: ${repelSymbols.ready ? `READY (Update=${formatHex(repelSymbols.updateRepelCounterAddr)} VarGet=${formatHex(repelSymbols.varGetAddr)} VarSet=${formatHex(repelSymbols.varSetAddr)} Setup=${formatHex(repelSymbols.scriptContextSetupAddr)} Vanilla=${formatHex(repelSymbols.vanillaRepelScriptAddr)})` : `NOT READY (${repelSymbols.diagnosticNote})`}`
   );
 
   if (summary.textColorsAddr >= 0x08000000) {
@@ -1370,6 +1376,7 @@ export function analyzeLeafGreenRom(
     freeSpaceBlocks,
     selectedFreeSpace,
     symbols,
+    repelSymbols,
     diagnosticSummary: lines.join('\n'),
     rawRom: bytes,
   };

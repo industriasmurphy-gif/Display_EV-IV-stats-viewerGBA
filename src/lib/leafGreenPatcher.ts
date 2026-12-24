@@ -8,6 +8,7 @@
 
 import { computeCrc32, formatHex } from './gbaRomEngine';
 import { LeafGreenAnalysisResult, LeafGreenTargetId } from './leafGreenRomEngine';
+import { buildReusableRepelModule } from './reusableRepelEngine';
 
 function generateIpsPatch(original: Uint8Array, patched: Uint8Array): Uint8Array {
   const chunks: number[] = [0x50, 0x41, 0x54, 0x43, 0x48]; // "PATCH"
@@ -50,6 +51,7 @@ export interface LeafGreenPatchOptions {
   target: LeafGreenTargetId;
   freeSpaceAddress: number;
   censorEggIv: boolean;
+  enableReusableRepel?: boolean;
 }
 
 export interface LeafGreenPatchResult {
@@ -1019,14 +1021,40 @@ export function buildLeafGreenPatch(
   a.mulReg(6, 4);
   a.addImm8(6, 13);
 
-  // 1. Draw rounded slate-gray pill badge at (x=5, y=r6+3, w=38, h=10)
+  // 1. Determine stat pill badge color from Nature: Red (9 = +10%), Blue (11 = -10%), Slate (4 = neutral)
+  a.movImm(5, 4); // default slate gray pill
+  if (options.censorEggIv) {
+    a.ldrSp(0, SP_ISEGG);
+    a.cmpImm(0, 0);
+    a.bne('StatPillColorOk');
+  }
+  a.cmpImm(4, 0); // HP has no nature mod
+  a.beq('StatPillColorOk');
+  a.ldrLabel(1, 'NatureStatIdxTable');
+  a.ldrbReg(0, 1, 4);
+  a.ldrSp(2, SP_NATURE);
+  a.lslImm(3, 2, 2);
+  a.addReg(2, 3, 2); // nature * 5
+  a.addReg(2, 2, 0);
+  a.ldrLit(1, sym.gNatureStatTable);
+  a.ldrsbReg(0, 1, 2);
+  a.cmpImm(0, 0);
+  a.beq('StatPillColorOk');
+  a.blt('StatPillBlue');
+  a.movImm(5, 9);  // crisp red pill (+10%)
+  a.b('StatPillColorOk');
+  a.label('StatPillBlue');
+  a.movImm(5, 11); // crisp blue pill (-10%)
+
+  a.label('StatPillColorOk');
+  // Draw rounded stat pill badge at (x=5, y=r6+3, w=38, h=10)
   a.movReg(2, 6);
   a.addImm8(2, 3);
   a.lslImm(2, 2, 8);
   a.addImm8(2, 5);
   a.ldrLit(3, (10 << 8) | 38);
   a.ldrSp(0, SP_WINA);
-  a.movImm(1, 4);
+  a.movReg(1, 5);
   a.bl('DrawPillBadge');
 
   // 2. Print centered Stat Name in crisp white on slate pill
@@ -1800,6 +1828,30 @@ export function buildLeafGreenPatch(
     patchedRom.set(ctrlVeneer, ctrlOff);
   }
 
+  // Optional Module: Reusable Repels with [!] Yes/No prompt (same repel or next available in bag)
+  let totalPayloadSize = payload.length;
+  let repelLogLine = 'Reusable Repels: OFF';
+  if (options.enableReusableRepel) {
+    if (analysis.repelSymbols?.ready) {
+      const padLen = (4 - (payload.length & 3)) & 3;
+      const repelBaseAddr = (baseAddr + payload.length + padLen) >>> 0;
+      const repelFileOff = repelBaseAddr - 0x08000000;
+      const repelMod = buildReusableRepelModule(analysis.repelSymbols, repelBaseAddr, isES);
+      if (repelFileOff + repelMod.payloadBytes.length > patchedRom.length) {
+        throw new Error(`Espacio libre insuficiente para el módulo de repelentes en ${formatHex(repelBaseAddr)}.`);
+      }
+      if (repelMod.hookFileOffset < 0 || repelMod.hookFileOffset + repelMod.hookBytes.length > patchedRom.length) {
+        throw new Error(`Offset de hook UpdateRepelCounter fuera de rango: ${formatHex(repelMod.hookAddr)}`);
+      }
+      patchedRom.set(repelMod.payloadBytes, repelFileOff);
+      patchedRom.set(repelMod.hookBytes, repelMod.hookFileOffset);
+      totalPayloadSize = payload.length + padLen + repelMod.payloadBytes.length;
+      repelLogLine = `Reusable Repels: ON (Hook ${formatHex(repelMod.hookAddr)} -> ${formatHex(repelBaseAddr)}, ${repelMod.payloadBytes.length} bytes)`;
+    } else {
+      repelLogLine = 'Reusable Repels: SKIPPED (UpdateRepelCounter not found)';
+    }
+  }
+
   const ipsPatch = generateIpsPatch(rom, patchedRom);
   const originalCrc32 = analysis.header.crc32;
   const patchedCrc32 = computeCrc32(patchedRom);
@@ -1808,15 +1860,16 @@ export function buildLeafGreenPatch(
     `Target: LeafGreen (${options.target}) — pokefirered native BG0 Window API`,
     `Hook Site: ${formatHex(sym.buttonAHookAddr)} (10-byte veneer -> ${formatHex(entryThumb)})`,
     `Resume Vanilla: ${formatHex(sym.buttonAHookAddr + 10)} | Epilogue: ${formatHex(sym.taskHandleInputExitAddr)}`,
-    `Payload: ${formatHex(baseAddr)} (${payload.length} bytes, 100% native assets)`,
+    `Payload: ${formatHex(baseAddr)} (${totalPayloadSize} bytes, 100% native assets)`,
     `Egg Censor Mode: ${options.censorEggIv ? 'ON (IV/Nature/HP hidden as ?)' : 'OFF (Full Egg IV + Hatch Steps)'}`,
+    repelLogLine,
     `CRC32: ${originalCrc32} -> ${patchedCrc32} | IPS: ${ipsPatch.length} bytes`,
   ];
 
   return {
     patchedRom,
     ipsPatch,
-    payloadSize: payload.length,
+    payloadSize: totalPayloadSize,
     payloadAddress: baseAddr,
     hookAddress: sym.buttonAHookAddr,
     originalCrc32,
