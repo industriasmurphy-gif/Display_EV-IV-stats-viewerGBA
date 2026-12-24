@@ -120,6 +120,8 @@ interface LeafGreenPageProps {
   onBackToHoenn: () => void;
   onOpenGuide: () => void;
   onOpenPreview: () => void;
+  embedded?: boolean;
+  edition?: 'LEAFGREEN' | 'FIRERED';
 }
 
 const LG_COPY = {
@@ -134,7 +136,7 @@ const LG_COPY = {
     guideBtn: 'Guía',
     langSelectLabel: 'Idioma de la aplicación',
     prompt:
-      'Página independiente para Pokémon Verde Hoja (motor pokefirered). Selecciona tu ROM base limpia sin modificación en español (BPGS) o inglés (BPGE).',
+      'Parcheador aislado para Pokémon Verde Hoja (motor pokefirered · 29/29 símbolos). Selecciona tu ROM base limpia sin modificación en español (BPGS) o inglés (BPGE).',
     collapsedHint: 'Toca para abrir',
     openHint: 'Abierto',
     anotherRom: 'Cambiar ROM',
@@ -158,6 +160,11 @@ const LG_COPY = {
     patchedTitle: 'Parche aplicado correctamente',
     patchedControls:
       'En el emulador: entra a Datos → página de Habilidades (o en un Huevo) y pulsa A para abrir EV-IV. Pulsa A o B para volver.',
+    patchedModules: {
+      natures: 'Naturalezas rojo/azul: Incluido',
+      repelOn: 'Repelentes Sí/No: Activado',
+      repelOff: 'Repelentes Sí/No: Desactivado',
+    },
     downloadGba: 'Descargar ROM parcheada (.gba)',
     downloadIps: 'Descargar parche .ips',
     calibrationTitle: 'Símbolos incompletos en esta ROM',
@@ -202,7 +209,34 @@ const LG_COPY = {
         description:
           'Bloque dedicado para Pokémon LeafGreen en inglés (BPGE). Escanea dinámicamente las 29 rutinas pokefirered y aplica el visor (A) EV-IV sin tocar Rubí ni Zafiro.',
       },
+      BPRS: {
+        code: 'BPRS' as LeafGreenTargetId,
+        label: 'Español (BPRS)',
+        gameTitle: 'Pokémon Edición Rojo Fuego',
+        revisions: 'España · Rev 0 / Rev 1',
+        status: 'Parcheador activo',
+        description:
+          'Bloque dedicado para Pokémon Edición Rojo Fuego en español (BPRS). Inyecta el visor (A) EV-IV nativo con naturalezas a color y repelentes reutilizables (29/29 símbolos pokefirered verificados).',
+      },
+      BPRE: {
+        code: 'BPRE' as LeafGreenTargetId,
+        label: 'Inglés (BPRE)',
+        gameTitle: 'Pokémon FireRed Version',
+        revisions: 'USA / Europe · Rev 0 / Rev 1',
+        status: 'Parcheador activo',
+        description:
+          'Bloque dedicado para Pokémon FireRed en inglés (BPRE). Escanea dinámicamente las 29 rutinas pokefirered y aplica EV-IV, naturalezas a color y repelentes reutilizables en total aislamiento.',
+      },
     },
+    fireRedPrompt:
+      'Parcheador aislado para Pokémon Rojo Fuego (motor pokefirered · 29/29 símbolos verificados). Selecciona tu ROM base limpia sin modificación en español (BPRS) o inglés (BPRE).',
+    fireRedDropHint: (code: string) =>
+      `Acepta archivos ${code} sin modificación (16 MB). Verifica automáticamente las 29 rutinas y punteros nativos de Rojo Fuego antes de parchar.`,
+    fireRedPreviewTitle: 'Vista previa en emulador (Rojo Fuego)',
+    fireRedWrongEdition: (uploaded: string, expected: string) =>
+      `Esta ROM es ${uploaded}, pero abriste el bloque ${expected}. Cambia a su pestaña correspondiente en Kanto para mantener cada edición separada.`,
+    fireRedWrongGame: (code: string, expected: string) =>
+      `La ROM cargada (${code}) no es Pokémon Rojo Fuego ${expected}. Usa una ROM base limpia sin modificación (${expected}).`,
   },
   en: {
     bannerSubtitle: 'Pokémon GBA · LeafGreen',
@@ -239,6 +273,11 @@ const LG_COPY = {
     patchedTitle: 'Patch applied cleanly',
     patchedControls:
       'In emulator: open Summary → Skills page (or an Egg) and press A to open EV-IV. Press A or B to return.',
+    patchedModules: {
+      natures: 'Red/blue natures: Built-in',
+      repelOn: 'Yes/No Repels: Enabled',
+      repelOff: 'Yes/No Repels: Disabled',
+    },
     downloadGba: 'Download patched ROM (.gba)',
     downloadIps: 'Download .ips patch',
     calibrationTitle: 'Incomplete symbols in this ROM',
@@ -257,7 +296,7 @@ const LG_COPY = {
       invalidSize:
         'This file does not look like a valid GBA ROM (must be between 1 MB and 32 MB).',
       wrongLeafGreenRegion: (uploaded: string, expected: string) =>
-        `This ROM is LeafGreen ${uploaded}, but you opened ${expected}. Open the ${uploaded} accordion to keep regions separate.`,
+        `This ROM is ${uploaded}, but you opened ${expected}. Switch to the ${uploaded} block to keep editions and languages separate.`,
       wrongGame: (code: string, expected: string) =>
         `The uploaded ROM (${code}) is not Pokémon LeafGreen ${expected}. Please upload a clean unmodified base ROM (${expected}).`,
       readFailed: 'Could not read the binary file. Make sure it is a valid .gba ROM.',
@@ -283,7 +322,34 @@ const LG_COPY = {
         description:
           'Dedicated profile for English Pokémon LeafGreen (BPGE). Dynamically scans all 29 pokefirered routines and injects the (A) EV-IV viewer in complete isolation.',
       },
+      BPRS: {
+        code: 'BPRS' as LeafGreenTargetId,
+        label: 'Spanish (BPRS)',
+        gameTitle: 'Pokémon Edición Rojo Fuego',
+        revisions: 'Spain · Rev 0 / Rev 1',
+        status: 'Patcher active',
+        description:
+          'Dedicated profile for Spanish Pokémon FireRed (BPRS). Injects the native (A) EV-IV viewer with colored natures and reusable repels (29/29 pokefirered symbols verified).',
+      },
+      BPRE: {
+        code: 'BPRE' as LeafGreenTargetId,
+        label: 'English (BPRE)',
+        gameTitle: 'Pokémon FireRed Version',
+        revisions: 'USA / Europe · Rev 0 / Rev 1',
+        status: 'Patcher active',
+        description:
+          'Dedicated profile for English Pokémon FireRed (BPRE). Dynamically scans all 29 pokefirered routines and injects EV-IV, colored natures, and reusable repels in full isolation.',
+      },
     },
+    fireRedPrompt:
+      'Dedicated patcher for Pokémon FireRed (pokefirered engine · 29/29 verified symbols). Load your clean unmodified base ROM in Spanish (BPRS) or English (BPRE).',
+    fireRedDropHint: (code: string) =>
+      `Accepts clean unmodified ${code} ROMs (16 MB). Dynamically verifies all 29 native FireRed routines and pointers before patching.`,
+    fireRedPreviewTitle: 'Emulator preview (FireRed)',
+    fireRedWrongEdition: (uploaded: string, expected: string) =>
+      `This ROM is ${uploaded}, but you opened ${expected}. Switch to its matching Kanto tab to keep editions separate.`,
+    fireRedWrongGame: (code: string, expected: string) =>
+      `The uploaded ROM (${code}) is not Pokémon FireRed ${expected}. Please upload a clean unmodified base ROM (${expected}).`,
   },
 } as const;
 
@@ -293,16 +359,39 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
   onBackToHoenn,
   onOpenGuide,
   onOpenPreview,
+  embedded = false,
+  edition = 'LEAFGREEN',
 }) => {
+  const isFireRed = edition === 'FIRERED';
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const uploadTargetRef = useRef<LeafGreenTargetId>('BPGS');
+  const uploadTargetRef = useRef<LeafGreenTargetId>(isFireRed ? 'BPRS' : 'BPGS');
 
-  const [openAccordion, setOpenAccordion] = useState<LeafGreenTargetId | null>(null);
+  const [openAccordionByEd, setOpenAccordionByEd] = useState<
+    Record<'LEAFGREEN' | 'FIRERED', LeafGreenTargetId | null>
+  >({
+    LEAFGREEN: null,
+    FIRERED: null,
+  });
+  const openAccordion = openAccordionByEd[edition];
+  const setOpenAccordion = (
+    updater:
+      | LeafGreenTargetId
+      | null
+      | ((cur: LeafGreenTargetId | null) => LeafGreenTargetId | null)
+  ) => {
+    setOpenAccordionByEd((prev) => ({
+      ...prev,
+      [edition]: typeof updater === 'function' ? updater(prev[edition]) : updater,
+    }));
+  };
+
   const [draggingRegion, setDraggingRegion] = useState<LeafGreenTargetId | null>(null);
   const [copiedRegion, setCopiedRegion] = useState<LeafGreenTargetId | null>(null);
   const [slots, setSlots] = useState<Record<LeafGreenTargetId, LeafGreenSlotState>>({
     BPGS: createInitialLgSlot(),
     BPGE: createInitialLgSlot(),
+    BPRS: createInitialLgSlot(),
+    BPRE: createInitialLgSlot(),
   });
 
   const t = LG_COPY[uiLang];
@@ -336,14 +425,21 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
       if (header.detectedTarget !== region) {
         if (header.detectedTarget !== 'OTHER') {
           updateSlot(region, {
-            errorMsg: t.errors.wrongLeafGreenRegion(
-              t.regions[header.detectedTarget].label,
-              t.regions[region].label
-            ),
+            errorMsg: isFireRed
+              ? t.fireRedWrongEdition(
+                  t.regions[header.detectedTarget].label,
+                  t.regions[region].label
+                )
+              : t.errors.wrongLeafGreenRegion(
+                  t.regions[header.detectedTarget].label,
+                  t.regions[region].label
+                ),
           });
         } else {
           updateSlot(region, {
-            errorMsg: t.errors.wrongGame(header.gameCode, t.regions[region].label),
+            errorMsg: isFireRed
+              ? t.fireRedWrongGame(header.gameCode, t.regions[region].label)
+              : t.errors.wrongGame(header.gameCode, t.regions[region].label),
           });
         }
         return;
@@ -390,14 +486,22 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
     const slot = slots[region];
     if (!slot.analysis || !slot.patchResult) return;
     const base = slot.analysis.header.fileName.replace(/\.gba$/i, '');
-    downloadBlob(slot.patchResult.patchedRom, `${base}_EV-IV_${region}.gba`);
+    const hasRepel = slot.patchResult.verificationLog.some((l) =>
+      l.startsWith('Reusable Repels: ON')
+    );
+    const suffix = hasRepel ? `_EV-IV_REPEL_${region}` : `_EV-IV_v2_${region}`;
+    downloadBlob(slot.patchResult.patchedRom, `${base}${suffix}.gba`);
   };
 
   const handleDownloadIps = (region: LeafGreenTargetId) => {
     const slot = slots[region];
     if (!slot.analysis || !slot.patchResult) return;
     const base = slot.analysis.header.fileName.replace(/\.gba$/i, '');
-    downloadBlob(slot.patchResult.ipsPatch, `${base}_EV-IV_${region}.ips`);
+    const hasRepel = slot.patchResult.verificationLog.some((l) =>
+      l.startsWith('Reusable Repels: ON')
+    );
+    const suffix = hasRepel ? `_EV-IV_REPEL_${region}` : `_EV-IV_v2_${region}`;
+    downloadBlob(slot.patchResult.ipsPatch, `${base}${suffix}.ips`);
   };
 
   const handleCopyDissection = async (region: LeafGreenTargetId) => {
@@ -419,10 +523,61 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
     downloadText(analysis.diagnosticSummary, `${base}_dissection_${analysis.target}.txt`);
   };
 
-  const targets: LeafGreenTargetId[] = ['BPGS', 'BPGE'];
+  const targets: LeafGreenTargetId[] = isFireRed ? ['BPRS', 'BPRE'] : ['BPGS', 'BPGE'];
+  const theme = isFireRed
+    ? {
+        openCard: 'bg-[#1A120E] border-[#F97316]/55 shadow-[0_12px_36px_rgba(0,0,0,0.45)]',
+        closedCard: 'bg-[#10151D] border-[#232C3C] hover:border-[#5C3118]',
+        focusRing: 'focus-visible:ring-[#F97316]',
+        codeEs: 'text-[#FB923C]',
+        codeEn: 'text-[#FDBA74]',
+        divider: 'bg-[#3C2418]',
+        statusText: 'text-[#FB923C]',
+        chevronOpen: 'bg-[#EA580C]/20 border-[#F97316]/45 text-white',
+        panelBorder: 'border-[#331F15]',
+        descBorder: 'border-[#2B1A12]',
+        dropActive: 'border-[#F97316] bg-[#21140D]',
+        dropIdle: 'border-[#472A1A] bg-[#120D0A] hover:border-[#FB923C]/60',
+        dropIconWrap: 'bg-[#26160D] border-[#4A2816]',
+        dropIcon: 'text-[#FB923C]',
+        selectBtn: 'bg-[#EA580C] hover:bg-[#C2410C]',
+        checkDivider: 'divide-[#2C1C14] border-[#2C1C14]',
+        toggleCard: 'bg-[#16100C] border-[#382317]',
+        checkboxAccent: 'accent-[#F97316]',
+        primaryBtn:
+          'text-white bg-[#EA580C] hover:bg-[#C2410C] shadow-[0_8px_24px_rgba(234,88,12,0.25)]',
+        previewBorder: 'lg:border-[#2C1C14]',
+        microscopeIcon: 'text-[#FB923C]',
+        dissectorBtn: 'bg-[#1E140E] border-[#3B2518]',
+      }
+    : {
+        openCard: 'bg-[#101816] border-[#10B981]/55 shadow-[0_12px_36px_rgba(0,0,0,0.45)]',
+        closedCard: 'bg-[#10151D] border-[#232C3C] hover:border-[#2C4A3E]',
+        focusRing: 'focus-visible:ring-[#10B981]',
+        codeEs: 'text-[#34D399]',
+        codeEn: 'text-[#6EE7B7]',
+        divider: 'bg-[#253832]',
+        statusText: 'text-[#34D399]',
+        chevronOpen: 'bg-[#059669]/20 border-[#10B981]/45 text-white',
+        panelBorder: 'border-[#1D2D27]',
+        descBorder: 'border-[#1A2823]',
+        dropActive: 'border-[#10B981] bg-[#0E1E19]',
+        dropIdle: 'border-[#253C33] bg-[#0B1110] hover:border-[#34D399]/60',
+        dropIconWrap: 'bg-[#13241E] border-[#224438]',
+        dropIcon: 'text-[#34D399]',
+        selectBtn: 'bg-[#059669] hover:bg-[#047857]',
+        checkDivider: 'divide-[#1B2B25] border-[#1B2B25]',
+        toggleCard: 'bg-[#0D1614] border-[#1E332B]',
+        checkboxAccent: 'accent-[#10B981]',
+        primaryBtn:
+          'text-[#051B12] bg-[#34D399] hover:bg-[#2BC08A] shadow-[0_8px_24px_rgba(16,185,129,0.22)]',
+        previewBorder: 'lg:border-[#1B2B25]',
+        microscopeIcon: 'text-[#34D399]',
+        dissectorBtn: 'bg-[#131D1A] border-[#233831]',
+      };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#090C11] text-[#E6ECF5]">
+    <div className={embedded ? 'space-y-6' : 'min-h-screen flex flex-col bg-[#090C11] text-[#E6ECF5]'}>
       <input
         ref={fileInputRef}
         type="file"
@@ -435,18 +590,20 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
         }}
       />
 
-      {/* TOP HERO BANNER — LeafGreen Emerald Theme */}
-      <div className="relative overflow-hidden bg-[radial-gradient(ellipse_at_top,rgba(16,185,129,0.22),transparent_68%)]">
-        <div className="max-w-[960px] mx-auto px-4 sm:px-6 pt-8 pb-6 sm:pt-10 sm:pb-8 text-center space-y-2">
-          <div className="inline-flex items-center justify-center gap-2 text-xs font-mono font-semibold uppercase tracking-[0.2em] text-[#34D399]">
-            <LeafGreenMark className="w-4 h-4" />
-            <span>{t.bannerSubtitle}</span>
+      {!embedded && (
+        <>
+          {/* TOP HERO BANNER — LeafGreen Emerald Theme */}
+          <div className="relative overflow-hidden bg-[radial-gradient(ellipse_at_top,rgba(16,185,129,0.22),transparent_68%)]">
+            <div className="max-w-[960px] mx-auto px-4 sm:px-6 pt-8 pb-6 sm:pt-10 sm:pb-8 text-center space-y-2">
+              <div className="inline-flex items-center justify-center gap-2 text-xs font-mono font-semibold uppercase tracking-[0.2em] text-[#34D399]">
+                <LeafGreenMark className="w-4 h-4" />
+                <span>{t.bannerSubtitle}</span>
+              </div>
+              <h1 className="text-3xl sm:text-4xl md:text-[42px] font-bold tracking-tight text-white leading-tight">
+                {t.bannerTitle}
+              </h1>
+            </div>
           </div>
-          <h1 className="text-3xl sm:text-4xl md:text-[42px] font-bold tracking-tight text-white leading-tight">
-            {t.bannerTitle}
-          </h1>
-        </div>
-      </div>
 
       {/* STICKY TOOLBAR */}
       <header className="sticky top-0 z-30 border-y border-[#1C2D27] bg-[#0B0E14]/95 backdrop-blur-md">
@@ -510,6 +667,8 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
                   setSlots((prev) => ({
                     BPGS: { ...prev.BPGS, errorMsg: null },
                     BPGE: { ...prev.BPGE, errorMsg: null },
+                    BPRS: { ...prev.BPRS, errorMsg: null },
+                    BPRE: { ...prev.BPRE, errorMsg: null },
                   }));
                 }}
                 className="h-9 sm:h-10 pl-7 sm:pl-8 pr-6 sm:pr-7 text-xs font-semibold text-[#E6ECF5] bg-[#131924] hover:bg-[#1B2433] border border-[#2A3548] hover:border-[#3E4E68] rounded-lg transition-colors cursor-pointer appearance-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]"
@@ -525,11 +684,19 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
           </div>
         </div>
       </header>
+        </>
+      )}
 
       {/* MAIN LEAFGREEN WORKSPACE */}
-      <main className="flex-1 max-w-[960px] w-full mx-auto px-4 sm:px-6 py-7 sm:py-9 space-y-6">
+      <div
+        className={
+          embedded
+            ? 'space-y-6'
+            : 'flex-1 max-w-[960px] w-full mx-auto px-4 sm:px-6 py-7 sm:py-9 space-y-6'
+        }
+      >
         <p className="text-xs sm:text-sm text-[#9BA8BE] text-center sm:text-left">
-          {t.prompt}
+          {isFireRed ? t.fireRedPrompt : t.prompt}
         </p>
 
         <div className="space-y-4">
@@ -551,6 +718,12 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
                   { name: 'HP/EXP Bar OAM Sprites', addr: sym.sHpBarSpritesPtr && sym.sExpBarSpritesPtr ? sym.sHpBarSpritesPtr : 0 },
                   { name: 'Task_HandleInput + Button A Hook', addr: sym.buttonAHookAddr && sym.taskHandleInputExitAddr ? sym.buttonAHookAddr : 0 },
                   { name: 'Page 2 EV-IV (A) Badge (PrintControls)', addr: sym.printControlsTailAddr },
+                  {
+                    name: 'UpdateRepelCounter (Repelentes Sí/No)',
+                    addr: slot.analysis?.repelSymbols?.ready
+                      ? slot.analysis.repelSymbols.updateRepelCounterAddr
+                      : 0,
+                  },
                 ]
               : [];
 
@@ -558,9 +731,7 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
               <section
                 key={regionId}
                 className={`rounded-xl border transition-colors overflow-hidden ${
-                  isOpen
-                    ? 'bg-[#101816] border-[#10B981]/55 shadow-[0_12px_36px_rgba(0,0,0,0.45)]'
-                    : 'bg-[#10151D] border-[#232C3C] hover:border-[#2C4A3E]'
+                  isOpen ? theme.openCard : theme.closedCard
                 }`}
               >
                 <button
@@ -568,25 +739,25 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
                   aria-expanded={isOpen}
                   aria-controls={`lg-region-panel-${regionId}`}
                   onClick={() => setOpenAccordion((cur) => (cur === regionId ? null : regionId))}
-                  className="w-full min-h-[76px] px-5 sm:px-6 py-4 flex items-center justify-between gap-4 text-left cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#10B981]"
+                  className={`w-full min-h-[76px] px-5 sm:px-6 py-4 flex items-center justify-between gap-4 text-left cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-inset ${theme.focusRing}`}
                 >
                   <div className="flex items-center gap-4 min-w-0">
                     <span
                       className={`font-mono text-sm sm:text-base font-bold tracking-wider shrink-0 ${
-                        regionId === 'BPGS' ? 'text-[#34D399]' : 'text-[#6EE7B7]'
+                        regionId === 'BPGS' || regionId === 'BPRS' ? theme.codeEs : theme.codeEn
                       }`}
                     >
                       {meta.code}
                     </span>
 
-                    <span aria-hidden="true" className="w-px h-7 bg-[#253832] shrink-0" />
+                    <span aria-hidden="true" className={`w-px h-7 ${theme.divider} shrink-0`} />
 
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
                         <h2 className="text-base sm:text-lg font-bold text-white truncate">
                           {meta.label}
                         </h2>
-                        <span className="text-xs font-medium inline-flex items-center gap-1 text-[#34D399]">
+                        <span className={`text-xs font-medium inline-flex items-center gap-1 ${theme.statusText}`}>
                           <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
                           <span>{meta.status}</span>
                         </span>
@@ -604,7 +775,7 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
                     <span
                       className={`w-9 h-9 rounded-lg flex items-center justify-center border transition-colors ${
                         isOpen
-                          ? 'bg-[#059669]/20 border-[#10B981]/45 text-white'
+                          ? theme.chevronOpen
                           : 'bg-[#161D29] border-[#263144] text-[#9BA8BE]'
                       }`}
                     >
@@ -620,9 +791,9 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
                 {isOpen && (
                   <div
                     id={`lg-region-panel-${regionId}`}
-                    className="border-t border-[#1D2D27] px-5 sm:px-6 py-6 space-y-6"
+                    className={`border-t ${theme.panelBorder} px-5 sm:px-6 py-6 space-y-6`}
                   >
-                    <p className="text-xs text-[#9BA8BE] leading-relaxed pb-4 border-b border-[#1A2823]">
+                    <p className={`text-xs text-[#9BA8BE] leading-relaxed pb-4 border-b ${theme.descBorder}`}>
                       {meta.description}
                     </p>
 
@@ -648,22 +819,20 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
                         }}
                         onClick={() => triggerFilePicker(regionId)}
                         className={`rounded-xl border-2 border-dashed px-6 py-10 sm:py-12 text-center transition-colors cursor-pointer ${
-                          isDragging
-                            ? 'border-[#10B981] bg-[#0E1E19]'
-                            : 'border-[#253C33] bg-[#0B1110] hover:border-[#34D399]/60'
+                          isDragging ? theme.dropActive : theme.dropIdle
                         }`}
                       >
-                        <div className="w-12 h-12 mx-auto mb-4 rounded-xl bg-[#13241E] border border-[#224438] flex items-center justify-center">
-                          <Upload className="w-5 h-5 text-[#34D399]" />
+                        <div className={`w-12 h-12 mx-auto mb-4 rounded-xl border flex items-center justify-center ${theme.dropIconWrap}`}>
+                          <Upload className={`w-5 h-5 ${theme.dropIcon}`} />
                         </div>
                         <h3 className="text-base sm:text-lg font-semibold text-white">
                           {slot.isScanning ? t.scanning(meta.label) : t.dropTitle(meta.code)}
                         </h3>
                         <p className="text-xs text-[#8E9BB0] mt-2 max-w-md mx-auto leading-relaxed">
-                          {t.dropHint(meta.code)}
+                          {isFireRed ? t.fireRedDropHint(meta.code) : t.dropHint(meta.code)}
                         </p>
                         <div className="mt-6">
-                          <span className="inline-flex items-center justify-center gap-2 px-5 py-3 text-xs font-semibold text-white rounded-lg bg-[#059669] hover:bg-[#047857] transition-colors">
+                          <span className={`inline-flex items-center justify-center gap-2 px-5 py-3 text-xs font-semibold text-white rounded-lg transition-colors ${theme.selectBtn}`}>
                             {t.selectBtn(meta.code)}
                           </span>
                         </div>
@@ -795,7 +964,7 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
                               <div className="space-y-4">
                                 {/* Optional Patch Toggles (Egg Censor & Reusable Repels; Colored Natures are always built-in) */}
                                 <div className="space-y-2.5">
-                                  <label className="flex items-start gap-3 p-3.5 rounded-lg bg-[#0D1614] border border-[#1E332B] cursor-pointer select-none">
+                                  <label className={`flex items-start gap-3 p-3.5 rounded-lg border cursor-pointer select-none ${theme.toggleCard}`}>
                                     <input
                                       type="checkbox"
                                       checked={slot.censorEggIv}
@@ -805,7 +974,7 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
                                           patchResult: null,
                                         })
                                       }
-                                      className="mt-0.5 accent-[#10B981] w-4 h-4 cursor-pointer shrink-0"
+                                      className={`mt-0.5 ${theme.checkboxAccent} w-4 h-4 cursor-pointer shrink-0`}
                                     />
                                     <div className="space-y-0.5 text-xs">
                                       <div className="font-semibold text-[#E6ECF5]">
@@ -818,7 +987,7 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
                                   </label>
 
                                   <label
-                                    className={`flex items-start gap-3 p-3.5 rounded-lg bg-[#0D1614] border border-[#1E332B] select-none ${
+                                    className={`flex items-start gap-3 p-3.5 rounded-lg border select-none ${theme.toggleCard} ${
                                       slot.analysis.repelSymbols?.ready
                                         ? 'cursor-pointer'
                                         : 'opacity-70 cursor-not-allowed'
@@ -837,7 +1006,7 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
                                           patchResult: null,
                                         })
                                       }
-                                      className="mt-0.5 accent-[#10B981] w-4 h-4 cursor-pointer shrink-0"
+                                      className={`mt-0.5 ${theme.checkboxAccent} w-4 h-4 cursor-pointer shrink-0`}
                                     />
                                     <div className="space-y-0.5 text-xs">
                                       <div className="font-semibold text-[#E6ECF5]">
@@ -857,7 +1026,7 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
                                     type="button"
                                     disabled={slot.isPatching}
                                     onClick={() => handleApplyPatch(regionId)}
-                                    className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 text-sm font-semibold text-[#051B12] bg-[#34D399] hover:bg-[#2BC08A] disabled:opacity-60 rounded-xl transition-colors cursor-pointer shadow-[0_8px_24px_rgba(16,185,129,0.22)]"
+                                    className={`w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 text-sm font-semibold disabled:opacity-60 rounded-xl transition-colors cursor-pointer ${theme.primaryBtn}`}
                                   >
                                     <Sparkles className="w-4 h-4" />
                                     <span>
@@ -878,6 +1047,14 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
                                       </div>
                                       <p className="text-xs text-[#C7ECDD] leading-relaxed">
                                         {t.patchedControls}
+                                      </p>
+                                      <p className="text-xs text-[#86EFAC] font-medium">
+                                        {t.patchedModules.natures} ·{' '}
+                                        {slot.patchResult.verificationLog.some((l) =>
+                                          l.startsWith('Reusable Repels: ON')
+                                        )
+                                          ? t.patchedModules.repelOn
+                                          : t.patchedModules.repelOff}
                                       </p>
                                     </div>
 
@@ -946,11 +1123,11 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
                             )}
                           </div>
 
-                          {/* Right column: Live LeafGreen Preview */}
-                          <div className="lg:col-span-5 lg:border-l lg:border-[#1B2B25] lg:pl-7 space-y-3.5">
+                          {/* Right column: Live Kanto Preview */}
+                          <div className={`lg:col-span-5 lg:border-l ${theme.previewBorder} lg:pl-7 space-y-3.5`}>
                             <div>
                               <h3 className="text-sm font-semibold text-white">
-                                {t.previewTitle}
+                                {isFireRed ? t.fireRedPreviewTitle : t.previewTitle}
                               </h3>
                               <p className="text-xs text-[#8E9BB0] mt-1 leading-relaxed">
                                 {t.previewDesc}
@@ -961,7 +1138,7 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
                         </div>
 
                         {/* Collapsible Binary Detail + Optional .txt Export */}
-                        <div className="pt-4 border-t border-[#1B2B25] flex flex-wrap items-center justify-between gap-2">
+                        <div className={`pt-4 border-t ${theme.panelBorder} flex flex-wrap items-center justify-between gap-2`}>
                           <button
                             type="button"
                             onClick={() =>
@@ -969,7 +1146,7 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
                             }
                             className="inline-flex items-center gap-2 text-xs font-semibold text-[#9BA8BE] hover:text-white cursor-pointer"
                           >
-                            <Microscope className="w-4 h-4 text-[#34D399]" />
+                            <Microscope className={`w-4 h-4 ${theme.microscopeIcon}`} />
                             <span>{t.dissectorTitle}</span>
                             {slot.showDissection ? (
                               <ChevronUp className="w-3.5 h-3.5" />
@@ -983,7 +1160,7 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
                               <button
                                 type="button"
                                 onClick={() => handleCopyDissection(regionId)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] text-[#9BA8BE] hover:text-white bg-[#131D1A] border border-[#233831] rounded cursor-pointer"
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] text-[#9BA8BE] hover:text-white border rounded cursor-pointer ${theme.dissectorBtn}`}
                               >
                                 {copiedRegion === regionId ? (
                                   <Check className="w-3 h-3 text-[#34D399]" />
@@ -995,7 +1172,7 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
                               <button
                                 type="button"
                                 onClick={() => handleDownloadDissection(regionId)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] text-[#9BA8BE] hover:text-white bg-[#131D1A] border border-[#233831] rounded cursor-pointer"
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] text-[#9BA8BE] hover:text-white border rounded cursor-pointer ${theme.dissectorBtn}`}
                               >
                                 <Download className="w-3 h-3" />
                                 {t.downloadTxt}
@@ -1021,11 +1198,13 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
             );
           })}
         </div>
-      </main>
+      </div>
 
-      <footer className="border-t border-[#18202D] py-5 px-4 sm:px-6 text-center text-xs text-[#6E7D96]">
-        {t.footer}
-      </footer>
+      {!embedded && (
+        <footer className="border-t border-[#18202D] py-5 px-4 sm:px-6 text-center text-xs text-[#6E7D96]">
+          {t.footer}
+        </footer>
+      )}
     </div>
   );
 };

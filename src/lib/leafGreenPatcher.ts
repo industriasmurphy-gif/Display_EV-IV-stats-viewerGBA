@@ -400,7 +400,8 @@ export function buildLeafGreenPatch(
     }
   }
 
-  const isES = options.target === 'BPGS';
+  const isES = options.target === 'BPGS' || options.target === 'BPRS';
+  const isFireRed = options.target === 'BPRS' || options.target === 'BPRE';
   const a = new ThumbAssembler(baseAddr);
 
   // Stack offsets inside OpenEvIvOverlay (80-byte frame)
@@ -1857,7 +1858,7 @@ export function buildLeafGreenPatch(
   const patchedCrc32 = computeCrc32(patchedRom);
 
   const verificationLog = [
-    `Target: LeafGreen (${options.target}) — pokefirered native BG0 Window API`,
+    `Target: ${isFireRed ? 'FireRed' : 'LeafGreen'} (${options.target}) — pokefirered native BG0 Window API`,
     `Hook Site: ${formatHex(sym.buttonAHookAddr)} (10-byte veneer -> ${formatHex(entryThumb)})`,
     `Resume Vanilla: ${formatHex(sym.buttonAHookAddr + 10)} | Epilogue: ${formatHex(sym.taskHandleInputExitAddr)}`,
     `Payload: ${formatHex(baseAddr)} (${totalPayloadSize} bytes, 100% native assets)`,

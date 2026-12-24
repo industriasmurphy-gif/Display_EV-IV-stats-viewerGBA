@@ -5,6 +5,7 @@
 
 import { disassembleThumb } from './thumbDisassembler';
 import { RepelEngineSymbols, scanRepelEngineSymbols } from './reusableRepelEngine';
+import { scanWallClockDissection, WallClockSymbols } from './wallClockEngine';
 
 export type GameEditionId = 'RUBY' | 'SAPPHIRE';
 export type RubyTargetId = 'AXVE' | 'AXVS' | 'AXPE' | 'AXPS';
@@ -101,6 +102,7 @@ export interface RomAnalysisResult {
   statCandidates: StatClusterCandidate[];
   nativeSymbols: NativeWindowSymbols;
   repelSymbols?: RepelEngineSymbols;
+  wallClockSymbols?: WallClockSymbols;
   diagnosticSummary: string;
   rawRom: Uint8Array | null;
 }
@@ -1339,6 +1341,7 @@ export function analyzeGbaRom(
   }
 
   const repelSymbols = scanRepelEngineSymbols(bytes, 'pokeruby');
+  const wallClockDissection = scanWallClockDissection(bytes, gTasksAddr);
 
   diagnosticLines.splice(
     2,
@@ -1349,6 +1352,8 @@ export function analyzeGbaRom(
     `ResolvedMenu: PrintText=${formatHex(menuPrintText)} Blank=${formatHex(menuBlankWindowRect)} Erase=${formatHex(menuEraseWindowRect)} Colored=${formatHex(summaryPrintColoredText)} ConvInt=${formatHex(convertIntAddr)} StrVar1=${formatHex(gStringVar1Addr)} PlaySE=${playSEAddr ? formatHex(playSEAddr) : 'N/A'}`,
     `ResolvedRAM: gMain=${formatHex(nativeMap.gMain)} gTasks=${formatHex(gTasksAddr)} gPaletteFade=${formatHex(gPaletteFadeAddr)} eSummary=${formatHex(eSummaryScreenDataAddr)}`
   );
+
+  diagnosticLines.push('', ...wallClockDissection.diagnosticLines);
 
   return {
     mode: 'live-rom',
@@ -1362,6 +1367,7 @@ export function analyzeGbaRom(
     statCandidates,
     nativeSymbols,
     repelSymbols,
+    wallClockSymbols: wallClockDissection.symbols,
     diagnosticSummary: diagnosticLines.join('\n'),
     rawRom: bytes,
   };

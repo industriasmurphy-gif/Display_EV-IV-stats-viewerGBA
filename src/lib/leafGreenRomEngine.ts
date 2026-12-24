@@ -7,7 +7,8 @@ import { computeCrc32, formatHex, FreeSpaceBlock } from './gbaRomEngine';
 import { disassembleThumb } from './thumbDisassembler';
 import { RepelEngineSymbols, scanRepelEngineSymbols } from './reusableRepelEngine';
 
-export type LeafGreenTargetId = 'BPGS' | 'BPGE';
+export type LeafGreenTargetId = 'BPGS' | 'BPGE' | 'BPRS' | 'BPRE';
+export type PokefireredEdition = 'LEAFGREEN' | 'FIRERED';
 
 export interface LeafGreenHeaderInfo {
   fileName: string;
@@ -75,13 +76,17 @@ export interface LeafGreenAnalysisResult {
   rawRom: Uint8Array;
 }
 
-// Known No-Intro clean base LeafGreen ROM CRC32s
+// Known No-Intro clean base LeafGreen & FireRed (pokefirered) ROM CRC32s
 const KNOWN_LEAFGREEN_DUMPS: Record<string, { name: string; target: LeafGreenTargetId }> = {
   D69C96CC: { name: 'Pokémon LeafGreen Version (USA) [BPGE Rev 0]', target: 'BPGE' },
   DAFFECEC: { name: 'Pokémon LeafGreen Version (USA, Europe) (Rev 1) [BPGE Rev 1]', target: 'BPGE' },
   '2CA11D59': { name: 'Pokémon Edición Verde Hoja (Spain) [BPGS Rev 0]', target: 'BPGS' },
   '59217C48': { name: 'Pokémon Edición Verde Hoja (Spain) [BPGS Rev 0 alt]', target: 'BPGS' },
   '053B41D5': { name: 'Pokémon Edición Verde Hoja (Spain) (Rev 1) [BPGS Rev 1]', target: 'BPGS' },
+  DD88761C: { name: 'Pokémon FireRed Version (USA) [BPRE Rev 0]', target: 'BPRE' },
+  '84EE4776': { name: 'Pokémon FireRed Version (USA, Europe) (Rev 1) [BPRE Rev 1]', target: 'BPRE' },
+  '9F08064E': { name: 'Pokémon Edición Rojo Fuego (Spain) [BPRS Rev 0]', target: 'BPRS' },
+  '900B0B1B': { name: 'Pokémon Edición Rojo Fuego (Spain) (Rev 1) [BPRS Rev 1]', target: 'BPRS' },
 };
 
 const GEN3_CHAR_ENCODE: Record<string, number> = {
@@ -228,6 +233,8 @@ export function parseLeafGreenHeader(bytes: Uint8Array, fileName: string): LeafG
   let detectedTarget: LeafGreenTargetId | 'OTHER' = 'OTHER';
   if (gameCode === 'BPGS') detectedTarget = 'BPGS';
   else if (gameCode === 'BPGE') detectedTarget = 'BPGE';
+  else if (gameCode === 'BPRS') detectedTarget = 'BPRS';
+  else if (gameCode === 'BPRE') detectedTarget = 'BPRE';
 
   return {
     fileName,
@@ -1165,7 +1172,7 @@ export function analyzeLeafGreenRom(
   target: LeafGreenTargetId
 ): LeafGreenAnalysisResult {
   const header = parseLeafGreenHeader(bytes, fileName);
-  const isES = target === 'BPGS';
+  const isES = target === 'BPGS' || target === 'BPRS';
 
   const freeSpaceBlocks = findFreeSpaceBlocks(bytes, 4096, 0x600000);
   const selectedFreeSpace = freeSpaceBlocks[0]?.gbaAddress ?? 0x08800000;
@@ -1265,7 +1272,8 @@ export function analyzeLeafGreenRom(
 
   // Build diagnostic summary showing all dynamically resolved symbols
   const lines: string[] = [];
-  lines.push('=== LEAFGREEN CALIBRATED ROM ANALYSIS (pokefirered) ===');
+  const editionLabel = target === 'BPRS' || target === 'BPRE' ? 'FIRERED' : 'LEAFGREEN';
+  lines.push(`=== ${editionLabel} CALIBRATED ROM ANALYSIS (pokefirered) ===`);
   lines.push(`ROM: ${header.gameCode} | Target: ${target} | Rev: ${header.version} | CRC32: ${header.crc32}`);
   lines.push(
     `Status: ${patcherCalibrated ? 'PATCHER READY (29/29 verified)' : `INCOMPLETE (missing: ${[...missingCore, ...missingPatchSymbols].join(', ')})`}`

@@ -119,10 +119,17 @@ function isVanillaRepelWoreOffScript(bytes: Uint8Array, scriptGbaAddr: number): 
   const stdType = bytes[off + 7];
   if (stdType < 0x02 || stdType > 0x06) return false;
 
-  // Followed by end (0x02), or closemessage/releaseall/release + end
+  // Followed by optional wait/close/release opcodes and end (0x02)
   let tail = off + 8;
-  if (bytes[tail] === 0x68) tail++;
-  if (bytes[tail] === 0x6b || bytes[tail] === 0x6c) tail++;
+  for (let steps = 0; steps < 4 && tail < bytes.length; steps++) {
+    const b = bytes[tail];
+    if (b === 0x02) return true;
+    if (b === 0x66 || b === 0x67 || b === 0x68 || b === 0x6b || b === 0x6c) {
+      tail++;
+      continue;
+    }
+    break;
+  }
   return bytes[tail] === 0x02;
 }
 
@@ -153,8 +160,8 @@ export function scanRepelEngineSymbols(
     diagnosticNote: 'UpdateRepelCounter no localizado en esta ROM',
   };
 
-  const scanStart = 0x040000;
-  const scanEnd = Math.min(bytes.length - 0x80, 0x0c8000);
+  const scanStart = 0x038000;
+  const scanEnd = Math.min(bytes.length - 0x80, 0x0e0000);
 
   for (let fnOff = scanStart; fnOff < scanEnd; fnOff += 2) {
     const pro = readU16(bytes, fnOff);
@@ -165,9 +172,9 @@ export function scanRepelEngineSymbols(
     let detectedRepelVar = varRepelStepCount;
     const blCalls: Array<{ off: number; target: number }> = [];
     let scriptLit: { insOff: number; scriptAddr: number } | null = null;
-    let bodyEnd = fnOff + 0x70;
+    let bodyEnd = fnOff + 0x90;
 
-    for (let cur = fnOff + 2; cur < fnOff + 0x70 && cur + 2 <= bytes.length; cur += 2) {
+    for (let cur = fnOff + 2; cur < fnOff + 0x90 && cur + 2 <= bytes.length; cur += 2) {
       const hw = readU16(bytes, cur);
 
       // Check for BL (32-bit Thumb instruction)
@@ -186,7 +193,6 @@ export function scanRepelEngineSymbols(
             loadedRepelVarAt = cur;
             detectedRepelVar = lit.val;
           } else if (
-            (hw & 0xff00) === 0x4800 && // ldr r0, [pc, #imm]
             !scriptLit &&
             isVanillaRepelWoreOffScript(bytes, lit.val)
           ) {
@@ -195,17 +201,18 @@ export function scanRepelEngineSymbols(
         }
       }
 
-      // Also support shifted immediate construction of 0x4020 / 0x4021 in any register r0..r7:
-      //   mov rD, #0x40; lsl rD, rD, #8; add rD, #0x20/#0x21
-      //   mov rD, #0x80; lsl rD, rD, #7; add rD, #0x20/#0x21
+      // Also support shifted immediate construction of 0x4020 / 0x4021 in any registers rS -> rD:
+      //   mov rS, #0x40; lsl rD, rS, #8; add rD, #0x20/#0x21
+      //   mov rS, #0x80; lsl rD, rS, #7; add rD, #0x20/#0x21
       if (loadedRepelVarAt === -1 && (hw & 0xf800) === 0x2000 && cur + 6 <= bytes.length) {
-        const reg = (hw >>> 8) & 7;
+        const srcReg = (hw >>> 8) & 7;
         const imm = hw & 0xff;
         const hw2 = readU16(bytes, cur + 2);
         const hw3 = readU16(bytes, cur + 4);
-        const is40Shift8 = imm === 0x40 && hw2 === (0x0200 | (reg << 3) | reg);
-        const is80Shift7 = imm === 0x80 && hw2 === (0x01c0 | (reg << 3) | reg);
-        if ((is40Shift8 || is80Shift7) && (hw3 & 0xff00) === (0x3000 | (reg << 8))) {
+        const dstReg = hw2 & 7;
+        const is40Shift8 = imm === 0x40 && (hw2 & 0xfff8) === (0x0200 | (srcReg << 3));
+        const is80Shift7 = imm === 0x80 && (hw2 & 0xfff8) === (0x01c0 | (srcReg << 3));
+        if ((is40Shift8 || is80Shift7) && (hw3 & 0xff00) === (0x3000 | (dstReg << 8))) {
           const lo = hw3 & 0xff;
           if (lo === 0x20 || lo === 0x21) {
             loadedRepelVarAt = cur;
@@ -245,7 +252,7 @@ export function scanRepelEngineSymbols(
       if (varGetAddr && !varSetAddr && blCalls[i].off < scriptLit.insOff) {
         if (
           blCalls[i].target !== varGetAddr &&
-          Math.abs(blCalls[i].target - varGetAddr) <= 0x400
+          Math.abs(blCalls[i].target - varGetAddr) <= 0x800
         ) {
           varSetAddr = blCalls[i].target;
         }
@@ -526,13 +533,13 @@ export function buildReusableRepelModule(
 
   b.emit16(0x2cfa); // cmp r4, #250 (Max Repel)
   b.bne('Chk200');
-  b.emit16(0x2100 | ITEM_MAX_REPEL); // mov r1, #83
+  b.emit16(0x2100 | ITEM_MAX_REPEL); // mov r1, #84
   b.b('SaveLast');
 
   b.label('Chk200');
   b.emit16(0x2cc8); // cmp r4, #200 (Super Repel)
   b.bne('Chk100');
-  b.emit16(0x2100 | ITEM_SUPER_REPEL); // mov r1, #84
+  b.emit16(0x2100 | ITEM_SUPER_REPEL); // mov r1, #83
   b.b('SaveLast');
 
   b.label('Chk100');

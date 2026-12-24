@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { LeafGreenTargetId } from '../lib/leafGreenRomEngine';
 import { UI_COPY, UiLang } from '../lib/i18n';
 
-export type LeafGreenPreviewView = 'page2' | 'window' | 'egg';
+export type LeafGreenPreviewView = 'page2' | 'window' | 'egg' | 'repel';
 
 interface LeafGreenPreviewProps {
   target: LeafGreenTargetId;
@@ -213,7 +213,7 @@ export const LeafGreenPreview: React.FC<LeafGreenPreviewProps> = ({
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [view, setView] = useState<LeafGreenPreviewView>('window');
-  const isES = target === 'BPGS';
+  const isES = target === 'BPGS' || target === 'BPRS';
   const tabs = UI_COPY[uiLang].previewTabs;
 
   useEffect(() => {
@@ -222,6 +222,81 @@ export const LeafGreenPreview: React.FC<LeafGreenPreviewProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.imageSmoothingEnabled = false;
+
+    if (view === 'repel') {
+      // LeafGreen / Kanto Overworld + Native FRLG Warning Dialog + YES / NO Box
+      ctx.fillStyle = '#68C068';
+      ctx.fillRect(0, 0, 240, 160);
+      // Grass texture tufts
+      ctx.fillStyle = '#4CA050';
+      for (let gx = 4; gx < 240; gx += 12) {
+        for (let gy = 4; gy < 112; gy += 12) {
+          ctx.fillRect(gx, gy, 3, 2);
+          ctx.fillRect(gx + 6, gy + 6, 3, 2);
+        }
+      }
+      // Route path
+      ctx.fillStyle = '#E8D498';
+      ctx.fillRect(0, 62, 240, 32);
+      ctx.fillStyle = '#D2BC7C';
+      for (let px = 8; px < 232; px += 18) {
+        ctx.fillRect(px, 70, 4, 2);
+        ctx.fillRect(px + 9, 84, 4, 2);
+      }
+      // Kanto trees along top edge
+      for (let tx = 8; tx < 232; tx += 34) {
+        ctx.fillStyle = '#246838';
+        ctx.fillRect(tx, 8, 24, 24);
+        ctx.fillStyle = '#389048';
+        ctx.fillRect(tx + 2, 10, 20, 18);
+        ctx.fillStyle = '#50B058';
+        ctx.fillRect(tx + 5, 12, 14, 10);
+      }
+      // Player sprite (Leaf / Red)
+      ctx.fillStyle = '#E03838';
+      ctx.fillRect(114, 64, 10, 6);
+      ctx.fillStyle = '#F8D4A8';
+      ctx.fillRect(115, 70, 8, 5);
+      ctx.fillStyle = '#E03838';
+      ctx.fillRect(114, 75, 10, 6);
+      ctx.fillStyle = '#3058A8';
+      ctx.fillRect(115, 81, 8, 5);
+
+      // Native Floating YES / NO Window (FRLG blue-gray frame)
+      drawRoundedBox(ctx, 161, 64, 54, 46, '#384860');
+      drawRoundedBox(ctx, 163, 66, 50, 42, '#90A8C8');
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(166, 69, 44, 36);
+      // Cursor arrow on YES / SÍ
+      drawText(ctx, '▶', 168, 74, '#424142', '#DEDBC6', 7);
+      drawText(ctx, isES ? 'SÍ' : 'YES', 178, 74, '#424142', '#DEDBC6', 8);
+      drawText(ctx, 'NO', 178, 91, '#424142', '#DEDBC6', 8);
+
+      // Native FRLG Bottom Message Box
+      drawRoundedBox(ctx, 4, 114, 232, 42, '#405070');
+      drawRoundedBox(ctx, 6, 116, 228, 38, '#98B0D0');
+      drawRoundedBox(ctx, 8, 118, 224, 34, '#FFFFFF');
+      drawText(ctx, '(!)', 16, 123, '#E70808', '#FFBA73', 8);
+      drawText(
+        ctx,
+        isES ? 'Se acabó el Repelente.' : "REPEL's effect wore off.",
+        38,
+        123,
+        '#424142',
+        '#DEDBC6',
+        8
+      );
+      drawText(
+        ctx,
+        isES ? '¿Usar otro REPELENTE?' : 'Use another REPEL?',
+        16,
+        137,
+        '#424142',
+        '#DEDBC6',
+        8
+      );
+      return;
+    }
 
     const isEggView = view === 'egg';
     drawLeafGreenChrome(ctx, isES, isEggView);
@@ -432,7 +507,7 @@ export const LeafGreenPreview: React.FC<LeafGreenPreviewProps> = ({
         </div>
       </div>
 
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         <button
           type="button"
           onClick={() => setView('page2')}
@@ -465,6 +540,17 @@ export const LeafGreenPreview: React.FC<LeafGreenPreviewProps> = ({
           }`}
         >
           {tabs.egg}
+        </button>
+        <button
+          type="button"
+          onClick={() => setView('repel')}
+          className={`px-2 py-2 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
+            view === 'repel'
+              ? 'bg-[#059669] border-[#059669] text-white'
+              : 'bg-[#121720] border-[#252E3E] text-[#9BA8BE] hover:text-white'
+          }`}
+        >
+          {tabs.repel}
         </button>
       </div>
     </div>

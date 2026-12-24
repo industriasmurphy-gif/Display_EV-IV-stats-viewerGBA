@@ -63,6 +63,9 @@ export interface UiCopy {
   reusableRepelLabel: string;
   reusableRepelDesc: string;
   reusableRepelMissing: string;
+  autoRtcClockLabel: string;
+  autoRtcClockDesc: string;
+  autoRtcClockMissing: string;
   patchingBtn: (code: string) => string;
   patchBtn: (code: string) => string;
   patchedTitle: (code: string) => string;
@@ -84,6 +87,14 @@ export interface UiCopy {
   dissectorTitle: string;
   copied: string;
   copyAnalysis: string;
+  patchedModules: {
+    natures: string;
+    repelOn: string;
+    repelOff: string;
+    rtcOn: string;
+    rtcOff: string;
+    hooksCount: (count: number) => string;
+  };
   verifiedLabels: {
     handleInput: string;
     enterSkills: string;
@@ -92,6 +103,8 @@ export interface UiCopy {
     coloredText: string;
     menuFuncs: string;
     monData: string;
+    repelEngine: string;
+    wallClockRtc: string;
   };
   previewTabs: {
     page2: string;
@@ -156,7 +169,7 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
     accordionOpenHint: 'Abierto',
     stepsBar: ['01. Subir ROM', '02. Parchear', '03. Descargar'],
     footerNote:
-      '100 % local en tu navegador · Integración nativa para Rubí y Zafiro · Usa siempre una ROM base limpia sin modificación',
+      '100 % local en tu navegador · Regiones Hoenn y Kanto (GBA) · Usa siempre una ROM base limpia sin modificación',
     scanningRom: (label) => `Analizando ROM ${label}...`,
     dropzoneTitle: (code) => `Coloca aquí tu ROM base limpia ${code} (.gba)`,
     dropzoneHint: (code) =>
@@ -172,6 +185,10 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
     reusableRepelDesc:
       'Al terminarse cualquier repelente muestra un aviso corto para aplicar otro igual o el siguiente disponible en tu mochila.',
     reusableRepelMissing: 'No disponible en esta ROM (no se localizó UpdateRepelCounter).',
+    autoRtcClockLabel: 'Hora automática en el reloj del cuarto (desde RTC)',
+    autoRtcClockDesc:
+      'Al abrir el reloj inicial ya muestra la hora y minutos exactos del emulador o consola (solo pulsas A para confirmar; si no hay RTC activo cae a las 10:00 AM).',
+    autoRtcClockMissing: 'No disponible en esta ROM (no se localizó CB2_StartWallClock/RTC).',
     patchingBtn: (code) => `Compilando Thumb-1 (${code})...`,
     patchBtn: (code) => `Parchear ROM ${code} con pantalla (A) EV-IV`,
     patchedTitle: (code) => `ROM ${code} parcheada · Lista para My Boy! / mGBA`,
@@ -193,6 +210,14 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
     dissectorTitle: 'Ingeniería inversa profunda (volcado Thumb-1)',
     copied: 'Copiado',
     copyAnalysis: 'Copiar',
+    patchedModules: {
+      natures: 'Naturalezas rojo/azul: Incluido',
+      repelOn: 'Repelentes Sí/No: Activado',
+      repelOff: 'Repelentes Sí/No: Desactivado',
+      rtcOn: 'Reloj RTC: Activado',
+      rtcOff: 'Reloj RTC: Desactivado',
+      hooksCount: (count) => `${count} hooks verificados`,
+    },
     verifiedLabels: {
       handleInput: 'SummaryScreen_HandleInput (Botón A)',
       enterSkills: 'SummaryScreen_EnterSkillsPage (Aviso A)',
@@ -201,6 +226,8 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
       coloredText: 'SummaryScreen_PrintColoredText (4-arg)',
       menuFuncs: 'Menu_BlankWindowRect / Menu_PrintText',
       monData: 'GetMonData + gBaseStats + Naturalezas',
+      repelEngine: 'UpdateRepelCounter (Repelentes Sí/No)',
+      wallClockRtc: 'CB2_StartWallClock (Hora automática RTC)',
     },
     previewTabs: {
       page2: 'Página 2',
@@ -223,18 +250,18 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
       RUBY: {
         id: 'RUBY',
         name: 'Pokémon Rubí',
-        bannerSubtitle: 'Pokémon GBA · Rubí',
+        bannerSubtitle: 'Región Hoenn · Pokémon Rubí',
         toolbarBrand: 'Ruby EV-IV Patcher',
-        accordionPrompt: 'Elige la región de tu ROM limpia de Pokémon Rubí para abrir su parcheador',
+        accordionPrompt: 'Elige el idioma de tu ROM base limpia sin modificación de Pokémon Rubí para abrir su parcheador',
         targets: ['AXVS', 'AXVE'],
       },
       SAPPHIRE: {
         id: 'SAPPHIRE',
         name: 'Pokémon Zafiro',
-        bannerSubtitle: 'Pokémon GBA · Zafiro',
+        bannerSubtitle: 'Región Hoenn · Pokémon Zafiro',
         toolbarBrand: 'Sapphire EV-IV Patcher',
         accordionPrompt:
-          'Elige la región de tu ROM limpia de Pokémon Zafiro para abrir su parcheador aparte',
+          'Elige el idioma de tu ROM base limpia sin modificación de Pokémon Zafiro para abrir su parcheador aparte',
         targets: ['AXPS', 'AXPE'],
       },
     },
@@ -291,43 +318,43 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
     guideModal: {
       title: 'Guía paso a paso',
       subtitle:
-        'Cómo parchear tu ROM base limpia sin modificación de Pokémon Rubí, Zafiro o Verde Hoja y usar la pantalla EV-IV en tu emulador.',
+        'Cómo parchear tu ROM base limpia sin modificación por región (Hoenn y Kanto) y usar la pantalla EV-IV, Repelentes reutilizables y el Reloj RTC en tu emulador.',
       stepsHeading: 'Pasos para parchear',
       steps: [
         {
           num: '01',
-          title: 'Elige tu edición (Rubí, Zafiro o Verde Hoja) y región',
-          body: 'Selecciona Pokémon Rubí (AXVS/AXVE), Pokémon Zafiro (AXPS/AXPE) o entra a la página aparte de Verde Hoja (BPGS/BPGE), y abre el acordeón de tu idioma: Español o Inglés.',
+          title: 'Elige tu región (Hoenn o Kanto), edición e idioma',
+          body: 'En Hoenn encontrarás Rubí (AXVS/AXVE), Zafiro (AXPS/AXPE) y Esmeralda (BPES/BPEE). En Kanto encontrarás Verde Hoja (BPGS/BPGE) y Rojo Fuego (BPRS/BPRE). Las 5 ediciones (10 ROMs) tienen parcheador nativo activo. Abre el acordeón de tu idioma: Español o Inglés.',
         },
         {
           num: '02',
           title: 'Sube tu ROM base limpia sin modificación (.gba)',
-          body: 'Arrastra o selecciona una ROM base limpia sin modificación. La herramienta comprueba automáticamente que coincida con el juego y la región abiertos.',
+          body: 'Arrastra o selecciona una ROM base limpia sin modificación (16 MB). La herramienta comprueba automáticamente el código de juego y el CRC32 para evitar mezclar versiones.',
         },
         {
           num: '03',
           title: 'Verifica los símbolos, elige opciones y parchea',
-          body: 'Confirma que marque 22/22 LISTO (Rubí/Zafiro) o LISTO PARA PARCHAR (29/29 en Verde Hoja). Las naturalezas coloreadas (rojo sube, azul baja) ya vienen integradas en EV-IV; opcionalmente puedes activar la censura de Huevos y los repelentes reutilizables con aviso Sí/No.',
+          body: 'Confirma que marque 22/22 LISTO (Rubí/Zafiro) o LISTO PARA PARCHAR (25/25 en Esmeralda y 29/29 en Kanto). Las naturalezas coloreadas (rojo +10 %, azul -10 %) vienen siempre integradas; además puedes activar por separado la censura de Huevos, los repelentes reutilizables Sí/No y la hora automática en el reloj del cuarto desde RTC (Hoenn completo).',
         },
         {
           num: '04',
           title: 'Descarga y juega en tu emulador',
-          body: 'Descarga la ROM parcheada (.gba) o el parche (.ips) y ábrela en My Boy!, mGBA, RetroArch o VBA-M. Conserva siempre una copia de tu ROM base limpia sin modificación.',
+          body: 'Descarga la ROM parcheada (.gba) o el parche (.ips) y ábrela en My Boy!, mGBA, Pizza Boy, RetroArch o VBA-M. Conserva siempre una copia de tu ROM base limpia sin modificación.',
         },
       ],
-      controlsHeading: 'Controles dentro del juego',
+      controlsHeading: 'Controles y funciones dentro del juego',
       controls: [
         {
           keyLabel: 'Página 2 + Botón A',
-          desc: 'En HABIL. POKÉMON (ES) o POKéMON SKILLS (EN) verás el aviso (A) EV-IV arriba a la derecha (botón circular rojo en Rubí/Zafiro y cápsula gris en Verde Hoja). Pulsa A para ver Base Stats, EVs, IVs, estadísticas coloreadas por Naturaleza (rojo +10 %, azul -10 %), Felicidad y Poder Oculto.',
+          desc: 'En HABIL. POKÉMON (ES) o POKéMON SKILLS (EN) pulsa A para ver EVs, IVs, Totales, estadísticas coloreadas por Naturaleza (rojo +10 %, azul -10 %) y Poder Oculto.',
         },
         {
-          keyLabel: 'Huevo (Página 1) + A',
-          desc: 'Pulsa A sobre cualquier Huevo en el resumen para ver cuántos pasos exactos faltan para que eclosione.',
+          keyLabel: 'Huevo + A',
+          desc: 'Pulsa A sobre cualquier Huevo en el resumen para ver cuántos pasos o ciclos exactos faltan para que eclosione.',
         },
         {
           keyLabel: 'Arriba / Abajo',
-          desc: 'Dentro de la pantalla EV-IV, cambia al Pokémon o Huevo anterior/siguiente de tu equipo o PC sin salir del visor.',
+          desc: 'Dentro de la pantalla EV-IV (Rubí/Zafiro), cambia al Pokémon o Huevo anterior/siguiente de tu equipo o PC sin salir del visor.',
         },
         {
           keyLabel: 'Botón A o B',
@@ -335,7 +362,11 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
         },
         {
           keyLabel: 'Repelentes (opcional)',
-          desc: 'Si activaste la casilla al parchar, cuando se acabe un Repelente, Superrepel o Maxirrepel saldrá un aviso [!] con ventana pequeña Sí/No para aplicar otro igual o el siguiente disponible en la mochila.',
+          desc: 'Si activaste la casilla al parchar, cuando se acabe un Repelente, Superrepel o Maxirrepel saldrá un aviso [!] con ventana Sí/No para aplicar otro igual o el siguiente disponible en la mochila.',
+        },
+        {
+          keyLabel: 'Reloj RTC (Hoenn)',
+          desc: 'Opción independiente en Rubí, Zafiro y Esmeralda: al iniciar partida y abrir el reloj del cuarto en Villa Raíz, las manecillas y AM/PM ya muestran la hora exacta del emulador o consola lista para confirmar con A (si el RTC está desactivado o sin pila, cae con seguridad a las 10:00 AM).',
         },
       ],
       privacyNote:
@@ -375,7 +406,7 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
     accordionOpenHint: 'Open',
     stepsBar: ['01. Upload ROM', '02. Patch', '03. Download'],
     footerNote:
-      '100% local in your browser · Native Ruby & Sapphire integration · Always use a clean unmodified base ROM',
+      '100% local in your browser · Hoenn & Kanto Regions (GBA) · Always use a clean unmodified base ROM',
     scanningRom: (label) => `Analyzing ${label} ROM...`,
     dropzoneTitle: (code) => `Drop your clean unmodified base ${code} ROM here (.gba)`,
     dropzoneHint: (code) =>
@@ -391,6 +422,10 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
     reusableRepelDesc:
       'Shows a compact Yes/No warning when any Repel runs out to reuse the same kind or the next available in your Bag.',
     reusableRepelMissing: 'Unavailable in this ROM (UpdateRepelCounter was not found).',
+    autoRtcClockLabel: 'Auto-fill bedroom wall clock from RTC',
+    autoRtcClockDesc:
+      'Opens the starting wall clock pre-set to your emulator or console RTC hour & minutes (just press A to confirm; safely falls back to 10:00 AM if RTC is disabled).',
+    autoRtcClockMissing: 'Unavailable in this ROM (CB2_StartWallClock/RTC was not found).',
     patchingBtn: (code) => `Assembling Thumb-1 (${code})...`,
     patchBtn: (code) => `Patch ${code} ROM with (A) EV-IV screen`,
     patchedTitle: (code) => `${code} ROM patched · Ready for My Boy! / mGBA`,
@@ -412,6 +447,14 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
     dissectorTitle: 'Deep reverse-engineering dump (Thumb-1)',
     copied: 'Copied',
     copyAnalysis: 'Copy',
+    patchedModules: {
+      natures: 'Red/blue natures: Built-in',
+      repelOn: 'Yes/No Repels: Enabled',
+      repelOff: 'Yes/No Repels: Disabled',
+      rtcOn: 'Auto-RTC Clock: Enabled',
+      rtcOff: 'Auto-RTC Clock: Disabled',
+      hooksCount: (count) => `${count} verified hooks`,
+    },
     verifiedLabels: {
       handleInput: 'SummaryScreen_HandleInput (A Button)',
       enterSkills: 'SummaryScreen_EnterSkillsPage (A Prompt)',
@@ -420,6 +463,8 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
       coloredText: 'SummaryScreen_PrintColoredText (4-arg)',
       menuFuncs: 'Menu_BlankWindowRect / Menu_PrintText',
       monData: 'GetMonData + gBaseStats + Natures',
+      repelEngine: 'UpdateRepelCounter (Yes/No Repels)',
+      wallClockRtc: 'CB2_StartWallClock (Auto-RTC Clock)',
     },
     previewTabs: {
       page2: 'Page 2',
@@ -442,18 +487,18 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
       RUBY: {
         id: 'RUBY',
         name: 'Pokémon Ruby',
-        bannerSubtitle: 'Pokémon GBA · Ruby',
+        bannerSubtitle: 'Hoenn Region · Pokémon Ruby',
         toolbarBrand: 'Ruby EV-IV Patcher',
-        accordionPrompt: 'Choose your clean Pokémon Ruby region to open its patcher',
+        accordionPrompt: 'Choose the language of your clean unmodified base Pokémon Ruby ROM to open its patcher',
         targets: ['AXVS', 'AXVE'],
       },
       SAPPHIRE: {
         id: 'SAPPHIRE',
         name: 'Pokémon Sapphire',
-        bannerSubtitle: 'Pokémon GBA · Sapphire',
+        bannerSubtitle: 'Hoenn Region · Pokémon Sapphire',
         toolbarBrand: 'Sapphire EV-IV Patcher',
         accordionPrompt:
-          'Choose your clean Pokémon Sapphire region to open its separate patcher',
+          'Choose the language of your clean unmodified base Pokémon Sapphire ROM to open its separate patcher',
         targets: ['AXPS', 'AXPE'],
       },
     },
@@ -510,43 +555,43 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
     guideModal: {
       title: 'Step-by-Step Guide',
       subtitle:
-        'How to patch your clean unmodified base Pokémon Ruby, Sapphire, or LeafGreen ROM and use the native EV-IV screen.',
+        'How to patch your clean unmodified base ROM by region (Hoenn & Kanto) and use the EV-IV screen, Reusable Repels, and Auto-RTC Wall Clock in your emulator.',
       stepsHeading: 'How to patch',
       steps: [
         {
           num: '01',
-          title: 'Choose your edition (Ruby, Sapphire, or LeafGreen) & region',
-          body: 'Select Pokémon Ruby (AXVS/AXVE), Pokémon Sapphire (AXPS/AXPE), or open the dedicated LeafGreen page (BPGS/BPGE), then expand your language accordion: Spanish or English.',
+          title: 'Choose your region (Hoenn or Kanto), edition & language',
+          body: 'Under Hoenn you have Ruby (AXVS/AXVE), Sapphire (AXPS/AXPE), and Emerald (BPES/BPEE). Under Kanto you have LeafGreen (BPGS/BPGE) and FireRed (BPRS/BPRE). All 5 editions (10 ROMs) have active native patchers. Open your language accordion: Spanish or English.',
         },
         {
           num: '02',
           title: 'Upload your clean unmodified base .gba ROM',
-          body: 'Drop or select a clean unmodified base ROM. The app verifies that it matches the open game edition and region automatically.',
+          body: 'Drop or select a clean unmodified base ROM (16 MB). The app checks the internal Game Code and CRC32 automatically so versions never mix.',
         },
         {
           num: '03',
           title: 'Verify symbols, choose options & patch',
-          body: 'Check that the scan shows 22/22 READY (Ruby/Sapphire) or READY TO PATCH (29/29 on LeafGreen). Nature-colored stats (red boosted, blue lowered) are built into EV-IV automatically; optionally toggle Egg censoring and Reusable Repels with a Yes/No prompt.',
+          body: 'Confirm the scan shows 22/22 READY (Ruby/Sapphire) or READY TO PATCH (25/25 on Emerald, 29/29 on Kanto). Nature-colored stats (red +10%, blue -10%) are always built in; independently toggle Egg censoring, Reusable Yes/No Repels, and Auto-RTC Bedroom Wall Clock (all Hoenn games).',
         },
         {
           num: '04',
           title: 'Download & play',
-          body: 'Download the patched .gba ROM (or .ips patch) and open it in My Boy!, mGBA, RetroArch, or VBA-M. Always keep a backup of your clean unmodified base ROM.',
+          body: 'Download the patched .gba ROM or .ips patch and open it in My Boy!, mGBA, Pizza Boy, RetroArch, or VBA-M. Always keep a backup of your clean unmodified base ROM.',
         },
       ],
-      controlsHeading: 'In-game controls',
+      controlsHeading: 'In-game controls & features',
       controls: [
         {
           keyLabel: 'Page 2 + A Button',
-          desc: 'On POKéMON SKILLS (EN) or HABIL. POKÉMON (ES), the (A) EV-IV prompt appears at the top-right (red circle button in Ruby/Sapphire, slate pill in LeafGreen). Press A for Base Stats, EVs, IVs, nature-colored stats (red +10%, blue -10%), Happiness, and Hidden Power.',
+          desc: 'On POKéMON SKILLS (EN) or HABIL. POKÉMON (ES), press A for EVs, IVs, Totals, nature-colored stats (red +10%, blue -10%), and Hidden Power.',
         },
         {
-          keyLabel: 'Egg (Page 1) + A',
-          desc: 'Press A on any Egg in the Summary Screen to view its exact remaining Hatch Steps.',
+          keyLabel: 'Egg + A',
+          desc: 'Press A on any Egg in the Summary Screen to view its exact remaining Hatch Steps or Egg Cycles.',
         },
         {
           keyLabel: 'D-Pad Up / Down',
-          desc: 'Inside the EV-IV screen, switch directly to the previous or next Pokémon or Egg in your party or PC without leaving.',
+          desc: 'Inside the EV-IV screen (Ruby/Sapphire), switch directly to the previous or next Pokémon or Egg in your party or PC without leaving.',
         },
         {
           keyLabel: 'A or B Button',
@@ -555,6 +600,10 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
         {
           keyLabel: 'Repels (optional)',
           desc: 'When enabled at patch time, any worn-off Repel, Super Repel, or Max Repel opens a compact [!] Yes/No prompt to immediately apply the same type or the next available in your Bag.',
+        },
+        {
+          keyLabel: 'Auto-RTC Clock (Hoenn)',
+          desc: 'Optional toggle for Ruby, Sapphire, and Emerald: when opening the starting bedroom wall clock in Littleroot Town, hands and AM/PM are pre-set to your emulator/console real time ready to confirm with A (safely falls back to 10:00 AM if RTC is disabled or the battery is dry).',
         },
       ],
       privacyNote:

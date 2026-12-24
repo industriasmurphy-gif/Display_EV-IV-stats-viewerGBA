@@ -6,7 +6,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowRight,
   BookOpen,
   Check,
   CheckCircle2,
@@ -43,7 +42,46 @@ import { disassembleThumb } from './lib/thumbDisassembler';
 import { CompactGbaPreview } from './components/CompactGbaPreview';
 import { LeafGreenMark, LeafGreenPage } from './components/LeafGreenPage';
 import { LeafGreenPreview } from './components/LeafGreenPreview';
+import { EmeraldPage } from './components/EmeraldPage';
+import { EmeraldPreview } from './components/EmeraldPreview';
+import { EmeraldMark, FireRedMark } from './components/ExpansionDissectorPanel';
 import { detectInitialUiLang, UI_COPY, UiLang } from './lib/i18n';
+
+type WorldRegionId = 'HOENN' | 'KANTO';
+type WorkspaceEditionId = 'RUBY' | 'SAPPHIRE' | 'EMERALD' | 'LEAFGREEN' | 'FIRERED';
+
+function parseRouteFromHash(): { region: WorldRegionId; edition: WorkspaceEditionId } {
+  if (typeof window === 'undefined') return { region: 'HOENN', edition: 'RUBY' };
+  const h = window.location.hash.toLowerCase();
+  if (h.includes('rojo-fuego') || h.includes('firered')) {
+    return { region: 'KANTO', edition: 'FIRERED' };
+  }
+  if (h.includes('verde-hoja') || h.includes('leafgreen') || h.includes('kanto')) {
+    return { region: 'KANTO', edition: 'LEAFGREEN' };
+  }
+  if (h.includes('esmeralda') || h.includes('emerald')) {
+    return { region: 'HOENN', edition: 'EMERALD' };
+  }
+  if (h.includes('zafiro') || h.includes('sapphire')) {
+    return { region: 'HOENN', edition: 'SAPPHIRE' };
+  }
+  return { region: 'HOENN', edition: 'RUBY' };
+}
+
+function hashForEdition(edition: WorkspaceEditionId): string {
+  switch (edition) {
+    case 'SAPPHIRE':
+      return '#/hoenn/zafiro';
+    case 'EMERALD':
+      return '#/hoenn/esmeralda';
+    case 'LEAFGREEN':
+      return '#/kanto/verde-hoja';
+    case 'FIRERED':
+      return '#/kanto/rojo-fuego';
+    default:
+      return '#/hoenn/rubi';
+  }
+}
 
 interface RegionSlotState {
   analysis: RomAnalysisResult | null;
@@ -55,6 +93,7 @@ interface RegionSlotState {
   showPatchAsm: boolean;
   enableEggCensor: boolean;
   enableReusableRepel: boolean;
+  enableAutoRtcClock: boolean;
 }
 
 const createInitialSlot = (): RegionSlotState => ({
@@ -67,6 +106,7 @@ const createInitialSlot = (): RegionSlotState => ({
   showPatchAsm: false,
   enableEggCensor: true,
   enableReusableRepel: true,
+  enableAutoRtcClock: true,
 });
 
 function downloadBinary(bytes: Uint8Array, filename: string) {
@@ -139,16 +179,15 @@ export default function App() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const uploadTargetRef = useRef<RubyTargetId>('AXVS');
 
+  const initialRoute = parseRouteFromHash();
   const [uiLang, setUiLang] = useState<UiLang>(() => detectInitialUiLang());
-  const [activePage, setActivePage] = useState<'HOENN' | 'LEAFGREEN'>(() =>
-    typeof window !== 'undefined' && window.location.hash.includes('verde-hoja')
-      ? 'LEAFGREEN'
-      : 'HOENN'
+  const [activeRegion, setActiveRegion] = useState<WorldRegionId>(initialRoute.region);
+  const [workspaceEdition, setWorkspaceEdition] = useState<WorkspaceEditionId>(
+    initialRoute.edition
   );
-  const [activeEdition, setActiveEdition] = useState<GameEditionId>('RUBY');
   const [showGuide, setShowGuide] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
-  const [previewGame, setPreviewGame] = useState<'HOENN' | 'LEAFGREEN'>('HOENN');
+  const [previewGame, setPreviewGame] = useState<'HOENN' | 'EMERALD' | 'LEAFGREEN'>('HOENN');
   const [previewLang, setPreviewLang] = useState<UiLang>(() => detectInitialUiLang());
   const [openAccordion, setOpenAccordion] = useState<RubyTargetId | null>(null);
   const [draggingRegion, setDraggingRegion] = useState<RubyTargetId | null>(null);
@@ -161,10 +200,12 @@ export default function App() {
   });
 
   const t = UI_COPY[uiLang];
+  const activeEdition: GameEditionId =
+    workspaceEdition === 'SAPPHIRE' ? 'SAPPHIRE' : 'RUBY';
   const editionMeta = t.editions[activeEdition];
-  const isSapphireMode = activeEdition === 'SAPPHIRE';
+  const isSapphireMode = workspaceEdition === 'SAPPHIRE';
 
-  // Edition-matched accent tokens
+  // Edition-matched accent tokens for Ruby/Sapphire accordions
   const accentBtnBg = isSapphireMode
     ? 'bg-[#2563EB] hover:bg-[#1D4ED8]'
     : 'bg-[#D92D4B] hover:bg-[#BE2440]';
@@ -175,6 +216,57 @@ export default function App() {
   const accentChevronOpen = isSapphireMode
     ? 'bg-[#2563EB]/20 border-[#3B82F6]/45 text-white'
     : 'bg-[#D92D4B]/15 border-[#D92D4B]/40 text-white';
+
+  // Hero & toolbar visual theme across all 5 editions in Hoenn & Kanto
+  const heroVisual = (() => {
+    switch (workspaceEdition) {
+      case 'SAPPHIRE':
+        return {
+          radial: 'bg-[radial-gradient(ellipse_at_top,rgba(37,99,235,0.22),transparent_68%)]',
+          kickerColor: 'text-[#60A5FA]',
+          iconColor: 'text-[#60A5FA]',
+          subtitle: t.editions.SAPPHIRE.bannerSubtitle,
+          brand: t.editions.SAPPHIRE.toolbarBrand,
+          mark: <EditionGemMark edition="SAPPHIRE" className="w-4 h-4 shrink-0" />,
+        };
+      case 'EMERALD':
+        return {
+          radial: 'bg-[radial-gradient(ellipse_at_top,rgba(16,185,129,0.22),transparent_68%)]',
+          kickerColor: 'text-[#34D399]',
+          iconColor: 'text-[#34D399]',
+          subtitle: uiLang === 'es' ? 'Región Hoenn · Pokémon Esmeralda' : 'Hoenn Region · Pokémon Emerald',
+          brand: uiLang === 'es' ? 'Esmeralda EV-IV' : 'Emerald EV-IV',
+          mark: <EmeraldMark className="w-4 h-4 shrink-0" />,
+        };
+      case 'LEAFGREEN':
+        return {
+          radial: 'bg-[radial-gradient(ellipse_at_top,rgba(16,185,129,0.22),transparent_68%)]',
+          kickerColor: 'text-[#34D399]',
+          iconColor: 'text-[#34D399]',
+          subtitle: uiLang === 'es' ? 'Región Kanto · Pokémon Verde Hoja' : 'Kanto Region · Pokémon LeafGreen',
+          brand: uiLang === 'es' ? 'Verde Hoja EV-IV' : 'LeafGreen EV-IV',
+          mark: <LeafGreenMark className="w-4 h-4 shrink-0" />,
+        };
+      case 'FIRERED':
+        return {
+          radial: 'bg-[radial-gradient(ellipse_at_top,rgba(249,115,22,0.22),transparent_68%)]',
+          kickerColor: 'text-[#FB923C]',
+          iconColor: 'text-[#FB923C]',
+          subtitle: uiLang === 'es' ? 'Región Kanto · Pokémon Rojo Fuego' : 'Kanto Region · Pokémon FireRed',
+          brand: uiLang === 'es' ? 'Rojo Fuego EV-IV' : 'FireRed EV-IV',
+          mark: <FireRedMark className="w-4 h-4 shrink-0" />,
+        };
+      default:
+        return {
+          radial: 'bg-[radial-gradient(ellipse_at_top,rgba(217,45,75,0.18),transparent_68%)]',
+          kickerColor: 'text-[#FB7185]',
+          iconColor: 'text-[#F43F5E]',
+          subtitle: t.editions.RUBY.bannerSubtitle,
+          brand: t.editions.RUBY.toolbarBrand,
+          mark: <EditionGemMark edition="RUBY" className="w-4 h-4 shrink-0" />,
+        };
+    }
+  })();
 
   useEffect(() => {
     document.documentElement.lang = uiLang;
@@ -197,41 +289,49 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [showGuide, showPreview]);
 
-  const openPreviewModal = (defaultGame?: 'HOENN' | 'LEAFGREEN') => {
-    setPreviewGame(defaultGame ?? activePage);
+  const openPreviewModal = (defaultGame?: 'HOENN' | 'EMERALD' | 'LEAFGREEN') => {
+    setPreviewGame(
+      defaultGame ??
+        (workspaceEdition === 'EMERALD'
+          ? 'EMERALD'
+          : activeRegion === 'KANTO'
+            ? 'LEAFGREEN'
+            : 'HOENN')
+    );
     setPreviewLang(uiLang);
     setShowPreview(true);
   };
 
   useEffect(() => {
     const onHashChange = () => {
-      setActivePage(window.location.hash.includes('verde-hoja') ? 'LEAFGREEN' : 'HOENN');
+      const parsed = parseRouteFromHash();
+      setActiveRegion(parsed.region);
+      setWorkspaceEdition(parsed.edition);
+      setOpenAccordion(null);
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
-  const navigateToLeafGreen = () => {
-    setActivePage('LEAFGREEN');
-    if (typeof window !== 'undefined') {
-      window.location.hash = '#/verde-hoja';
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  };
-
-  const navigateToHoenn = () => {
-    setActivePage('HOENN');
-    if (typeof window !== 'undefined') {
-      if (window.location.hash) {
-        window.history.pushState(null, '', window.location.pathname + window.location.search);
-      }
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  };
-
-  const handleSelectEdition = (edition: GameEditionId) => {
-    setActiveEdition(edition);
+  const selectRegion = (region: WorldRegionId) => {
+    const nextEdition: WorkspaceEditionId = region === 'KANTO' ? 'LEAFGREEN' : 'RUBY';
+    setActiveRegion(region);
+    setWorkspaceEdition(nextEdition);
     setOpenAccordion(null);
+    if (typeof window !== 'undefined') {
+      window.location.hash = hashForEdition(nextEdition);
+    }
+  };
+
+  const selectWorkspaceEdition = (edition: WorkspaceEditionId) => {
+    const region: WorldRegionId =
+      edition === 'LEAFGREEN' || edition === 'FIRERED' ? 'KANTO' : 'HOENN';
+    setActiveRegion(region);
+    setWorkspaceEdition(edition);
+    setOpenAccordion(null);
+    if (typeof window !== 'undefined') {
+      window.location.hash = hashForEdition(edition);
+    }
   };
 
   const updateSlot = (region: RubyTargetId, patch: Partial<RegionSlotState>) => {
@@ -304,8 +404,8 @@ export default function App() {
     try {
       const opts = {
         enableEggCensor: slot.enableEggCensor,
-        enableReusableRepel:
-          slot.enableReusableRepel && Boolean(slot.analysis.repelSymbols?.ready),
+        enableReusableRepel: slot.enableReusableRepel,
+        enableAutoRtcClock: slot.enableAutoRtcClock,
       };
       let report: PatchExecutionReport;
       switch (region) {
@@ -419,9 +519,7 @@ export default function App() {
               {t.guideModal.steps.map((step) => (
                 <li key={step.num} className="py-3 first:pt-0 last:pb-0 flex gap-3.5">
                   <span
-                    className={`font-mono text-xs font-bold pt-0.5 shrink-0 ${
-                      activePage === 'LEAFGREEN' ? 'text-[#34D399]' : accentIconColor
-                    }`}
+                    className={`font-mono text-xs font-bold pt-0.5 shrink-0 ${heroVisual.iconColor}`}
                   >
                     {step.num}
                   </span>
@@ -463,8 +561,10 @@ export default function App() {
             type="button"
             onClick={() => setShowGuide(false)}
             className={`px-5 py-2.5 text-xs font-semibold text-white rounded-lg transition-colors cursor-pointer ${
-              activePage === 'LEAFGREEN'
+              workspaceEdition === 'LEAFGREEN' || workspaceEdition === 'EMERALD'
                 ? 'bg-[#059669] hover:bg-[#047857]'
+                : workspaceEdition === 'FIRERED'
+                ? 'bg-[#EA580C] hover:bg-[#C2410C]'
                 : accentBtnBg
             }`}
           >
@@ -523,14 +623,14 @@ export default function App() {
             <div
               role="tablist"
               aria-label={t.previewModal.gameLabel}
-              className="grid grid-cols-2 gap-1.5 p-1 bg-[#0B0F17] border border-[#1E2635] rounded-lg"
+              className="grid grid-cols-3 gap-1.5 p-1 bg-[#0B0F17] border border-[#1E2635] rounded-lg"
             >
               <button
                 type="button"
                 role="tab"
                 aria-selected={previewGame === 'HOENN'}
                 onClick={() => setPreviewGame('HOENN')}
-                className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
                   previewGame === 'HOENN'
                     ? isSapphireMode
                       ? 'bg-[#172642] text-white border border-[#3B82F6]/55'
@@ -539,7 +639,22 @@ export default function App() {
                 }`}
               >
                 <EditionGemMark edition={activeEdition} className="w-3.5 h-3.5 shrink-0" />
-                <span>{t.previewModal.gameHoenn}</span>
+                <span className="truncate">{t.previewModal.gameHoenn}</span>
+              </button>
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={previewGame === 'EMERALD'}
+                onClick={() => setPreviewGame('EMERALD')}
+                className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                  previewGame === 'EMERALD'
+                    ? 'bg-[#0E261E] text-white border border-[#10B981]/55'
+                    : 'text-[#8E9BB0] hover:text-white border border-transparent'
+                }`}
+              >
+                <EmeraldMark className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{uiLang === 'es' ? 'Esmeralda' : 'Emerald'}</span>
               </button>
 
               <button
@@ -547,14 +662,14 @@ export default function App() {
                 role="tab"
                 aria-selected={previewGame === 'LEAFGREEN'}
                 onClick={() => setPreviewGame('LEAFGREEN')}
-                className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
                   previewGame === 'LEAFGREEN'
-                    ? 'bg-[#0F2922] text-white border border-[#10B981]/55'
+                    ? 'bg-[#0F2922] text-white border border-[#34D399]/55'
                     : 'text-[#8E9BB0] hover:text-white border border-transparent'
                 }`}
               >
                 <LeafGreenMark className="w-3.5 h-3.5 shrink-0" />
-                <span>{t.previewModal.gameLeafGreen}</span>
+                <span className="truncate">{uiLang === 'es' ? 'Kanto' : 'Kanto'}</span>
               </button>
             </div>
 
@@ -598,10 +713,24 @@ export default function App() {
                   target={previewTargetHoenn}
                   uiLang={uiLang}
                 />
+              ) : previewGame === 'EMERALD' ? (
+                <EmeraldPreview
+                  key={`preview-emerald-${previewLang}`}
+                  target={previewLang === 'es' ? 'BPES' : 'BPEE'}
+                  uiLang={uiLang}
+                />
               ) : (
                 <LeafGreenPreview
-                  key={`preview-lg-${previewLang}`}
-                  target={previewLang === 'es' ? 'BPGS' : 'BPGE'}
+                  key={`preview-kanto-${workspaceEdition === 'FIRERED' ? 'fr' : 'lg'}-${previewLang}`}
+                  target={
+                    workspaceEdition === 'FIRERED'
+                      ? previewLang === 'es'
+                        ? 'BPRS'
+                        : 'BPRE'
+                      : previewLang === 'es'
+                      ? 'BPGS'
+                      : 'BPGE'
+                  }
                   uiLang={uiLang}
                 />
               )}
@@ -611,7 +740,11 @@ export default function App() {
           <p className="text-xs text-[#9BA8BE] leading-relaxed">
             {previewGame === 'HOENN'
               ? t.previewModal.hoennCaption
-              : t.previewModal.leafGreenCaption}
+              : previewGame === 'EMERALD'
+                ? uiLang === 'es'
+                  ? 'Pokémon Esmeralda (BPES / BPEE): ventana nativa BG0 con Paleta 14 verde esmeralda, Naturalezas a color (rojo +10%, azul -10%), Poder Oculto, censura de Huevo, Repelentes reutilizables y Reloj Auto-RTC.'
+                  : 'Pokémon Emerald (BPES / BPEE): native BG0 overlay with custom Emerald Palette 14, colored Natures (red +10%, blue -10%), Hidden Power, Egg censor, Reusable Repels, and Auto-RTC Wall Clock.'
+                : t.previewModal.leafGreenCaption}
           </p>
         </div>
 
@@ -620,7 +753,7 @@ export default function App() {
             type="button"
             onClick={() => setShowPreview(false)}
             className={`px-5 py-2.5 text-xs font-semibold text-white rounded-lg transition-colors cursor-pointer ${
-              previewGame === 'LEAFGREEN'
+              previewGame === 'LEAFGREEN' || previewGame === 'EMERALD'
                 ? 'bg-[#059669] hover:bg-[#047857]'
                 : accentBtnBg
             }`}
@@ -632,21 +765,7 @@ export default function App() {
     </div>
   ) : null;
 
-  if (activePage === 'LEAFGREEN') {
-    return (
-      <>
-        <LeafGreenPage
-          uiLang={uiLang}
-          onChangeUiLang={setUiLang}
-          onBackToHoenn={navigateToHoenn}
-          onOpenGuide={() => setShowGuide(true)}
-          onOpenPreview={() => openPreviewModal('LEAFGREEN')}
-        />
-        {guideModalNode}
-        {previewModalNode}
-      </>
-    );
-  }
+  const isRubyOrSapphire = workspaceEdition === 'RUBY' || workspaceEdition === 'SAPPHIRE';
 
   return (
     <div className="min-h-screen flex flex-col bg-[#090C11] text-[#E6ECF5]">
@@ -662,51 +781,43 @@ export default function App() {
         }}
       />
 
-      {/* TOP HERO BANNER — Adapts cleanly between Ruby crimson & Sapphire cobalt */}
-      <div
-        className={`relative overflow-hidden transition-colors duration-300 ${
-          isSapphireMode
-            ? 'bg-[radial-gradient(ellipse_at_top,rgba(37,99,235,0.22),transparent_68%)]'
-            : 'bg-[radial-gradient(ellipse_at_top,rgba(217,45,75,0.18),transparent_68%)]'
-        }`}
-      >
+      {/* TOP HERO BANNER — Adapts cleanly across Hoenn & Kanto editions */}
+      <div className={`relative overflow-hidden transition-colors duration-300 ${heroVisual.radial}`}>
         <div className="max-w-[960px] mx-auto px-4 sm:px-6 pt-8 pb-6 sm:pt-10 sm:pb-8 text-center space-y-2">
           <div
-            className={`inline-flex items-center justify-center gap-2 text-xs font-mono font-semibold uppercase tracking-[0.2em] ${
-              isSapphireMode ? 'text-[#60A5FA]' : 'text-[#FB7185]'
-            }`}
+            className={`inline-flex items-center justify-center gap-2 text-xs font-mono font-semibold tracking-[0.12em] ${heroVisual.kickerColor}`}
           >
-            <EditionGemMark edition={activeEdition} className="w-4 h-4" />
-            <span>{editionMeta.bannerSubtitle}</span>
+            {heroVisual.mark}
+            <span>{heroVisual.subtitle}</span>
           </div>
-          <h1 className="text-3xl sm:text-4xl md:text-[42px] font-bold tracking-tight text-white leading-tight">
+          <h1 className="text-3xl sm:text-4xl md:text-[42px] font-bold tracking-tight text-white leading-tight text-balance">
             {t.bannerTitle}
           </h1>
         </div>
       </div>
 
-      {/* TOOLBAR STRIP — Brand + Guide Button + Language Select */}
+      {/* TOOLBAR STRIP — Brand + Preview + Guide + Language Select */}
       <header className="sticky top-0 z-30 border-y border-[#1E2635] bg-[#0B0E14]/95 backdrop-blur-md">
         <div className="max-w-[960px] mx-auto px-4 sm:px-6 h-14 sm:h-15 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <EditionGemMark edition={activeEdition} className="w-4 h-4 shrink-0 hidden sm:block" />
+            <span className="hidden sm:inline-flex">{heroVisual.mark}</span>
             <span
-              className="text-sm sm:text-base font-bold tracking-tight text-white truncate"
+              className="text-sm sm:text-base font-bold tracking-tight text-white truncate whitespace-nowrap"
               style={{ fontFamily: 'var(--font-display)' }}
             >
-              {editionMeta.toolbarBrand}
+              {heroVisual.brand}
             </span>
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => openPreviewModal('HOENN')}
+              onClick={() => openPreviewModal()}
               title={t.previewButton}
               aria-label={t.previewButton}
-              className="inline-flex items-center gap-1 sm:gap-1.5 h-9 sm:h-10 px-2 sm:px-3.5 text-xs font-semibold text-[#E6ECF5] hover:text-white bg-[#131924] hover:bg-[#1B2433] border border-[#2A3548] hover:border-[#3E4E68] rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1 sm:gap-1.5 h-9 sm:h-10 px-2 sm:px-3.5 text-xs font-semibold text-[#E6ECF5] hover:text-white bg-[#131924] hover:bg-[#1B2433] border border-[#2A3548] hover:border-[#3E4E68] rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
-              <Eye className={`w-3.5 h-3.5 shrink-0 ${accentIconColor}`} />
+              <Eye className={`w-3.5 h-3.5 shrink-0 ${heroVisual.iconColor}`} />
               <span className="sm:hidden">{t.previewButtonShort}</span>
               <span className="hidden sm:inline">{t.previewButton}</span>
             </button>
@@ -714,9 +825,9 @@ export default function App() {
             <button
               type="button"
               onClick={() => setShowGuide(true)}
-              className="inline-flex items-center gap-1 sm:gap-1.5 h-9 sm:h-10 px-2 sm:px-3.5 text-xs font-semibold text-[#E6ECF5] hover:text-white bg-[#131924] hover:bg-[#1B2433] border border-[#2A3548] hover:border-[#3E4E68] rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1 sm:gap-1.5 h-9 sm:h-10 px-2 sm:px-3.5 text-xs font-semibold text-[#E6ECF5] hover:text-white bg-[#131924] hover:bg-[#1B2433] border border-[#2A3548] hover:border-[#3E4E68] rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
-              <BookOpen className={`w-3.5 h-3.5 shrink-0 ${accentIconColor}`} />
+              <BookOpen className={`w-3.5 h-3.5 shrink-0 ${heroVisual.iconColor}`} />
               <span>{t.guideButton}</span>
             </button>
 
@@ -751,81 +862,183 @@ export default function App() {
         </div>
       </header>
 
-      {/* MAIN WORKSPACE: EDITION SWITCHER (RUBY vs SAPPHIRE) + 2 REGION ACCORDIONS */}
-      <main className="flex-1 max-w-[960px] w-full mx-auto px-4 sm:px-6 py-7 sm:py-9 space-y-6">
-        {/* Clean Interactive Game Switcher — Keeps Ruby and Sapphire 100% separate */}
+      {/* MAIN WORKSPACE: REGION SWITCHER (HOENN vs KANTO) + EDITION TABS + ISOLATED WORKSPACE */}
+      <main className="flex-1 max-w-[960px] w-full mx-auto px-4 sm:px-6 py-7 sm:py-9 space-y-5">
+        {/* Level 1: Region Selector (Hoenn vs Kanto) */}
         <div
           role="tablist"
-          aria-label={t.gameSelectLabel}
-          className="grid grid-cols-2 gap-2 p-1.5 bg-[#10151D] border border-[#202938] rounded-xl"
+          aria-label={uiLang === 'es' ? 'Región Pokémon GBA' : 'Pokémon GBA Region'}
+          className="grid grid-cols-2 gap-2 p-1.5 bg-[#0D1118] border border-[#1E2635] rounded-xl"
         >
-          {(['RUBY', 'SAPPHIRE'] as GameEditionId[]).map((edId) => {
-            const ed = t.editions[edId];
-            const selected = activeEdition === edId;
-            const isSap = edId === 'SAPPHIRE';
-            return (
-              <button
-                key={edId}
-                type="button"
-                role="tab"
-                aria-selected={selected}
-                onClick={() => handleSelectEdition(edId)}
-                className={`min-h-[46px] px-4 py-2.5 rounded-lg flex items-center justify-center gap-2.5 text-sm font-bold transition-all cursor-pointer ${
-                  selected
-                    ? isSap
-                      ? 'bg-[#172642] text-white border border-[#3B82F6]/55 shadow-sm'
-                      : 'bg-[#29131C] text-white border border-[#F43F5E]/55 shadow-sm'
-                    : 'text-[#8E9BB0] hover:text-white border border-transparent hover:bg-[#151C28]'
-                }`}
-              >
-                <EditionGemMark edition={edId} className="w-4 h-4 shrink-0" />
-                <span>{ed.name}</span>
-                <span className="hidden sm:inline font-mono text-[11px] font-medium text-[#9BA8BE]">
-                  {ed.targets.join(' / ')}
-                </span>
-              </button>
-            );
-          })}
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeRegion === 'HOENN'}
+            onClick={() => selectRegion('HOENN')}
+            className={`min-h-[46px] px-4 py-2.5 rounded-lg flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2.5 transition-all cursor-pointer ${
+              activeRegion === 'HOENN'
+                ? 'bg-[#182030] text-white border border-[#3B4B66]'
+                : 'text-[#8E9BB0] hover:text-white border border-transparent hover:bg-[#131924]'
+            }`}
+          >
+            <span className="text-sm font-bold whitespace-nowrap">
+              {uiLang === 'es' ? 'Región Hoenn' : 'Hoenn Region'}
+            </span>
+            <span className="text-[11px] text-[#9BA8BE] whitespace-nowrap">
+              {uiLang === 'es' ? 'Rubí · Zafiro · Esmeralda' : 'Ruby · Sapphire · Emerald'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeRegion === 'KANTO'}
+            onClick={() => selectRegion('KANTO')}
+            className={`min-h-[46px] px-4 py-2.5 rounded-lg flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2.5 transition-all cursor-pointer ${
+              activeRegion === 'KANTO'
+                ? 'bg-[#152421] text-white border border-[#2D5B4C]'
+                : 'text-[#8E9BB0] hover:text-white border border-transparent hover:bg-[#131924]'
+            }`}
+          >
+            <span className="text-sm font-bold whitespace-nowrap">
+              {uiLang === 'es' ? 'Región Kanto' : 'Kanto Region'}
+            </span>
+            <span className="text-[11px] text-[#9BA8BE] whitespace-nowrap">
+              {uiLang === 'es' ? 'Verde Hoja · Rojo Fuego' : 'LeafGreen · FireRed'}
+            </span>
+          </button>
         </div>
 
-        {/* Separate Dedicated Button for Pokémon Verde Hoja (LeafGreen) — Navigates to its own standalone page */}
-        <button
-          type="button"
-          onClick={navigateToLeafGreen}
-          className="w-full px-4 sm:px-5 py-3.5 rounded-xl bg-[#0D1A16] hover:bg-[#11241E] border border-[#1E4738] hover:border-[#34D399]/60 flex items-center justify-between gap-4 text-left transition-colors cursor-pointer group"
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <span className="w-9 h-9 rounded-lg bg-[#132B23] border border-[#225241] flex items-center justify-center shrink-0">
-              <LeafGreenMark className="w-5 h-5" />
-            </span>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="text-sm sm:text-base font-bold text-white">
-                  {t.leafGreenButton.label}
-                </span>
-                <span className="font-mono text-[11px] font-semibold text-[#34D399]">
-                  BPGS / BPGE
-                </span>
-              </div>
-              <p className="text-xs text-[#9BA8BE] truncate">
-                {t.leafGreenButton.subtitle}
-              </p>
-            </div>
+        {/* Level 2: Edition Selector inside the active Region */}
+        {activeRegion === 'HOENN' ? (
+          <div
+            role="tablist"
+            aria-label={t.gameSelectLabel}
+            className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-1.5 bg-[#10151D] border border-[#202938] rounded-xl"
+          >
+            {(
+              [
+                {
+                  id: 'RUBY' as WorkspaceEditionId,
+                  name: t.editions.RUBY.name,
+                  codes: 'AXVS / AXVE',
+                  activeCls: 'bg-[#29131C] text-white border border-[#F43F5E]/55',
+                  mark: <EditionGemMark edition="RUBY" className="w-4 h-4 shrink-0" />,
+                },
+                {
+                  id: 'SAPPHIRE' as WorkspaceEditionId,
+                  name: t.editions.SAPPHIRE.name,
+                  codes: 'AXPS / AXPE',
+                  activeCls: 'bg-[#172642] text-white border border-[#3B82F6]/55',
+                  mark: <EditionGemMark edition="SAPPHIRE" className="w-4 h-4 shrink-0" />,
+                },
+                {
+                  id: 'EMERALD' as WorkspaceEditionId,
+                  name: uiLang === 'es' ? 'Pokémon Esmeralda' : 'Pokémon Emerald',
+                  codes: 'BPES / BPEE',
+                  activeCls: 'bg-[#0E261E] text-white border border-[#10B981]/55',
+                  mark: <EmeraldMark className="w-4 h-4 shrink-0" />,
+                },
+              ]
+            ).map((ed) => {
+              const selected = workspaceEdition === ed.id;
+              return (
+                <button
+                  key={ed.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => selectWorkspaceEdition(ed.id)}
+                  className={`min-h-[44px] px-3.5 py-2.5 rounded-lg flex items-center justify-center gap-2 text-xs sm:text-sm font-bold transition-all cursor-pointer whitespace-nowrap ${
+                    selected
+                      ? `${ed.activeCls} shadow-sm`
+                      : 'text-[#8E9BB0] hover:text-white border border-transparent hover:bg-[#151C28]'
+                  }`}
+                >
+                  {ed.mark}
+                  <span className="truncate">{ed.name}</span>
+                  <span className="font-mono text-[11px] font-medium text-[#9BA8BE] hidden md:inline">
+                    {ed.codes}
+                  </span>
+                </button>
+              );
+            })}
           </div>
+        ) : (
+          <div
+            role="tablist"
+            aria-label={t.gameSelectLabel}
+            className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-1.5 bg-[#10151D] border border-[#202938] rounded-xl"
+          >
+            {(
+              [
+                {
+                  id: 'LEAFGREEN' as WorkspaceEditionId,
+                  name: uiLang === 'es' ? 'Pokémon Verde Hoja' : 'Pokémon LeafGreen',
+                  codes: 'BPGS / BPGE',
+                  activeCls: 'bg-[#0E261E] text-white border border-[#34D399]/55',
+                  mark: <LeafGreenMark className="w-4 h-4 shrink-0" />,
+                },
+                {
+                  id: 'FIRERED' as WorkspaceEditionId,
+                  name: uiLang === 'es' ? 'Pokémon Rojo Fuego' : 'Pokémon FireRed',
+                  codes: 'BPRS / BPRE',
+                  activeCls: 'bg-[#2B170D] text-white border border-[#F97316]/55',
+                  mark: <FireRedMark className="w-4 h-4 shrink-0" />,
+                },
+              ]
+            ).map((ed) => {
+              const selected = workspaceEdition === ed.id;
+              return (
+                <button
+                  key={ed.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => selectWorkspaceEdition(ed.id)}
+                  className={`min-h-[44px] px-3.5 py-2.5 rounded-lg flex items-center justify-center gap-2 text-xs sm:text-sm font-bold transition-all cursor-pointer whitespace-nowrap ${
+                    selected
+                      ? `${ed.activeCls} shadow-sm`
+                      : 'text-[#8E9BB0] hover:text-white border border-transparent hover:bg-[#151C28]'
+                  }`}
+                >
+                  {ed.mark}
+                  <span className="truncate">{ed.name}</span>
+                  <span className="font-mono text-[11px] font-medium text-[#9BA8BE]">
+                    {ed.codes}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
-          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#34D399] shrink-0">
-            <span className="hidden sm:inline">{t.leafGreenButton.cta}</span>
-            <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
-          </span>
-        </button>
+        {/* Active Edition Content */}
+        {(workspaceEdition === 'LEAFGREEN' || workspaceEdition === 'FIRERED') && (
+          <LeafGreenPage
+            embedded
+            edition={workspaceEdition === 'FIRERED' ? 'FIRERED' : 'LEAFGREEN'}
+            uiLang={uiLang}
+            onChangeUiLang={setUiLang}
+            onBackToHoenn={() => selectRegion('HOENN')}
+            onOpenGuide={() => setShowGuide(true)}
+            onOpenPreview={() => openPreviewModal('LEAFGREEN')}
+          />
+        )}
 
-        <p className="text-xs sm:text-sm text-[#9BA8BE] text-center sm:text-left">
-          {editionMeta.accordionPrompt}
-        </p>
+        {workspaceEdition === 'EMERALD' && (
+          <EmeraldPage embedded uiLang={uiLang} />
+        )}
 
-        {/* THE TWO ISOLATED REGION ACCORDIONS FOR THE SELECTED GAME */}
-        <div className="space-y-4">
-          {editionMeta.targets.map((regionId) => {
+        {isRubyOrSapphire && (
+          <>
+            <p className="text-xs sm:text-sm text-[#9BA8BE] text-center sm:text-left">
+              {editionMeta.accordionPrompt}
+            </p>
+
+            {/* THE TWO ISOLATED REGION ACCORDIONS FOR THE SELECTED HOENN GAME */}
+            <div className="space-y-4">
+              {editionMeta.targets.map((regionId) => {
             const meta = t.regions[regionId];
             const slot = slots[regionId];
             const isOpen = openAccordion === regionId;
@@ -863,6 +1076,18 @@ export default function App() {
                   {
                     name: t.verifiedLabels.monData,
                     addr: slot.analysis.nativeSymbols.getMonData,
+                  },
+                  {
+                    name: t.verifiedLabels.repelEngine,
+                    addr: slot.analysis.repelSymbols?.ready
+                      ? slot.analysis.repelSymbols.updateRepelCounterAddr
+                      : 0,
+                  },
+                  {
+                    name: t.verifiedLabels.wallClockRtc,
+                    addr: slot.analysis.wallClockSymbols?.ready
+                      ? slot.analysis.wallClockSymbols.startWallClockInitAddr
+                      : 0,
                   },
                 ]
               : [];
@@ -1222,6 +1447,42 @@ export default function App() {
                                   </div>
                                 </div>
                               </label>
+
+                              <label
+                                className={`flex items-start gap-3 p-3 rounded-lg bg-[#0D121A] border border-[#1E2736] text-xs select-none ${
+                                  slot.analysis.wallClockSymbols?.ready
+                                    ? 'text-[#DCE3F0] cursor-pointer'
+                                    : 'text-[#64748B] opacity-75 cursor-not-allowed'
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  disabled={!slot.analysis.wallClockSymbols?.ready}
+                                  checked={
+                                    Boolean(slot.analysis.wallClockSymbols?.ready) &&
+                                    slot.enableAutoRtcClock
+                                  }
+                                  onChange={(e) =>
+                                    updateSlot(regionId, {
+                                      enableAutoRtcClock: e.target.checked,
+                                      patchReport: null,
+                                    })
+                                  }
+                                  className={`mt-0.5 w-4 h-4 rounded shrink-0 ${
+                                    isSapphireMode ? 'accent-[#2563EB]' : 'accent-[#D92D4B]'
+                                  }`}
+                                />
+                                <div className="space-y-0.5">
+                                  <div className="font-semibold text-[#E6ECF5]">
+                                    {t.autoRtcClockLabel}
+                                  </div>
+                                  <div className="text-[#8E9BB0] leading-relaxed">
+                                    {slot.analysis.wallClockSymbols?.ready
+                                      ? t.autoRtcClockDesc
+                                      : t.autoRtcClockMissing}
+                                  </div>
+                                </div>
+                              </label>
                             </div>
 
                             {/* Primary Action: Patch -> Download */}
@@ -1251,6 +1512,21 @@ export default function App() {
                                       {slot.patchReport.injectedPayloadBytes.length} bytes @{' '}
                                       {formatHex(slot.patchReport.injectedPayloadAddr)}
                                     </div>
+                                    <div className="text-xs text-[#D1F5E5] pt-0.5">
+                                      {t.patchedModules.natures} ·{' '}
+                                      {slot.patchReport.hooks.some((h) =>
+                                        h.name.startsWith('UpdateRepelCounter')
+                                      )
+                                        ? t.patchedModules.repelOn
+                                        : t.patchedModules.repelOff}{' '}
+                                      ·{' '}
+                                      {slot.patchReport.hooks.some((h) =>
+                                        h.name.startsWith('CB2_StartWallClock')
+                                      )
+                                        ? t.patchedModules.rtcOn
+                                        : t.patchedModules.rtcOff}{' '}
+                                      · {t.patchedModules.hooksCount(slot.patchReport.hooks.length)}
+                                    </div>
                                   </div>
                                   <button
                                     type="button"
@@ -1262,6 +1538,17 @@ export default function App() {
                                     {slot.showPatchAsm ? t.hideAsm : t.showAsm}
                                   </button>
                                 </div>
+
+                                {slot.patchReport.warnings.length > 0 && (
+                                  <div className="bg-[#241D0F] border border-[#6E5320] rounded-lg px-3.5 py-2.5 text-xs text-[#FDE68A] space-y-1">
+                                    {slot.patchReport.warnings.map((w, idx) => (
+                                      <div key={idx} className="flex items-start gap-2">
+                                        <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#FBBF24]" />
+                                        <span>{w}</span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
 
                                 <div className="flex flex-col sm:flex-row gap-2.5">
                                   <button
@@ -1396,6 +1683,8 @@ export default function App() {
             );
           })}
         </div>
+          </>
+        )}
       </main>
 
       {/* Quiet Footer */}

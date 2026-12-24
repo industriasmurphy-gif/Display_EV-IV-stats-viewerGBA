@@ -75,107 +75,149 @@ const baseAnalysis = {
     taskHandleInputExitAddr: 0x08134D3A,
     printControlsTailAddr: 0x08136FD8,
   },
+  repelSymbols: {
+    ready: true,
+    engine: 'pokefirered',
+    varRepelStepCount: 0x4020,
+    varLastRepel: 0x40fe,
+    updateRepelCounterAddr: 0x08083120,
+    varGetAddr: 0x0806e454,
+    varSetAddr: 0x0806e484,
+    scriptContextSetupAddr: 0x080699c0,
+    vanillaRepelScriptAddr: 0x081bfb00,
+    diagnosticNote: 'synthetic pokefirered repel symbols',
+  },
   diagnosticSummary: '',
   rawRom: rom,
 };
 
-for (const target of ['BPGS', 'BPGE']) {
+for (const target of ['BPGS', 'BPGE', 'BPRS', 'BPRE']) {
   for (const censorEggIv of [false, true]) {
-    // Test 2-byte-aligned HookA + 4-byte-aligned CtrlTail on BPGS,
-    // and 4-byte-aligned HookA + 2-byte-aligned CtrlTail on BPGE to cover all veneer branches!
-    const hookAddr = target === 'BPGS' ? 0x08134BF2 : 0x08134BF0;
-    const ctrlAddr = target === 'BPGS' ? 0x08136FD8 : 0x08136FDA;
-    const analysis = {
-      ...baseAnalysis,
-      target,
-      header: { ...baseAnalysis.header, gameCode: target, detectedTarget: target },
-      symbols: {
-        ...baseAnalysis.symbols,
-        buttonAHookAddr: hookAddr,
-        printControlsTailAddr: ctrlAddr,
-      },
-    };
-    const res = buildLeafGreenPatch(
-      analysis,
-      { target, freeSpaceAddress: 0x087104DC, censorEggIv }
-    );
+    for (const enableReusableRepel of [false, true]) {
+      // Test real alignment variants across LeafGreen & FireRed (2-byte and 4-byte aligned hooks)
+      const hookAddr =
+        target === 'BPGS'
+          ? 0x08134BF2
+          : target === 'BPGE'
+          ? 0x08134BF0
+          : target === 'BPRS'
+          ? 0x08134C1A
+          : 0x08134A52;
+      const ctrlAddr =
+        target === 'BPGS'
+          ? 0x08136FD8
+          : target === 'BPGE'
+          ? 0x08136FDA
+          : target === 'BPRS'
+          ? 0x08137000
+          : 0x08136E38;
+      const repelHookAddr =
+        target === 'BPGS'
+          ? 0x080830C4
+          : target === 'BPGE'
+          ? 0x0808308C
+          : target === 'BPRS'
+          ? 0x080830F0
+          : 0x080830B8;
+      const analysis = {
+        ...baseAnalysis,
+        target,
+        header: { ...baseAnalysis.header, gameCode: target, detectedTarget: target },
+        symbols: {
+          ...baseAnalysis.symbols,
+          buttonAHookAddr: hookAddr,
+          printControlsTailAddr: ctrlAddr,
+        },
+        repelSymbols: {
+          ...baseAnalysis.repelSymbols,
+          updateRepelCounterAddr: repelHookAddr,
+        },
+      };
+      const res = buildLeafGreenPatch(
+        analysis,
+        { target, freeSpaceAddress: 0x087104DC, censorEggIv, enableReusableRepel }
+      );
 
-    const ipsHead = new TextDecoder().decode(res.ipsPatch.slice(0, 5));
-    const ipsTail = new TextDecoder().decode(res.ipsPatch.slice(-3));
-    if (ipsHead !== 'PATCH' || ipsTail !== 'EOF') {
-      throw new Error('IPS inválido para ' + target);
-    }
+      const ipsHead = new TextDecoder().decode(res.ipsPatch.slice(0, 5));
+      const ipsTail = new TextDecoder().decode(res.ipsPatch.slice(-3));
+      if (ipsHead !== 'PATCH' || ipsTail !== 'EOF') {
+        throw new Error('IPS inválido para ' + target);
+      }
 
-    // Static Thumb-1 CFG check: ensure zero invalid opcodes and zero fall-through into literal pools!
-    const base = 0x087104DC;
-    const end = base + res.payloadSize;
-    const pr = res.patchedRom;
-    const u16 = (addr) => pr[addr - 0x08000000] | (pr[addr - 0x08000000 + 1] << 8);
-    // Find EvIvModalTask entry right after first pool (first push {r4-r7, lr} = 0xB5F0)
-    let modalEntry = 0;
-    for (let a = base; a < base + 0x100; a += 2) {
-      if (u16(a) === 0xb5f0) { modalEntry = a; break; }
-    }
-    // Extract PrintControlsTailHook entry from the 12-byte veneer (word at +4 if 4B-aligned, +6 if 2B-aligned)
-    const ctrlWordOff = (ctrlAddr - 0x08000000) + ((ctrlAddr & 2) === 0 ? 4 : 6);
-    const ctrlTarget = (
-      (pr[ctrlWordOff] | (pr[ctrlWordOff + 1] << 8) | (pr[ctrlWordOff + 2] << 16) | (pr[ctrlWordOff + 3] << 24)) >>> 0
-    ) & ~1;
-    const visited = new Set();
-    const poolWords = new Set();
-    const queue = [base, modalEntry, ctrlTarget].filter(Boolean);
-    while (queue.length) {
-      const pc = queue.shift();
-      if (visited.has(pc) || pc < base || pc >= end) continue;
-      visited.add(pc);
-      const ins = disassembleThumb(pr, pc - 0x08000000, 1)[0];
-      if (ins.mnemonic === '.hword') {
-        throw new Error('Opcode inválido alcanzable en 0x' + pc.toString(16) + ' (' + target + ')');
+      // Static Thumb-1 CFG check: ensure zero invalid opcodes and zero fall-through into literal pools!
+      const base = 0x087104DC;
+      const end = base + res.payloadSize;
+      const pr = res.patchedRom;
+      const u16 = (addr) => pr[addr - 0x08000000] | (pr[addr - 0x08000000 + 1] << 8);
+      const u32 = (addr) =>
+        (pr[addr - 0x08000000] |
+          (pr[addr - 0x08000000 + 1] << 8) |
+          (pr[addr - 0x08000000 + 2] << 16) |
+          (pr[addr - 0x08000000 + 3] << 24)) >>> 0;
+      // Find EvIvModalTask entry right after first pool (first push {r4-r7, lr} = 0xB5F0)
+      let modalEntry = 0;
+      for (let a = base; a < base + 0x100; a += 2) {
+        if (u16(a) === 0xb5f0) { modalEntry = a; break; }
       }
-      const w = u16(pc);
-      if ((w & 0xf800) === 0x4800) {
-        const poolAddr = (((pc + 4) & ~3) + (w & 0xff) * 4) >>> 0;
-        poolWords.add(poolAddr);
-        poolWords.add(poolAddr + 2);
+      // Extract PrintControlsTailHook entry from the 12-byte veneer
+      const ctrlTarget = u32(ctrlAddr + ((ctrlAddr & 2) === 0 ? 4 : 6)) & ~1;
+      const queue = [base, modalEntry, ctrlTarget].filter(Boolean);
+      if (enableReusableRepel) {
+        const repelTarget = u32(repelHookAddr + ((repelHookAddr & 2) === 0 ? 4 : 6)) & ~1;
+        if (repelTarget < base || repelTarget >= end) {
+          throw new Error('Hook Repel fuera de payload en ' + target);
+        }
+        queue.push(repelTarget);
       }
-      if (ins.mnemonic === 'b') {
-        queue.push(parseInt(ins.operands.slice(2), 16));
-      } else if (ins.mnemonic === 'bl') {
-        const t = parseInt(ins.operands.slice(2), 16);
-        if (t >= base && t < end) queue.push(t);
-        queue.push(pc + 4);
-      } else if (/^b(eq|ne|cs|cc|mi|pl|vs|vc|hi|ls|ge|lt|gt|le)$/.test(ins.mnemonic)) {
-        queue.push(parseInt(ins.operands.slice(2), 16));
-        queue.push(pc + 2);
-      } else if (ins.mnemonic !== 'bx' && !(ins.mnemonic === 'pop' && ins.operands.includes('pc'))) {
-        queue.push(pc + 2);
+      const visited = new Set();
+      const poolWords = new Set();
+      while (queue.length) {
+        const pc = queue.shift();
+        if (visited.has(pc) || pc < base || pc >= end) continue;
+        visited.add(pc);
+        const ins = disassembleThumb(pr, pc - 0x08000000, 1)[0];
+        if (ins.mnemonic === '.hword') {
+          throw new Error('Opcode inválido alcanzable en 0x' + pc.toString(16) + ' (' + target + ')');
+        }
+        const w = u16(pc);
+        if ((w & 0xf800) === 0x4800) {
+          const poolAddr = (((pc + 4) & ~3) + (w & 0xff) * 4) >>> 0;
+          poolWords.add(poolAddr);
+          poolWords.add(poolAddr + 2);
+        }
+        if (ins.mnemonic === 'b') {
+          queue.push(parseInt(ins.operands.slice(2), 16));
+        } else if (ins.mnemonic === 'bl') {
+          const t = parseInt(ins.operands.slice(2), 16);
+          if (t >= base && t < end) queue.push(t);
+          queue.push(pc + 4);
+        } else if (/^b(eq|ne|cs|cc|mi|pl|vs|vc|hi|ls|ge|lt|gt|le)$/.test(ins.mnemonic)) {
+          queue.push(parseInt(ins.operands.slice(2), 16));
+          queue.push(pc + 2);
+        } else if (ins.mnemonic !== 'bx' && !(ins.mnemonic === 'pop' && ins.operands.includes('pc'))) {
+          queue.push(pc + 2);
+        }
       }
-    }
-    for (const pc of visited) {
-      if (poolWords.has(pc)) {
-        throw new Error('Colisión de flujo con literal pool en 0x' + pc.toString(16) + ' (' + target + ')');
+      for (const pc of visited) {
+        if (poolWords.has(pc)) {
+          throw new Error('Colisión de flujo con literal pool en 0x' + pc.toString(16) + ' (' + target + ')');
+        }
       }
-    }
 
-    console.log(
-      '[OK]',
-      target,
-      'censorEgg=' + censorEggIv,
-      '| payload=' + res.payloadSize + 'B',
-      '| ips=' + res.ipsPatch.length + 'B',
-      '| cfg=' + visited.size + ' insns (0 pool collisions)',
-      '| crc32=' + res.patchedCrc32
-    );
-
-    if (!censorEggIv) {
-      const hookDis = disassembleThumb(res.patchedRom, hookAddr - 0x08000000, (hookAddr & 2) ? 3 : 2);
-      console.log('     HookA veneer:', hookDis.map((i) => i.mnemonic + ' ' + i.operands).join(' ; '));
-      const ctrlDis = disassembleThumb(res.patchedRom, ctrlAddr - 0x08000000, (ctrlAddr & 2) ? 3 : 2);
-      console.log('     CtrlTail veneer:', ctrlDis.map((i) => i.mnemonic + ' ' + i.operands).join(' ; '), '-> 0x' + ctrlTarget.toString(16));
+      console.log(
+        '[OK]',
+        target,
+        'censorEgg=' + censorEggIv,
+        'repel=' + enableReusableRepel,
+        '| payload=' + res.payloadSize + 'B',
+        '| ips=' + res.ipsPatch.length + 'B',
+        '| cfg=' + visited.size + ' insns (0 pool collisions)',
+        '| crc32=' + res.patchedCrc32
+      );
     }
   }
 }
-console.log('\\n✔ Todas las variantes ensamblaron y pasaron la validación binaria y de flujo CFG.');
+console.log('\\n✔ Todas las 16 variantes de Kanto — Verde Hoja & Rojo Fuego (BPGS/BPGE/BPRS/BPRE · EV-IV + Naturalezas + Repelentes) pasaron la validación binaria y de flujo CFG.');
 `;
 
 const result = spawnSync('npx', ['tsx', '-e', verifierScript], {

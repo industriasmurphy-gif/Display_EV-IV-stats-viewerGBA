@@ -10,6 +10,7 @@
 
 import { computeCrc32, formatHex, RomAnalysisResult, RubyTargetId } from './gbaRomEngine';
 import { buildReusableRepelModule } from './reusableRepelEngine';
+import { buildWallClockRtcModule } from './wallClockEngine';
 
 export interface RubyRegionProfile {
   readonly target: RubyTargetId;
@@ -147,6 +148,7 @@ export const RUBY_REGION_PROFILES: Record<RubyTargetId, RubyRegionProfile> = {
 export interface PatchOptions {
   enableEggCensor: boolean; // Censor Egg EV/IV/BS/HP with '?' while showing Hatch Steps
   enableReusableRepel?: boolean; // Optional BW2-style Yes/No warning prompt when any Repel wears off
+  enableAutoRtcClock?: boolean; // Optional Auto-RTC bedroom wall clock pre-fill (Ruby & Sapphire)
 }
 
 export interface HookSiteRecord {
@@ -2373,18 +2375,25 @@ function buildPatchedRubyBinary(
     },
   ];
 
-  // Optional Module: Reusable Repels with [!] Yes/No prompt (same repel or next available in bag)
+  // Optional Module 1: Reusable Repels with [!] Yes/No prompt (same repel or next available in bag)
   let injectedPayloadBytes = evIvPayloadBytes;
+  const appendAlignedModule = (modBytes: Uint8Array): number => {
+    const padLen = (4 - (injectedPayloadBytes.length & 3)) & 3;
+    const modAddr = (freeSpaceAddr + injectedPayloadBytes.length + padLen) >>> 0;
+    const combined = new Uint8Array(injectedPayloadBytes.length + padLen + modBytes.length);
+    combined.set(injectedPayloadBytes, 0);
+    combined.set(modBytes, injectedPayloadBytes.length + padLen);
+    injectedPayloadBytes = combined;
+    return modAddr;
+  };
+
   if (options.enableReusableRepel) {
     if (analysis.repelSymbols?.ready) {
       const isSpanish = analysis.target === 'AXVS' || analysis.target === 'AXPS';
-      const padLen = (4 - (evIvPayloadBytes.length & 3)) & 3;
-      const repelBaseAddr = (freeSpaceAddr + evIvPayloadBytes.length + padLen) >>> 0;
+      const padLen = (4 - (injectedPayloadBytes.length & 3)) & 3;
+      const repelBaseAddr = (freeSpaceAddr + injectedPayloadBytes.length + padLen) >>> 0;
       const repelMod = buildReusableRepelModule(analysis.repelSymbols, repelBaseAddr, isSpanish);
-      const combined = new Uint8Array(evIvPayloadBytes.length + padLen + repelMod.payloadBytes.length);
-      combined.set(evIvPayloadBytes, 0);
-      combined.set(repelMod.payloadBytes, evIvPayloadBytes.length + padLen);
-      injectedPayloadBytes = combined;
+      appendAlignedModule(repelMod.payloadBytes);
       hooks.push({
         name: 'UpdateRepelCounter (Repelentes reutilizables Sí/No)',
         addr: repelMod.hookAddr,
@@ -2394,6 +2403,26 @@ function buildPatchedRubyBinary(
     } else {
       warnings.push(
         'No se localizó UpdateRepelCounter en esta ROM; se omitió el módulo opcional de repelentes reutilizables.'
+      );
+    }
+  }
+
+  // Optional Module 2: Auto-RTC Bedroom Wall Clock pre-fill (reads emulator/console RTC on first open)
+  if (options.enableAutoRtcClock) {
+    if (analysis.wallClockSymbols?.ready) {
+      const padLen = (4 - (injectedPayloadBytes.length & 3)) & 3;
+      const clockBaseAddr = (freeSpaceAddr + injectedPayloadBytes.length + padLen) >>> 0;
+      const clockMod = buildWallClockRtcModule(analysis.wallClockSymbols, clockBaseAddr);
+      appendAlignedModule(clockMod.payloadBytes);
+      hooks.push({
+        name: 'CB2_StartWallClock (Hora automática desde RTC)',
+        addr: clockMod.hookAddr,
+        fileOffset: clockMod.hookFileOffset,
+        bytes: clockMod.hookBytes,
+      });
+    } else {
+      warnings.push(
+        'No se localizó CB2_StartWallClock/RtcCalcLocalTime en esta ROM; se omitió el módulo opcional de reloj RTC.'
       );
     }
   }
@@ -2420,7 +2449,17 @@ function buildPatchedRubyBinary(
   const patchedCrc32 = computeCrc32(romCopy);
 
   const cleanBaseName = analysis.header.fileName.replace(/\.gba$/i, '');
-  const outputFileName = `${cleanBaseName}_EV_IV_A_${analysis.target}.gba`;
+  const hasRepelHook = hooks.some((h) => h.name.startsWith('UpdateRepelCounter'));
+  const hasClockHook = hooks.some((h) => h.name.startsWith('CB2_StartWallClock'));
+  const featureSuffix = [
+    'EV_IV',
+    hasRepelHook ? 'REPEL' : null,
+    hasClockHook ? 'RTC' : null,
+    !hasRepelHook && !hasClockHook ? 'v2' : null,
+  ]
+    .filter(Boolean)
+    .join('_');
+  const outputFileName = `${cleanBaseName}_${featureSuffix}_${analysis.target}.gba`;
 
   return {
     patchedRom: romCopy,
