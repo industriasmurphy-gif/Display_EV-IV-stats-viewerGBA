@@ -18,13 +18,30 @@ Parcheador web **100 % local (en el navegador)** organizado por **Regiones (Hoen
 
 ### 🗺️ Regiones y ediciones en la aplicación
 
-| Región | Edición | Códigos | Motor | Estado actual |
-| :--- | :--- | :---: | :---: | :--- |
-| **Hoenn** | **Pokémon Rubí** | `AXVS` (ES) · `AXVE` (EN) | `pokeruby` | ✅ Parcheador activo (`22/22` + Repel + RTC) |
-| **Hoenn** | **Pokémon Zafiro** | `AXPS` (ES) · `AXPE` (EN) | `pokeruby` | ✅ Parcheador activo (`22/22` + Repel + RTC) |
-| **Hoenn** | **Pokémon Esmeralda** | `BPES` (ES) · `BPEE` (EN) | `pokeemerald` | ✅ Parcheador activo (`25/25` + Repel + RTC) |
-| **Kanto** | **Pokémon Verde Hoja** | `BPGS` (ES) · `BPGE` (EN) | `pokefirered` | ✅ Parcheador activo (`29/29` + Repel) |
-| **Kanto** | **Pokémon Rojo Fuego** | `BPRS` (ES) · `BPRE` (EN) | `pokefirered` | ✅ Parcheador activo (`29/29` + Repel) |
+| Región | Edición | Códigos | Motor | Estado actual | MD5 |
+| :--- | :--- | :---: | :---: | :--- | :--- |
+| **Hoenn** | **Pokémon Rubí** | `AXVS` (ES) · `AXVE` (EN) | `pokeruby` | ✅ Parcheador activo (`22/22` + Repel + RTC) | ✅ Verificado |
+| **Hoenn** | **Pokémon Zafiro** | `AXPS` (ES) · `AXPE` (EN) | `pokeruby` | ✅ Parcheador activo (`22/22` + Repel + RTC) | ✅ Verificado |
+| **Hoenn** | **Pokémon Esmeralda** | `BPES` (ES) · `BPEE` (EN) | `pokeemerald` | ✅ Parcheador activo (`25/25` + Repel + RTC) | ✅ Verificado |
+| **Kanto** | **Pokémon Verde Hoja** | `BPGS` (ES) · `BPGE` (EN) | `pokefirered` | ✅ Parcheador activo (`29/29` + Repel) | ✅ Verificado |
+| **Kanto** | **Pokémon Rojo Fuego** | `BPRS` (ES) · `BPRE` (EN) | `pokefirered` | ✅ Parcheador activo (`29/29` + Repel) | ✅ Verificado |
+
+---
+### 🗺️ Versiones Verificadas
+
+| Región | Edición | Idioma | MD5 | Estado |
+| :--- | :--- | :---: | :---: | :---: |
+| **Hoenn** | **Pokémon Rubí** | **Español** | **61623a55ac0ff4cb97db7c9a78a477ad** | ✅ Verificado |
+| **Hoenn** | **Pokémon Ruby** | **Ingles** | **3e1b2065b3837c14ffbd03fe205fdfd7** | ✅ Verificado |
+| **Hoenn** | **Pokémon Zafiro** | **Español** | **cc87721bb3dfa680f15e875edcf0b4dd** | ✅ Verificado |
+| **Hoenn** | **Pokémon Sapphire** | **Ingles** | **9bc2b765ca6997175fac51e6cdc29089** | ✅ Verificado |
+| **Hoenn** | **Pokémon Esmeralda** | **Español** | **67b770405f7b87589e0342513b25fe9b** | ✅ Verificado |
+| **Hoenn** | **Pokémon Emerald** | **Ingles** | **605b89b67018abcea91e693a4dd25be3** | ✅ Verificado |
+| **Kanto** | **Pokémon Verde Hoja** | **Español** | **765178ed4d402033ef7ed6b82d059f5a** | ✅ Verificado |
+| **Kanto** | **Pokémon Leaf Green** | **Ingles** | **612ca9473451fa42b51d1711031ed5f6** | ✅ Verificado |
+| **Kanto** | **Pokémon Rojo Fuego** | **Español** | **c629272c5e0111930a240623b6c239f0** | ✅ Verificado |
+| **Kanto** | **Pokémon Fire Red** | **Ingles** | **e26ee0d44e809351c8ce2d73c7400cdd** | ✅ Verificado |
+
 
 ---
 
@@ -140,6 +157,23 @@ A **100% client-side (in-browser)** GBA ROM patcher organized by **Region (Hoenn
 | **Hoenn** | **Pokémon Emerald** | `BPES` (ES) · `BPEE` (EN) | `pokeemerald` | ✅ Active patcher (`25/25` + Repel + RTC) |
 | **Kanto** | **Pokémon LeafGreen** | `BPGS` (ES) · `BPGE` (EN) | `pokefirered` | ✅ Active patcher (`29/29` + Repel) |
 | **Kanto** | **Pokémon FireRed** | `BPRS` (ES) · `BPRE` (EN) | `pokefirered` | ✅ Active patcher (`29/29` + Repel) |
+
+---
+### 🗺️ Verified Versions
+
+| Region | Edition | Language | MD5 | Current Status |
+| :--- | :--- | :---: | :---: | :---: |
+| **Hoenn** | **Pokémon Rubí** | **Español** | **61623a55ac0ff4cb97db7c9a78a477ad** | ✅ Verified |
+| **Hoenn** | **Pokémon Ruby** | **Ingles** | **3e1b2065b3837c14ffbd03fe205fdfd7** | ✅ Verified |
+| **Hoenn** | **Pokémon Zafiro** | **Español** | **cc87721bb3dfa680f15e875edcf0b4dd** | ✅ Verified |
+| **Hoenn** | **Pokémon Sapphire** | **Ingles** | **9bc2b765ca6997175fac51e6cdc29089** | ✅ Verified |
+| **Hoenn** | **Pokémon Esmeralda** | **Español** | **67b770405f7b87589e0342513b25fe9b** | ✅ Verified |
+| **Hoenn** | **Pokémon Emerald** | **Ingles** | **605b89b67018abcea91e693a4dd25be3** | ✅ Verified |
+| **Kanto** | **Pokémon Verde Hoja** | **Español** | **765178ed4d402033ef7ed6b82d059f5a** | ✅ Verified |
+| **Kanto** | **Pokémon Leaf Green** | **Ingles** | **612ca9473451fa42b51d1711031ed5f6** | ✅ Verified |
+| **Kanto** | **Pokémon Rojo Fuego** | **Español** | **c629272c5e0111930a240623b6c239f0** | ✅ Verified |
+| **Kanto** | **Pokémon Fire Red** | **Ingles** | **e26ee0d44e809351c8ce2d73c7400cdd** | ✅ Verified |
+
 
 ---
 
