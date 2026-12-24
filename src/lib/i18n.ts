@@ -37,6 +37,8 @@ export interface GuideControlItem {
 export interface UiCopy {
   bannerTitle: string;
   langSelectLabel: string;
+  previewButton: string;
+  previewButtonShort: string;
   guideButton: string;
   gameSelectLabel: string;
   leafGreenButton: {
@@ -118,12 +120,27 @@ export interface UiCopy {
     privacyNote: string;
     closeBtn: string;
   };
+  previewModal: {
+    title: string;
+    subtitle: string;
+    gameLabel: string;
+    gameHoenn: string;
+    gameLeafGreen: string;
+    romLangLabel: string;
+    langEs: string;
+    langEn: string;
+    hoennCaption: string;
+    leafGreenCaption: string;
+    closeBtn: string;
+  };
 }
 
 export const UI_COPY: Record<UiLang, UiCopy> = {
   es: {
     bannerTitle: 'Pantalla de EV-IV',
     langSelectLabel: 'Idioma de la aplicación',
+    previewButton: 'Vista previa',
+    previewButtonShort: 'Previa',
     guideButton: 'Guía',
     gameSelectLabel: 'Edición del juego',
     leafGreenButton: {
@@ -135,11 +152,11 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
     accordionOpenHint: 'Abierto',
     stepsBar: ['01. Subir ROM', '02. Parchear', '03. Descargar'],
     footerNote:
-      '100 % local en tu navegador · Solo recursos originales de Rubí y Zafiro · Sin paletas ni texturas extra',
+      '100 % local en tu navegador · Integración nativa para Rubí y Zafiro · Usa siempre una ROM base limpia sin modificación',
     scanningRom: (label) => `Analizando ROM ${label}...`,
-    dropzoneTitle: (code) => `Coloca aquí tu ROM limpia ${code} (.gba)`,
+    dropzoneTitle: (code) => `Coloca aquí tu ROM base limpia ${code} (.gba)`,
     dropzoneHint: (code) =>
-      `Solo acepta archivos ${code} para mantener cada juego y región totalmente separados. Detecta los 22 símbolos nativos y el espacio libre 0xFF.`,
+      `Solo acepta archivos ${code} sin modificación para mantener cada juego y región totalmente separados. Detecta los 22 símbolos nativos y el espacio libre 0xFF.`,
     selectRomBtn: (code) => `Seleccionar ROM ${code} (.gba)`,
     anotherRomBtn: 'Cambiar ROM',
     nativeCheckTitle: (label) => `Verificación nativa · ${label}`,
@@ -188,7 +205,7 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
       regionMismatch: (uploadedGame, uploadedLabel, expectedGame, expectedLabel) =>
         `Esta ROM es ${uploadedGame} ${uploadedLabel}, pero abriste ${expectedGame} ${expectedLabel}. Cambia a ${uploadedGame} y abre ${uploadedLabel} para mantener todo separado.`,
       wrongGame: (gameCode, expectedGame, expectedLabel) =>
-        `La ROM cargada (${gameCode}) no es ${expectedGame} ${expectedLabel}. Sube una ROM limpia correspondiente a esta sección.`,
+        `La ROM cargada (${gameCode}) no es ${expectedGame} ${expectedLabel}. Sube una ROM base limpia sin modificación para esta sección.`,
       readFailed: 'No se pudo leer el archivo binario. Verifica que sea una ROM .gba válida.',
       copyFailed: 'No se pudo copiar al portapapeles. Usa el botón .txt.',
       patchFailed: 'Ocurrió un error al inyectar el código en la ROM.',
@@ -265,35 +282,35 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
     guideModal: {
       title: 'Guía paso a paso',
       subtitle:
-        'Cómo parchear tu ROM de Pokémon Rubí o Zafiro y usar la pantalla EV-IV en tu emulador.',
+        'Cómo parchear tu ROM base limpia sin modificación de Pokémon Rubí, Zafiro o Verde Hoja y usar la pantalla EV-IV en tu emulador.',
       stepsHeading: 'Pasos para parchear',
       steps: [
         {
           num: '01',
-          title: 'Elige tu edición (Rubí o Zafiro) y región',
-          body: 'Selecciona primero Pokémon Rubí o Pokémon Zafiro y abre el acordeón de tu idioma: Español (AXVS/AXPS) o Inglés (AXVE/AXPE).',
+          title: 'Elige tu edición (Rubí, Zafiro o Verde Hoja) y región',
+          body: 'Selecciona Pokémon Rubí (AXVS/AXVE), Pokémon Zafiro (AXPS/AXPE) o entra a la página aparte de Verde Hoja (BPGS/BPGE), y abre el acordeón de tu idioma: Español o Inglés.',
         },
         {
           num: '02',
-          title: 'Sube tu ROM limpia (.gba)',
-          body: 'Arrastra o selecciona una ROM original sin modificar. La app comprueba automáticamente que coincida con el juego y la región abiertos.',
+          title: 'Sube tu ROM base limpia sin modificación (.gba)',
+          body: 'Arrastra o selecciona una ROM base limpia sin modificación. La herramienta comprueba automáticamente que coincida con el juego y la región abiertos.',
         },
         {
           num: '03',
           title: 'Verifica los símbolos y parchea',
-          body: 'Confirma que marque 22/22 LISTO, elige si quieres ocultar EV/IV/BS en Huevos con "?" (dejando visibles los pasos de eclosión) y pulsa Parchear ROM.',
+          body: 'Confirma que marque 22/22 LISTO (Rubí/Zafiro) o LISTO PARA PARCHAR (29/29 en Verde Hoja), decide si quieres ocultar los datos de Huevos con "?" (dejando visibles los pasos de eclosión) y pulsa Parchear.',
         },
         {
           num: '04',
           title: 'Descarga y juega en tu emulador',
-          body: 'Descarga la ROM parcheada (.gba) o el parche (.ips) y ábrela en My Boy!, mGBA, RetroArch o VBA-M. Guarda siempre una copia de tu ROM limpia.',
+          body: 'Descarga la ROM parcheada (.gba) o el parche (.ips) y ábrela en My Boy!, mGBA, RetroArch o VBA-M. Conserva siempre una copia de tu ROM base limpia sin modificación.',
         },
       ],
       controlsHeading: 'Controles dentro del juego',
       controls: [
         {
           keyLabel: 'Página 2 + Botón A',
-          desc: 'En HABIL. POKÉMON (ES) o POKéMON SKILLS (EN), pulsa A para abrir Base Stats, EVs, IVs, Naturaleza, Felicidad y Poder Oculto.',
+          desc: 'En HABIL. POKÉMON (ES) o POKéMON SKILLS (EN) verás el aviso (A) EV-IV arriba a la derecha (botón circular rojo en Rubí/Zafiro y cápsula gris en Verde Hoja). Pulsa A para ver Base Stats, EVs, IVs, totales, Naturaleza (+/-), Felicidad y Poder Oculto.',
         },
         {
           keyLabel: 'Huevo (Página 1) + A',
@@ -301,21 +318,39 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
         },
         {
           keyLabel: 'Arriba / Abajo',
-          desc: 'Dentro de la pantalla EV-IV, cambia al Pokémon o Huevo anterior/siguiente de tu equipo sin salir.',
+          desc: 'Dentro de la pantalla EV-IV, cambia al Pokémon o Huevo anterior/siguiente de tu equipo o PC sin salir del visor.',
         },
         {
           keyLabel: 'Botón A o B',
-          desc: 'Cierra la pantalla EV-IV suavemente y vuelve al resumen normal.',
+          desc: 'Cierra la pantalla EV-IV al instante y vuelve al resumen normal conservando todos los sprites, colores y bordes.',
         },
       ],
       privacyNote:
-        'Todo el proceso corre 100 % en tu navegador (PC o celular). Tu archivo .gba nunca se sube a ningún servidor.',
+        'Todo el proceso corre 100 % en tu navegador (PC o celular). Tu archivo .gba nunca se sube a ningún servidor. Puedes usar el botón Vista previa en la barra superior para ver cómo quedará cada juego antes de parchear.',
       closeBtn: 'Entendido',
+    },
+    previewModal: {
+      title: 'Vista previa de la ROM parcheada',
+      subtitle:
+        'Mira cómo quedará la pantalla EV-IV dentro del emulador en español o inglés antes de subir tu ROM.',
+      gameLabel: 'Edición',
+      gameHoenn: 'Rubí / Zafiro',
+      gameLeafGreen: 'Verde Hoja',
+      romLangLabel: 'Idioma de la ROM',
+      langEs: 'Español',
+      langEn: 'Inglés',
+      hoennCaption:
+        'Rubí y Zafiro (AXVS / AXVE / AXPS / AXPE): diseño nativo con botón circular rojo (A) EV-IV, panel menta/dorado con bordes originales, tabla BS/EV/IV con Naturaleza (+/-), Poder Oculto, totales y NAT/FEL bajo el nombre.',
+      leafGreenCaption:
+        'Verde Hoja (BPGS / BPGE): mantiene la barra HABIL. POKÉMON con la cápsula EV-IV (A), panel amarillo a rayas, etiquetas en cápsulas grises, cajas crema e IVs coloreados según Naturaleza.',
+      closeBtn: 'Cerrar',
     },
   },
   en: {
     bannerTitle: 'EV-IV Screen',
     langSelectLabel: 'Application language',
+    previewButton: 'Preview',
+    previewButtonShort: 'Preview',
     guideButton: 'Guide',
     gameSelectLabel: 'Game edition',
     leafGreenButton: {
@@ -327,11 +362,11 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
     accordionOpenHint: 'Open',
     stepsBar: ['01. Upload ROM', '02. Patch', '03. Download'],
     footerNote:
-      '100% local in your browser · Uses only original Ruby & Sapphire assets · Zero custom palettes or tilesets',
+      '100% local in your browser · Native Ruby & Sapphire integration · Always use a clean unmodified base ROM',
     scanningRom: (label) => `Analyzing ${label} ROM...`,
-    dropzoneTitle: (code) => `Drop your clean ${code} ROM here (.gba)`,
+    dropzoneTitle: (code) => `Drop your clean unmodified base ${code} ROM here (.gba)`,
     dropzoneHint: (code) =>
-      `Only accepts ${code} ROMs so each game and region stays strictly separate. Locates all 22 native symbols and 0xFF free space.`,
+      `Only accepts clean unmodified ${code} ROMs so each game and region stays strictly separate. Locates all 22 native symbols and 0xFF free space.`,
     selectRomBtn: (code) => `Select ${code} ROM (.gba)`,
     anotherRomBtn: 'Change ROM',
     nativeCheckTitle: (label) => `Native engine check · ${label}`,
@@ -380,7 +415,7 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
       regionMismatch: (uploadedGame, uploadedLabel, expectedGame, expectedLabel) =>
         `This ROM is ${uploadedGame} ${uploadedLabel}, but you opened ${expectedGame} ${expectedLabel}. Switch to ${uploadedGame} and open ${uploadedLabel} to keep versions separate.`,
       wrongGame: (gameCode, expectedGame, expectedLabel) =>
-        `The uploaded ROM (${gameCode}) is not ${expectedGame} ${expectedLabel}. Please upload a clean ROM matching this section.`,
+        `The uploaded ROM (${gameCode}) is not ${expectedGame} ${expectedLabel}. Please upload a clean unmodified base ROM matching this section.`,
       readFailed: 'Could not read the binary file. Make sure it is a valid .gba ROM.',
       copyFailed: 'Could not copy to clipboard. Use the .txt button instead.',
       patchFailed: 'An error occurred while injecting the code into the ROM.',
@@ -457,35 +492,35 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
     guideModal: {
       title: 'Step-by-Step Guide',
       subtitle:
-        'How to patch your Pokémon Ruby or Sapphire ROM and use the native EV-IV screen.',
+        'How to patch your clean unmodified base Pokémon Ruby, Sapphire, or LeafGreen ROM and use the native EV-IV screen.',
       stepsHeading: 'How to patch',
       steps: [
         {
           num: '01',
-          title: 'Choose your edition (Ruby or Sapphire) & region',
-          body: 'Select Pokémon Ruby or Pokémon Sapphire first, then expand your language accordion: Spanish (AXVS/AXPS) or English (AXVE/AXPE).',
+          title: 'Choose your edition (Ruby, Sapphire, or LeafGreen) & region',
+          body: 'Select Pokémon Ruby (AXVS/AXVE), Pokémon Sapphire (AXPS/AXPE), or open the dedicated LeafGreen page (BPGS/BPGE), then expand your language accordion: Spanish or English.',
         },
         {
           num: '02',
-          title: 'Upload your clean .gba ROM',
-          body: 'Drop or select an unmodified ROM. The app verifies that it matches the open game edition and region automatically.',
+          title: 'Upload your clean unmodified base .gba ROM',
+          body: 'Drop or select a clean unmodified base ROM. The app verifies that it matches the open game edition and region automatically.',
         },
         {
           num: '03',
           title: 'Verify symbols & patch',
-          body: 'Check that the scan shows 22/22 READY, choose whether to censor Egg stats with "?" (still showing Hatch Steps), and tap Patch ROM.',
+          body: 'Check that the scan shows 22/22 READY (Ruby/Sapphire) or READY TO PATCH (29/29 on LeafGreen), choose whether to censor Egg stats with "?" (still showing Hatch Steps), and tap Patch.',
         },
         {
           num: '04',
           title: 'Download & play',
-          body: 'Download the patched .gba ROM (or .ips patch) and open it in My Boy!, mGBA, RetroArch, or VBA-M. Always keep a backup of your clean ROM.',
+          body: 'Download the patched .gba ROM (or .ips patch) and open it in My Boy!, mGBA, RetroArch, or VBA-M. Always keep a backup of your clean unmodified base ROM.',
         },
       ],
       controlsHeading: 'In-game controls',
       controls: [
         {
           keyLabel: 'Page 2 + A Button',
-          desc: 'On POKéMON SKILLS (EN) or HABIL. POKÉMON (ES), press A to view Base Stats, EVs, IVs, Nature, Happiness, and Hidden Power.',
+          desc: 'On POKéMON SKILLS (EN) or HABIL. POKÉMON (ES), the (A) EV-IV prompt appears at the top-right (red circle button in Ruby/Sapphire, slate pill in LeafGreen). Press A for Base Stats, EVs, IVs, Totals, Nature (+/-), Happiness, and Hidden Power.',
         },
         {
           keyLabel: 'Egg (Page 1) + A',
@@ -493,16 +528,32 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
         },
         {
           keyLabel: 'D-Pad Up / Down',
-          desc: 'Inside the EV-IV screen, switch directly to the previous or next Pokémon or Egg in your party without leaving.',
+          desc: 'Inside the EV-IV screen, switch directly to the previous or next Pokémon or Egg in your party or PC without leaving.',
         },
         {
           keyLabel: 'A or B Button',
-          desc: 'Smoothly closes the EV-IV screen and returns to the standard Summary Screen.',
+          desc: 'Instantly closes the EV-IV screen and returns to the standard Summary Screen with every sprite, color, and border intact.',
         },
       ],
       privacyNote:
-        'Everything runs 100% locally in your browser (PC or mobile). Your .gba file is never uploaded to any server.',
+        'Everything runs 100% locally in your browser (PC or mobile). Your .gba file is never uploaded to any server. Use the Preview button in the top bar anytime to see how each patched ROM looks beforehand.',
       closeBtn: 'Got it',
+    },
+    previewModal: {
+      title: 'Patched ROM Preview',
+      subtitle:
+        'Inspect how the native EV-IV screen looks in an emulator in Spanish or English before uploading your ROM.',
+      gameLabel: 'Edition',
+      gameHoenn: 'Ruby / Sapphire',
+      gameLeafGreen: 'LeafGreen',
+      romLangLabel: 'ROM language',
+      langEs: 'Spanish',
+      langEn: 'English',
+      hoennCaption:
+        'Ruby & Sapphire (AXVS / AXVE / AXPS / AXPE): native mint/gold overlay with the red circle (A) EV-IV prompt, original outer borders, BS/EV/IV table with Nature (+/-), Hidden Power, totals, and NAT/HAP below the name.',
+      leafGreenCaption:
+        'LeafGreen (BPGS / BPGE): keeps the POKéMON SKILLS bar with the EV-IV (A) badge, yellow-striped background, slate label pills, cream value boxes, and nature-colored IVs.',
+      closeBtn: 'Close',
     },
   },
 };

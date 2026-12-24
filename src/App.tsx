@@ -14,6 +14,7 @@ import {
   ChevronUp,
   Copy,
   Download,
+  Eye,
   FileCode2,
   Languages,
   Microscope,
@@ -41,6 +42,7 @@ import {
 import { disassembleThumb } from './lib/thumbDisassembler';
 import { CompactGbaPreview } from './components/CompactGbaPreview';
 import { LeafGreenMark, LeafGreenPage } from './components/LeafGreenPage';
+import { LeafGreenPreview } from './components/LeafGreenPreview';
 import { detectInitialUiLang, UI_COPY, UiLang } from './lib/i18n';
 
 interface RegionSlotState {
@@ -143,6 +145,9 @@ export default function App() {
   );
   const [activeEdition, setActiveEdition] = useState<GameEditionId>('RUBY');
   const [showGuide, setShowGuide] = useState(false);
+  const [showPreview, setShowPreview] = useState(false);
+  const [previewGame, setPreviewGame] = useState<'HOENN' | 'LEAFGREEN'>('HOENN');
+  const [previewLang, setPreviewLang] = useState<UiLang>(() => detectInitialUiLang());
   const [openAccordion, setOpenAccordion] = useState<RubyTargetId | null>(null);
   const [draggingRegion, setDraggingRegion] = useState<RubyTargetId | null>(null);
   const [copiedRegion, setCopiedRegion] = useState<RubyTargetId | null>(null);
@@ -179,13 +184,22 @@ export default function App() {
   }, [uiLang]);
 
   useEffect(() => {
-    if (!showGuide) return;
+    if (!showGuide && !showPreview) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setShowGuide(false);
+      if (e.key === 'Escape') {
+        setShowGuide(false);
+        setShowPreview(false);
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [showGuide]);
+  }, [showGuide, showPreview]);
+
+  const openPreviewModal = (defaultGame?: 'HOENN' | 'LEAFGREEN') => {
+    setPreviewGame(defaultGame ?? activePage);
+    setPreviewLang(uiLang);
+    setShowPreview(true);
+  };
 
   useEffect(() => {
     const onHashChange = () => {
@@ -455,6 +469,163 @@ export default function App() {
     </div>
   ) : null;
 
+  const previewTargetHoenn: RubyTargetId = isSapphireMode
+    ? previewLang === 'es'
+      ? 'AXPS'
+      : 'AXPE'
+    : previewLang === 'es'
+      ? 'AXVS'
+      : 'AXVE';
+
+  const previewModalNode = showPreview ? (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="preview-modal-title"
+      onClick={() => setShowPreview(false)}
+      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-[2px] flex items-center justify-center p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-2xl max-h-[90vh] flex flex-col bg-[#11161F] border border-[#283347] rounded-xl overflow-hidden shadow-2xl"
+      >
+        <div className="px-5 sm:px-6 py-4 border-b border-[#1E2635] flex items-start justify-between gap-4">
+          <div className="space-y-1">
+            <h2
+              id="preview-modal-title"
+              className="text-lg font-bold text-white tracking-tight"
+            >
+              {t.previewModal.title}
+            </h2>
+            <p className="text-xs text-[#8E9BB0] leading-relaxed">
+              {t.previewModal.subtitle}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowPreview(false)}
+            aria-label={t.previewModal.closeBtn}
+            className="w-9 h-9 rounded-lg flex items-center justify-center text-[#9BA8BE] hover:text-white hover:bg-[#1B2433] transition-colors cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="px-5 sm:px-6 py-4 overflow-y-auto space-y-4">
+          {/* Controls Row: Edition Switcher + ROM Language Toggle */}
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div
+              role="tablist"
+              aria-label={t.previewModal.gameLabel}
+              className="grid grid-cols-2 gap-1.5 p-1 bg-[#0B0F17] border border-[#1E2635] rounded-lg"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={previewGame === 'HOENN'}
+                onClick={() => setPreviewGame('HOENN')}
+                className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                  previewGame === 'HOENN'
+                    ? isSapphireMode
+                      ? 'bg-[#172642] text-white border border-[#3B82F6]/55'
+                      : 'bg-[#29131C] text-white border border-[#F43F5E]/55'
+                    : 'text-[#8E9BB0] hover:text-white border border-transparent'
+                }`}
+              >
+                <EditionGemMark edition={activeEdition} className="w-3.5 h-3.5 shrink-0" />
+                <span>{t.previewModal.gameHoenn}</span>
+              </button>
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={previewGame === 'LEAFGREEN'}
+                onClick={() => setPreviewGame('LEAFGREEN')}
+                className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                  previewGame === 'LEAFGREEN'
+                    ? 'bg-[#0F2922] text-white border border-[#10B981]/55'
+                    : 'text-[#8E9BB0] hover:text-white border border-transparent'
+                }`}
+              >
+                <LeafGreenMark className="w-3.5 h-3.5 shrink-0" />
+                <span>{t.previewModal.gameLeafGreen}</span>
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between sm:justify-end gap-2">
+              <span className="text-[11px] font-medium text-[#8E9BB0]">
+                {t.previewModal.romLangLabel}:
+              </span>
+              <div className="inline-flex p-1 bg-[#0B0F17] border border-[#1E2635] rounded-lg gap-1">
+                <button
+                  type="button"
+                  onClick={() => setPreviewLang('es')}
+                  className={`px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                    previewLang === 'es'
+                      ? 'bg-[#1E293B] text-white'
+                      : 'text-[#8E9BB0] hover:text-white'
+                  }`}
+                >
+                  {t.previewModal.langEs}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewLang('en')}
+                  className={`px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                    previewLang === 'en'
+                      ? 'bg-[#1E293B] text-white'
+                      : 'text-[#8E9BB0] hover:text-white'
+                  }`}
+                >
+                  {t.previewModal.langEn}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Interactive Emulator Preview */}
+          <div className="rounded-xl bg-[#090C11] border border-[#1E2635] p-3.5 sm:p-4 flex flex-col items-center">
+            <div className="w-full max-w-[440px]">
+              {previewGame === 'HOENN' ? (
+                <CompactGbaPreview
+                  key={`preview-hoenn-${previewTargetHoenn}`}
+                  target={previewTargetHoenn}
+                  uiLang={uiLang}
+                />
+              ) : (
+                <LeafGreenPreview
+                  key={`preview-lg-${previewLang}`}
+                  target={previewLang === 'es' ? 'BPGS' : 'BPGE'}
+                  uiLang={uiLang}
+                />
+              )}
+            </div>
+          </div>
+
+          <p className="text-xs text-[#9BA8BE] leading-relaxed">
+            {previewGame === 'HOENN'
+              ? t.previewModal.hoennCaption
+              : t.previewModal.leafGreenCaption}
+          </p>
+        </div>
+
+        <div className="px-5 sm:px-6 py-3.5 border-t border-[#1E2635] flex justify-end">
+          <button
+            type="button"
+            onClick={() => setShowPreview(false)}
+            className={`px-5 py-2.5 text-xs font-semibold text-white rounded-lg transition-colors cursor-pointer ${
+              previewGame === 'LEAFGREEN'
+                ? 'bg-[#059669] hover:bg-[#047857]'
+                : accentBtnBg
+            }`}
+          >
+            {t.previewModal.closeBtn}
+          </button>
+        </div>
+      </div>
+    </div>
+  ) : null;
+
   if (activePage === 'LEAFGREEN') {
     return (
       <>
@@ -463,8 +634,10 @@ export default function App() {
           onChangeUiLang={setUiLang}
           onBackToHoenn={navigateToHoenn}
           onOpenGuide={() => setShowGuide(true)}
+          onOpenPreview={() => openPreviewModal('LEAFGREEN')}
         />
         {guideModalNode}
+        {previewModalNode}
       </>
     );
   }
@@ -519,11 +692,23 @@ export default function App() {
             </span>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => openPreviewModal('HOENN')}
+              title={t.previewButton}
+              aria-label={t.previewButton}
+              className="inline-flex items-center gap-1 sm:gap-1.5 h-9 sm:h-10 px-2 sm:px-3.5 text-xs font-semibold text-[#E6ECF5] hover:text-white bg-[#131924] hover:bg-[#1B2433] border border-[#2A3548] hover:border-[#3E4E68] rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Eye className={`w-3.5 h-3.5 shrink-0 ${accentIconColor}`} />
+              <span className="sm:hidden">{t.previewButtonShort}</span>
+              <span className="hidden sm:inline">{t.previewButton}</span>
+            </button>
+
             <button
               type="button"
               onClick={() => setShowGuide(true)}
-              className="inline-flex items-center gap-1.5 h-10 px-3 sm:px-3.5 text-xs font-semibold text-[#E6ECF5] hover:text-white bg-[#131924] hover:bg-[#1B2433] border border-[#2A3548] hover:border-[#3E4E68] rounded-lg transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1 sm:gap-1.5 h-9 sm:h-10 px-2 sm:px-3.5 text-xs font-semibold text-[#E6ECF5] hover:text-white bg-[#131924] hover:bg-[#1B2433] border border-[#2A3548] hover:border-[#3E4E68] rounded-lg transition-colors cursor-pointer whitespace-nowrap"
             >
               <BookOpen className={`w-3.5 h-3.5 shrink-0 ${accentIconColor}`} />
               <span>{t.guideButton}</span>
@@ -532,7 +717,7 @@ export default function App() {
             <div className="relative flex items-center">
               <Languages
                 aria-hidden="true"
-                className="w-3.5 h-3.5 text-[#8E9BB0] absolute left-2.5 pointer-events-none"
+                className="w-3.5 h-3.5 text-[#8E9BB0] absolute left-2 sm:left-2.5 pointer-events-none"
               />
               <select
                 aria-label={t.langSelectLabel}
@@ -546,14 +731,14 @@ export default function App() {
                     AXPE: { ...prev.AXPE, errorMsg: null },
                   }));
                 }}
-                className="h-10 pl-8 pr-7 text-xs font-semibold text-[#E6ECF5] bg-[#131924] hover:bg-[#1B2433] border border-[#2A3548] hover:border-[#3E4E68] rounded-lg transition-colors cursor-pointer appearance-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F43F5E]"
+                className="h-9 sm:h-10 pl-7 sm:pl-8 pr-6 sm:pr-7 text-xs font-semibold text-[#E6ECF5] bg-[#131924] hover:bg-[#1B2433] border border-[#2A3548] hover:border-[#3E4E68] rounded-lg transition-colors cursor-pointer appearance-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F43F5E]"
               >
                 <option value="es">Español</option>
                 <option value="en">English</option>
               </select>
               <ChevronDown
                 aria-hidden="true"
-                className="w-3.5 h-3.5 text-[#8E9BB0] absolute right-2 pointer-events-none"
+                className="w-3.5 h-3.5 text-[#8E9BB0] absolute right-1.5 sm:right-2 pointer-events-none"
               />
             </div>
           </div>
@@ -1173,6 +1358,7 @@ export default function App() {
       </footer>
 
       {guideModalNode}
+      {previewModalNode}
     </div>
   );
 }

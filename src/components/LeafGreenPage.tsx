@@ -9,6 +9,7 @@ import {
   ChevronUp,
   Copy,
   Download,
+  Eye,
   FileCode2,
   Languages,
   Microscope,
@@ -116,6 +117,7 @@ interface LeafGreenPageProps {
   onChangeUiLang: (lang: UiLang) => void;
   onBackToHoenn: () => void;
   onOpenGuide: () => void;
+  onOpenPreview: () => void;
 }
 
 const LG_COPY = {
@@ -124,6 +126,9 @@ const LG_COPY = {
     bannerTitle: 'Pantalla de EV-IV',
     toolbarBrand: 'Verde Hoja EV-IV',
     backBtn: 'Rubí / Zafiro',
+    backBtnShort: 'R/Z',
+    previewBtn: 'Vista previa',
+    previewBtnShort: 'Previa',
     guideBtn: 'Guía',
     langSelectLabel: 'Idioma de la aplicación',
     prompt:
@@ -198,6 +203,9 @@ const LG_COPY = {
     bannerTitle: 'EV-IV Screen',
     toolbarBrand: 'LeafGreen EV-IV',
     backBtn: 'Ruby / Sapphire',
+    backBtnShort: 'R/S',
+    previewBtn: 'Preview',
+    previewBtnShort: 'Prev',
     guideBtn: 'Guide',
     langSelectLabel: 'Application language',
     prompt:
@@ -274,6 +282,7 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
   onChangeUiLang,
   onBackToHoenn,
   onOpenGuide,
+  onOpenPreview,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const uploadTargetRef = useRef<LeafGreenTargetId>('BPGS');
@@ -429,18 +438,21 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
 
       {/* STICKY TOOLBAR */}
       <header className="sticky top-0 z-30 border-y border-[#1C2D27] bg-[#0B0E14]/95 backdrop-blur-md">
-        <div className="max-w-[960px] mx-auto px-4 sm:px-6 h-14 sm:h-15 flex items-center justify-between gap-2 sm:gap-3">
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+        <div className="max-w-[960px] mx-auto px-3 sm:px-6 h-14 sm:h-15 flex items-center justify-between gap-1.5 sm:gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 shrink-0">
             <button
               type="button"
               onClick={onBackToHoenn}
-              className="inline-flex items-center gap-1.5 h-9 px-2.5 sm:px-3 text-xs font-semibold text-[#E6ECF5] hover:text-white bg-[#131924] hover:bg-[#1B2433] border border-[#2A3548] hover:border-[#3E4E68] rounded-lg transition-colors cursor-pointer shrink-0"
+              title={t.backBtn}
+              aria-label={t.backBtn}
+              className="inline-flex items-center gap-1 sm:gap-1.5 h-9 sm:h-10 px-2 sm:px-3 text-xs font-semibold text-[#E6ECF5] hover:text-white bg-[#131924] hover:bg-[#1B2433] border border-[#2A3548] hover:border-[#3E4E68] rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
-              <ArrowLeft className="w-3.5 h-3.5 text-[#FB7185]" />
-              <span>{t.backBtn}</span>
+              <ArrowLeft className="w-3.5 h-3.5 text-[#FB7185] shrink-0" />
+              <span className="sm:hidden">{t.backBtnShort}</span>
+              <span className="hidden sm:inline">{t.backBtn}</span>
             </button>
 
-            <div className="hidden sm:flex items-center gap-2 min-w-0">
+            <div className="hidden md:flex items-center gap-2 min-w-0">
               <LeafGreenMark className="w-4 h-4 shrink-0" />
               <span
                 className="text-sm sm:text-base font-bold tracking-tight text-white truncate"
@@ -451,11 +463,23 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={onOpenPreview}
+              title={t.previewBtn}
+              aria-label={t.previewBtn}
+              className="inline-flex items-center gap-1 sm:gap-1.5 h-9 sm:h-10 px-2 sm:px-3.5 text-xs font-semibold text-[#E6ECF5] hover:text-white bg-[#131924] hover:bg-[#1B2433] border border-[#2A3548] hover:border-[#3E4E68] rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Eye className="w-3.5 h-3.5 shrink-0 text-[#34D399]" />
+              <span className="sm:hidden">{t.previewBtnShort}</span>
+              <span className="hidden sm:inline">{t.previewBtn}</span>
+            </button>
+
             <button
               type="button"
               onClick={onOpenGuide}
-              className="inline-flex items-center gap-1.5 h-10 px-3 sm:px-3.5 text-xs font-semibold text-[#E6ECF5] hover:text-white bg-[#131924] hover:bg-[#1B2433] border border-[#2A3548] hover:border-[#3E4E68] rounded-lg transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1 sm:gap-1.5 h-9 sm:h-10 px-2 sm:px-3.5 text-xs font-semibold text-[#E6ECF5] hover:text-white bg-[#131924] hover:bg-[#1B2433] border border-[#2A3548] hover:border-[#3E4E68] rounded-lg transition-colors cursor-pointer whitespace-nowrap"
             >
               <BookOpen className="w-3.5 h-3.5 shrink-0 text-[#34D399]" />
               <span>{t.guideBtn}</span>
@@ -464,7 +488,7 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
             <div className="relative flex items-center">
               <Languages
                 aria-hidden="true"
-                className="w-3.5 h-3.5 text-[#8E9BB0] absolute left-2.5 pointer-events-none"
+                className="w-3.5 h-3.5 text-[#8E9BB0] absolute left-2 sm:left-2.5 pointer-events-none"
               />
               <select
                 aria-label={t.langSelectLabel}
@@ -476,14 +500,14 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
                     BPGE: { ...prev.BPGE, errorMsg: null },
                   }));
                 }}
-                className="h-10 pl-8 pr-7 text-xs font-semibold text-[#E6ECF5] bg-[#131924] hover:bg-[#1B2433] border border-[#2A3548] hover:border-[#3E4E68] rounded-lg transition-colors cursor-pointer appearance-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]"
+                className="h-9 sm:h-10 pl-7 sm:pl-8 pr-6 sm:pr-7 text-xs font-semibold text-[#E6ECF5] bg-[#131924] hover:bg-[#1B2433] border border-[#2A3548] hover:border-[#3E4E68] rounded-lg transition-colors cursor-pointer appearance-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]"
               >
                 <option value="es">Español</option>
                 <option value="en">English</option>
               </select>
               <ChevronDown
                 aria-hidden="true"
-                className="w-3.5 h-3.5 text-[#8E9BB0] absolute right-2 pointer-events-none"
+                className="w-3.5 h-3.5 text-[#8E9BB0] absolute right-1.5 sm:right-2 pointer-events-none"
               />
             </div>
           </div>

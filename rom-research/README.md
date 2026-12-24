@@ -13,7 +13,7 @@
 | [`02-thumb1-patching-guide.md`](./02-thumb1-patching-guide.md) | Referencia del ensamblador **ARM7TDMI Thumb-1**: veneers de salto, alineamiento a 4 bytes, literal pools, convención de registros, fórmulas exactas de Gen 3 y formato IPS. |
 | [`tools/rom-dissector-cli.mjs`](./tools/rom-dissector-cli.mjs) | Script CLI para analizar cualquier ROM base limpia `.gba` desde terminal sin abrir el navegador y generar su `.txt` de disección. |
 | [`tools/verify-patch-build.mjs`](./tools/verify-patch-build.mjs) | Script de verificación sintética (*dry-run*) para Verde Hoja (`BPGS`/`BPGE`): valida ensamblado Thumb-1, grafo CFG y formato `.ips`. |
-| [`tools/verify-ruby-patch-build.mjs`](./tools/verify-ruby-patch-build.mjs) | Script de verificación sintética (*dry-run*) para Rubí y Zafiro (`AXVS`/`AXVE`/`AXPS`/`AXPE`): valida los 3 trampolines, el ensamblado BG0 + Paleta 13 y el grafo CFG completo. |
+| [`tools/verify-ruby-patch-build.mjs`](./tools/verify-ruby-patch-build.mjs) | Script de verificación sintética (*dry-run*) para Rubí y Zafiro (`AXVS`/`AXVE`/`AXPS`/`AXPE`): valida los 3 trampolines, el ensamblado BG0 + Paleta 11 y el grafo CFG completo. |
 
 ---
 
@@ -132,7 +132,7 @@ Antes de entregar un parcheador a la interfaz:
    node rom-research/tools/rom-dissector-cli.mjs "ruta/a/tu_rom.gba"
    ```
 2. **Comprueba qué motor usa:**
-   - **Pokémon Rojo Fuego (`BPRS` / `BPRE`):** usa exactamente el mismo motor `pokefirered` que Verde Hoja (`leafGreenRomEngine.ts` + `leafGreenPatcher.ts`). Solo habría que permitir los códigos `BPRS`/`BPRE` en un perfil aislado y comprobar que los 25/25 símbolos resuelven en verde.
+   - **Pokémon Rojo Fuego (`BPRS` / `BPRE`):** usa exactamente el mismo motor `pokefirered` que Verde Hoja (`leafGreenRomEngine.ts` + `leafGreenPatcher.ts`). Solo habría que permitir los códigos `BPRS`/`BPRE` en un perfil aislado y comprobar que los 29/29 símbolos resuelven en verde.
    - **Pokémon Esmeralda (`BPES` / `BPEE`):** usa `pokeemerald`, que mezcla la estructura de Hoenn con la API moderna de ventanas BG0 de `pokefirered`. Requerirá su propio módulo aislado (`emeraldRomEngine.ts` + `emeraldPatcher.ts`) siguiendo la misma metodología `v1 → v5` documentada aquí.
 3. **Ejecuta la verificación sintética** antes de abrir PR o desplegar:
    ```bash
