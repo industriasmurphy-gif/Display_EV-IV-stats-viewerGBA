@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { RubyTargetId } from '../lib/gbaRomEngine';
 import { UI_COPY, UiLang } from '../lib/i18n';
 
-export type NativePreviewView = 'page2' | 'window' | 'egg';
+export type NativePreviewView = 'page2' | 'window' | 'egg' | 'repel';
 
 interface CompactGbaPreviewProps {
   target: RubyTargetId;
@@ -147,6 +147,8 @@ const REAL_PREVIEW_ASSETS = {
     '/assets/aistudio/Pokemon_-_Ruby_Version__USA__Europe___Rev_2__EV_IV_A_AXVE_1798086745033_c9dd5128.png',
   esWindow: '/assets/aistudio/1798081013557_2c50824b.jpg',
   esPage2: '/assets/aistudio/1798081470426_b527f316.jpg',
+  esRepel:
+    '/assets/aistudio/Pokemon_-_Edicion_Rubi__Spain___Rev_1__EV_IV_A_AXVS_1798131605157_e58a1157.png',
 } as const;
 
 export const CompactGbaPreview: React.FC<CompactGbaPreviewProps> = ({
@@ -165,7 +167,9 @@ export const CompactGbaPreview: React.FC<CompactGbaPreviewProps> = ({
         : REAL_PREVIEW_ASSETS.enWindow
       : view === 'page2' && isES
         ? REAL_PREVIEW_ASSETS.esPage2
-        : null;
+        : view === 'repel' && isES
+          ? REAL_PREVIEW_ASSETS.esRepel
+          : null;
 
   useEffect(() => {
     if (staticPreviewSrc) return;
@@ -174,6 +178,72 @@ export const CompactGbaPreview: React.FC<CompactGbaPreviewProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.imageSmoothingEnabled = false;
+
+    if (view === 'repel') {
+      // English Ruby/Sapphire Overworld + Native Repel Warning Dialog + YES/NO Box
+      ctx.fillStyle = '#78C8A0';
+      ctx.fillRect(0, 0, 240, 160);
+      // Grass texture dots
+      ctx.fillStyle = '#60B088';
+      for (let gx = 4; gx < 240; gx += 12) {
+        for (let gy = 4; gy < 112; gy += 12) {
+          ctx.fillRect(gx, gy, 2, 2);
+          ctx.fillRect(gx + 6, gy + 6, 2, 2);
+        }
+      }
+      // Sandy path
+      ctx.fillStyle = '#DFC888';
+      ctx.fillRect(0, 68, 178, 34);
+      ctx.fillRect(142, 0, 36, 110);
+      ctx.fillStyle = '#C8B070';
+      for (let px = 8; px < 172; px += 16) {
+        ctx.fillRect(px, 76, 3, 2);
+        ctx.fillRect(px + 8, 90, 3, 2);
+      }
+      // Mini Pokémon Center silhouette
+      ctx.fillStyle = '#E05048';
+      ctx.fillRect(50, 10, 62, 24);
+      ctx.fillStyle = '#F07860';
+      ctx.fillRect(54, 12, 54, 18);
+      ctx.fillStyle = '#E8ECF4';
+      ctx.fillRect(52, 34, 58, 28);
+      ctx.fillStyle = '#58A0E8';
+      ctx.fillRect(62, 42, 16, 20);
+      ctx.fillStyle = '#D83838';
+      ctx.fillRect(75, 16, 12, 12);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(78, 19, 6, 6);
+      // Player sprite on path
+      ctx.fillStyle = '#D83838';
+      ctx.fillRect(114, 68, 10, 6);
+      ctx.fillStyle = '#F8D0A8';
+      ctx.fillRect(115, 74, 8, 5);
+      ctx.fillStyle = '#E84838';
+      ctx.fillRect(114, 79, 10, 6);
+      ctx.fillStyle = '#384868';
+      ctx.fillRect(115, 85, 8, 5);
+
+      // Native Floating YES / NO Window (right side above dialog)
+      drawRoundedBox(ctx, 161, 64, 54, 46, '#383040');
+      drawRoundedBox(ctx, 163, 66, 50, 42, '#9890A8');
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(166, 69, 44, 36);
+      // Red selection border around YES
+      ctx.strokeStyle = '#F04040';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(167.5, 70.5, 41, 16);
+      drawText(ctx, 'YES', 172, 74, '#383838', '#D8D8D8', 8);
+      drawText(ctx, 'NO', 172, 91, '#383838', '#D8D8D8', 8);
+
+      // Native Ruby/Sapphire Bottom Message Box
+      drawRoundedBox(ctx, 4, 114, 232, 42, '#58A0E0');
+      drawRoundedBox(ctx, 6, 116, 228, 38, '#A0D0F8');
+      drawRoundedBox(ctx, 8, 118, 224, 34, '#FFFFFF');
+      drawText(ctx, '(!)', 16, 123, '#2860E0', '#C0D0F0', 8);
+      drawText(ctx, "REPEL's effect wore off.", 38, 123, '#E82020', '#F8C0C0', 8);
+      drawText(ctx, 'Use another REPEL?', 16, 137, '#E82020', '#F8C0C0', 8);
+      return;
+    }
 
     const isEggView = view === 'egg';
 
@@ -395,11 +465,13 @@ export const CompactGbaPreview: React.FC<CompactGbaPreviewProps> = ({
             <img
               src={staticPreviewSrc}
               alt={
-                isES
-                  ? view === 'page2'
-                    ? 'Vista previa Página 2 en español con botón (A) EV-IV'
-                    : 'Vista previa pantalla EV-IV en español'
-                  : 'English Ruby EV-IV screen preview'
+                view === 'repel'
+                  ? 'Vista previa aviso de Repelente reutilizable Sí / No en Pokémon Rubí en español'
+                  : isES
+                    ? view === 'page2'
+                      ? 'Vista previa Página 2 en español con botón (A) EV-IV'
+                      : 'Vista previa pantalla EV-IV en español'
+                    : 'English Ruby EV-IV screen preview'
               }
               className="gba-pixel-canvas w-full h-full block object-cover"
             />
@@ -414,8 +486,9 @@ export const CompactGbaPreview: React.FC<CompactGbaPreviewProps> = ({
         </div>
       </div>
 
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         <button
+          type="button"
           onClick={() => setView('page2')}
           className={`px-2 py-2 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
             view === 'page2'
@@ -426,6 +499,7 @@ export const CompactGbaPreview: React.FC<CompactGbaPreviewProps> = ({
           {tabs.page2}
         </button>
         <button
+          type="button"
           onClick={() => setView('window')}
           className={`px-2 py-2 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
             view === 'window'
@@ -436,6 +510,7 @@ export const CompactGbaPreview: React.FC<CompactGbaPreviewProps> = ({
           {tabs.pokemon}
         </button>
         <button
+          type="button"
           onClick={() => setView('egg')}
           className={`px-2 py-2 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
             view === 'egg'
@@ -444,6 +519,17 @@ export const CompactGbaPreview: React.FC<CompactGbaPreviewProps> = ({
           }`}
         >
           {tabs.egg}
+        </button>
+        <button
+          type="button"
+          onClick={() => setView('repel')}
+          className={`px-2 py-2 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
+            view === 'repel'
+              ? 'bg-[#D92D4B] border-[#D92D4B] text-white'
+              : 'bg-[#121720] border-[#252E3E] text-[#9BA8BE] hover:text-white'
+          }`}
+        >
+          {tabs.repel}
         </button>
       </div>
     </div>

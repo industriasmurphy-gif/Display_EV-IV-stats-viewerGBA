@@ -97,6 +97,7 @@ export interface UiCopy {
     page2: string;
     pokemon: string;
     egg: string;
+    repel: string;
   };
   errors: {
     invalidSize: string;
@@ -205,6 +206,7 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
       page2: 'Página 2',
       pokemon: 'Pokémon (A)',
       egg: 'Huevo (A)',
+      repel: 'Repelente',
     },
     errors: {
       invalidSize:
@@ -423,6 +425,7 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
       page2: 'Page 2',
       pokemon: 'Pokémon (A)',
       egg: 'Egg (A)',
+      repel: 'Repel',
     },
     errors: {
       invalidSize:
