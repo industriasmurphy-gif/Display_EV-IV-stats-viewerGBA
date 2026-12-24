@@ -134,7 +134,7 @@ const LG_COPY = {
     scanning: (label: string) => `Analizando ROM ${label}...`,
     dropTitle: (code: string) => `Coloca aquí tu ROM base limpia ${code} (.gba)`,
     dropHint: (code: string) =>
-      `Acepta archivos ${code} sin modificación (16 MB). Verifica automáticamente las 27 rutinas y punteros nativos de Verde Hoja antes de parchar.`,
+      `Acepta archivos ${code} sin modificación (16 MB). Verifica automáticamente las 29 rutinas y punteros nativos de Verde Hoja antes de parchar.`,
     selectBtn: (code: string) => `Seleccionar ROM ${code} (.gba)`,
     checkTitle: (label: string) => `Verificación nativa · ${label}`,
     patchReady: 'LISTO PARA PARCHAR',
@@ -157,7 +157,7 @@ const LG_COPY = {
     downloadTxt: 'Descargar .txt',
     previewTitle: 'Vista previa en emulador (Verde Hoja)',
     previewDesc:
-      'Usa únicamente ventanas nativas BG0, Paleta 7 (fondo blanco limpio) y fuente nativa del juego. Oculta las barras PS/EXP mientras está abierto.',
+      'Usa ventanas nativas BG0, Paleta 14 con rayas amarillas nativas, badges redondeados, cajas crema e IVs coloreados según Naturaleza.',
     dissectorTitle: 'Detalle técnico binario (pokefirered Thumb-1)',
     footer:
       '100 % local en tu navegador · Página aparte para Pokémon Verde Hoja (BPGS / BPGE) · Sin tocar Rubí ni Zafiro',
@@ -180,7 +180,7 @@ const LG_COPY = {
         revisions: 'España · Rev 0 / Rev 1',
         status: 'Parcheador activo',
         description:
-          'Bloque dedicado para Pokémon Edición Verde Hoja en español (BPGS). Inyecta el visor (A) EV-IV usando ventanas nativas BG0, Paleta 7 y tablas nativas de Naturaleza y Tipo.',
+          'Bloque dedicado para Pokémon Edición Verde Hoja en español (BPGS). Inyecta el visor (A) EV-IV con diseño nativo amarillo a rayas, badges y tablas nativas de Naturaleza y Tipo.',
       },
       BPGE: {
         code: 'BPGE' as LeafGreenTargetId,
@@ -189,7 +189,7 @@ const LG_COPY = {
         revisions: 'USA / Europe · Rev 0 / Rev 1',
         status: 'Parcheador activo',
         description:
-          'Bloque dedicado para Pokémon LeafGreen en inglés (BPGE). Escanea dinámicamente las 27 rutinas pokefirered y aplica el visor (A) EV-IV sin tocar Rubí ni Zafiro.',
+          'Bloque dedicado para Pokémon LeafGreen en inglés (BPGE). Escanea dinámicamente las 29 rutinas pokefirered y aplica el visor (A) EV-IV sin tocar Rubí ni Zafiro.',
       },
     },
   },
@@ -208,7 +208,7 @@ const LG_COPY = {
     scanning: (label: string) => `Analyzing ${label} ROM...`,
     dropTitle: (code: string) => `Drop your clean base ${code} ROM here (.gba)`,
     dropHint: (code: string) =>
-      `Accepts clean unmodified ${code} ROMs (16 MB). Dynamically verifies all 27 native LeafGreen routines and pointers before patching.`,
+      `Accepts clean unmodified ${code} ROMs (16 MB). Dynamically verifies all 29 native LeafGreen routines and pointers before patching.`,
     selectBtn: (code: string) => `Select ${code} ROM (.gba)`,
     checkTitle: (label: string) => `Native verification · ${label}`,
     patchReady: 'READY TO PATCH',
@@ -231,7 +231,7 @@ const LG_COPY = {
     downloadTxt: 'Download .txt',
     previewTitle: 'Emulator preview (LeafGreen)',
     previewDesc:
-      'Uses only native BG0 windows, Palette 7 (crisp white card), and in-game small font while cleanly hiding HP/EXP bar sprites.',
+      'Uses native BG0 windows, custom Palette 14 with LeafGreen yellow stripes, slate pill badges, cream value boxes, and nature-colored IVs.',
     dissectorTitle: 'Binary technical breakdown (pokefirered Thumb-1)',
     footer:
       '100% local in your browser · Dedicated Pokémon LeafGreen page (BPGS / BPGE) · Ruby & Sapphire untouched',
@@ -254,7 +254,7 @@ const LG_COPY = {
         revisions: 'Spain · Rev 0 / Rev 1',
         status: 'Patcher active',
         description:
-          'Dedicated profile for Spanish Pokémon LeafGreen (BPGS). Injects the native (A) EV-IV viewer using BG0 windows, Palette 7, and native Nature/Type tables.',
+          'Dedicated profile for Spanish Pokémon LeafGreen (BPGS). Injects the native (A) EV-IV viewer with authentic yellow-striped cards, pill badges, and native Nature/Type tables.',
       },
       BPGE: {
         code: 'BPGE' as LeafGreenTargetId,
@@ -263,7 +263,7 @@ const LG_COPY = {
         revisions: 'USA / Europe · Rev 0 / Rev 1',
         status: 'Patcher active',
         description:
-          'Dedicated profile for English Pokémon LeafGreen (BPGE). Dynamically scans all 27 pokefirered routines and injects the (A) EV-IV viewer in complete isolation.',
+          'Dedicated profile for English Pokémon LeafGreen (BPGE). Dynamically scans all 29 pokefirered routines and injects the (A) EV-IV viewer in complete isolation.',
       },
     },
   },
@@ -278,7 +278,7 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const uploadTargetRef = useRef<LeafGreenTargetId>('BPGS');
 
-  const [openAccordion, setOpenAccordion] = useState<LeafGreenTargetId | null>('BPGS');
+  const [openAccordion, setOpenAccordion] = useState<LeafGreenTargetId | null>(null);
   const [draggingRegion, setDraggingRegion] = useState<LeafGreenTargetId | null>(null);
   const [copiedRegion, setCopiedRegion] = useState<LeafGreenTargetId | null>(null);
   const [slots, setSlots] = useState<Record<LeafGreenTargetId, LeafGreenSlotState>>({
@@ -510,10 +510,11 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
                   { name: 'gTypeNames (7-byte FRLG)', addr: sym.gTypeNames },
                   { name: 'GetMonData / ConvInt / PlaySE', addr: sym.getMonData && sym.convertIntToDecimalString && sym.playSE ? sym.getMonData : 0 },
                   { name: 'AddTextPrinterParameterized3', addr: sym.addTextPrinter3 },
-                  { name: 'BG0 Window API (Add/Rem/Fill/Copy)', addr: sym.addWindow && sym.removeWindow && sym.fillWindowPixelBuffer && sym.copyWindowToVram && sym.putWindowTilemap && sym.clearWindowTilemap ? sym.addWindow : 0 },
-                  { name: 'BG0 Tilemap (FillBg0 + Schedule)', addr: sym.fillBgTilemapBufferRect0 && sym.scheduleBgCopyTilemapToVram ? sym.fillBgTilemapBufferRect0 : 0 },
+                  { name: 'BG0 Window API (Add/Rem/Fill/Rect/Copy)', addr: sym.addWindow && sym.removeWindow && sym.fillWindowPixelBuffer && sym.fillWindowPixelRect && sym.copyWindowToVram && sym.putWindowTilemap && sym.clearWindowTilemap ? sym.addWindow : 0 },
+                  { name: 'BG0 Tilemap + Palette 14 (LoadPalette)', addr: sym.fillBgTilemapBufferRect0 && sym.scheduleBgCopyTilemapToVram && sym.loadPalette ? sym.loadPalette : 0 },
                   { name: 'HP/EXP Bar OAM Sprites', addr: sym.sHpBarSpritesPtr && sym.sExpBarSpritesPtr ? sym.sHpBarSpritesPtr : 0 },
                   { name: 'Task_HandleInput + Button A Hook', addr: sym.buttonAHookAddr && sym.taskHandleInputExitAddr ? sym.buttonAHookAddr : 0 },
+                  { name: 'Page 2 EV-IV (A) Badge (PrintControls)', addr: sym.printControlsTailAddr },
                 ]
               : [];
 

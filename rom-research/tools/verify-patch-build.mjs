@@ -67,10 +67,13 @@ const baseAnalysis = {
     putWindowTilemap: 0x08003F0C,
     clearWindowTilemap: 0x08004024,
     fillWindowPixelBuffer: 0x080043C8,
+    fillWindowPixelRect: 0x080042E4,
+    loadPalette: 0x08070424,
     fillBgTilemapBufferRect0: 0x08002450,
     scheduleBgCopyTilemapToVram: 0x080020B8,
     buttonAHookAddr: 0x08134BF2,
     taskHandleInputExitAddr: 0x08134D3A,
+    printControlsTailAddr: 0x08136FD8,
   },
   diagnosticSummary: '',
   rawRom: rom,
@@ -78,8 +81,22 @@ const baseAnalysis = {
 
 for (const target of ['BPGS', 'BPGE']) {
   for (const censorEggIv of [false, true]) {
+    // Test 2-byte-aligned HookA + 4-byte-aligned CtrlTail on BPGS,
+    // and 4-byte-aligned HookA + 2-byte-aligned CtrlTail on BPGE to cover all veneer branches!
+    const hookAddr = target === 'BPGS' ? 0x08134BF2 : 0x08134BF0;
+    const ctrlAddr = target === 'BPGS' ? 0x08136FD8 : 0x08136FDA;
+    const analysis = {
+      ...baseAnalysis,
+      target,
+      header: { ...baseAnalysis.header, gameCode: target, detectedTarget: target },
+      symbols: {
+        ...baseAnalysis.symbols,
+        buttonAHookAddr: hookAddr,
+        printControlsTailAddr: ctrlAddr,
+      },
+    };
     const res = buildLeafGreenPatch(
-      { ...baseAnalysis, target },
+      analysis,
       { target, freeSpaceAddress: 0x087104DC, censorEggIv }
     );
 
@@ -99,9 +116,14 @@ for (const target of ['BPGS', 'BPGE']) {
     for (let a = base; a < base + 0x100; a += 2) {
       if (u16(a) === 0xb5f0) { modalEntry = a; break; }
     }
+    // Extract PrintControlsTailHook entry from the 12-byte veneer (word at +4 if 4B-aligned, +6 if 2B-aligned)
+    const ctrlWordOff = (ctrlAddr - 0x08000000) + ((ctrlAddr & 2) === 0 ? 4 : 6);
+    const ctrlTarget = (
+      (pr[ctrlWordOff] | (pr[ctrlWordOff + 1] << 8) | (pr[ctrlWordOff + 2] << 16) | (pr[ctrlWordOff + 3] << 24)) >>> 0
+    ) & ~1;
     const visited = new Set();
     const poolWords = new Set();
-    const queue = [base, modalEntry].filter(Boolean);
+    const queue = [base, modalEntry, ctrlTarget].filter(Boolean);
     while (queue.length) {
       const pc = queue.shift();
       if (visited.has(pc) || pc < base || pc >= end) continue;
@@ -145,9 +167,11 @@ for (const target of ['BPGS', 'BPGE']) {
       '| crc32=' + res.patchedCrc32
     );
 
-    if (target === 'BPGS' && !censorEggIv) {
-      const hookDis = disassembleThumb(res.patchedRom, 0x134BF2, 3);
-      console.log('     Hook veneer:', hookDis.map((i) => i.mnemonic + ' ' + i.operands).join(' ; '));
+    if (!censorEggIv) {
+      const hookDis = disassembleThumb(res.patchedRom, hookAddr - 0x08000000, (hookAddr & 2) ? 3 : 2);
+      console.log('     HookA veneer:', hookDis.map((i) => i.mnemonic + ' ' + i.operands).join(' ; '));
+      const ctrlDis = disassembleThumb(res.patchedRom, ctrlAddr - 0x08000000, (ctrlAddr & 2) ? 3 : 2);
+      console.log('     CtrlTail veneer:', ctrlDis.map((i) => i.mnemonic + ' ' + i.operands).join(' ; '), '-> 0x' + ctrlTarget.toString(16));
     }
   }
 }

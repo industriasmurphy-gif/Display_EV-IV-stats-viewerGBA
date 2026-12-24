@@ -70,6 +70,8 @@ export interface NativeWindowSymbols {
   gMain: number;
   gTasks: number;
   gPaletteFade: number;
+  gPlttBufferUnfaded: number;
+  gPlttBufferFaded: number;
   eSummaryScreenData: number;
   summaryHandleInput: number;
   summaryPrintSkills: number;
@@ -395,6 +397,8 @@ function createEmptyNativeSymbols(): NativeWindowSymbols {
     gMain: 0,
     gTasks: 0,
     gPaletteFade: 0,
+    gPlttBufferUnfaded: 0,
+    gPlttBufferFaded: 0,
     eSummaryScreenData: 0,
     summaryHandleInput: 0,
     summaryPrintSkills: 0,
@@ -1225,6 +1229,44 @@ export function analyzeGbaRom(
     }
   }
 
+  // Dynamically resolve gPlttBufferUnfaded & gPlttBufferFaded from palette.o (2 EWRAM buffers 0x400 bytes apart)
+  let gPlttBufferUnfadedAddr = 0;
+  let gPlttBufferFadedAddr = 0;
+  const palScanStart = 0x06c000;
+  const palScanEnd = Math.min(bytes.length - 0x60, 0x07a000);
+  for (let off = palScanStart; off < palScanEnd && !gPlttBufferUnfadedAddr; off += 2) {
+    const p0 = bytes[off] | (bytes[off + 1] << 8);
+    if ((p0 & 0xff00) !== 0xb500) continue;
+    const p1 = bytes[off + 2] | (bytes[off + 3] << 8);
+    if ((p1 & 0xff80) === 0xb080) continue; // skip FillPalette (uses sub sp)
+    const ewramLits: number[] = [];
+    for (let cur = off + 2; cur < off + 0x58 && cur + 2 <= bytes.length; cur += 2) {
+      const w = bytes[cur] | (bytes[cur + 1] << 8);
+      if ((w & 0xf800) === 0x4800) {
+        const pv = readLdrPoolAt(cur);
+        if (pv && pv >= 0x0202c000 && pv <= 0x02030000 && !ewramLits.includes(pv)) {
+          ewramLits.push(pv);
+        }
+      }
+      if ((w & 0xff87) === 0x4700 || (w & 0xff00) === 0xbd00) break;
+    }
+    for (let i = 0; i < ewramLits.length && !gPlttBufferUnfadedAddr; i++) {
+      for (let j = i + 1; j < ewramLits.length; j++) {
+        const lo = Math.min(ewramLits[i], ewramLits[j]);
+        const hi = Math.max(ewramLits[i], ewramLits[j]);
+        if (hi - lo === 0x400 && (!gPaletteFadeAddr || hi < gPaletteFadeAddr)) {
+          gPlttBufferUnfadedAddr = lo;
+          gPlttBufferFadedAddr = hi;
+          break;
+        }
+      }
+    }
+  }
+  if (!gPlttBufferUnfadedAddr && gPaletteFadeAddr) {
+    gPlttBufferUnfadedAddr = (gPaletteFadeAddr - 0x800) >>> 0;
+    gPlttBufferFadedAddr = (gPaletteFadeAddr - 0x400) >>> 0;
+  }
+
   const baseStatsSym = symbols.find((s) => s.id === 'gBaseStats')!;
   const natureStatSym = symbols.find((s) => s.id === 'gNatureStatTable')!;
   const getMonSym = symbols.find((s) => s.id === 'GetMonData')!;
@@ -1240,6 +1282,8 @@ export function analyzeGbaRom(
     gMain: detectedGMainAddr ?? 0,
     gTasks: gTasksAddr,
     gPaletteFade: gPaletteFadeAddr,
+    gPlttBufferUnfaded: gPlttBufferUnfadedAddr,
+    gPlttBufferFaded: gPlttBufferFadedAddr,
     eSummaryScreenData: eSummaryScreenDataAddr,
     summaryHandleInput,
     summaryPrintSkills: bestCandidate ? bestCandidate.prologueAddr : 0,
@@ -1257,7 +1301,14 @@ export function analyzeGbaRom(
   };
 
   const missingNative = Object.entries(nativeMap)
-    .filter(([key, val]) => key !== 'playSE' && key !== 'summaryChangeMon' && !val)
+    .filter(
+      ([key, val]) =>
+        key !== 'playSE' &&
+        key !== 'summaryChangeMon' &&
+        key !== 'gPlttBufferUnfaded' &&
+        key !== 'gPlttBufferFaded' &&
+        !val
+    )
     .map(([key]) => key);
 
   const nativeSymbols: NativeWindowSymbols = {

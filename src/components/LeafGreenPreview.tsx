@@ -30,29 +30,76 @@ function drawText(
   ctx.fillText(text, Math.round(x), Math.round(y));
 }
 
-function drawBulbasaurSprite(ctx: CanvasRenderingContext2D, cx: number, cy: number) {
-  // Bulb on back
-  ctx.fillStyle = '#2E8B57';
-  ctx.fillRect(cx - 4, cy - 19, 14, 11);
-  ctx.fillStyle = '#3CB371';
-  ctx.fillRect(cx - 2, cy - 22, 10, 8);
-  // Teal body & head
-  ctx.fillStyle = '#48B8A8';
-  ctx.fillRect(cx - 12, cy - 10, 22, 16);
-  ctx.fillRect(cx - 14, cy - 7, 10, 11);
-  // Darker teal spots
-  ctx.fillStyle = '#227068';
-  ctx.fillRect(cx - 2, cy - 6, 4, 4);
-  ctx.fillRect(cx + 4, cy - 2, 4, 4);
-  // Red eye
-  ctx.fillStyle = '#D93838';
-  ctx.fillRect(cx - 11, cy - 4, 3, 3);
+function fillYellowStripes(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number
+) {
+  ctx.fillStyle = '#FFEB7B';
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = '#FFD35A';
+  for (let row = 1; row < h; row += 2) {
+    ctx.fillRect(x, y + row, w, 1);
+  }
+}
+
+function drawRoundedBox(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  color: string
+) {
+  ctx.fillStyle = color;
+  ctx.fillRect(x + 1, y, w - 2, h);
+  ctx.fillRect(x, y + 1, w, h - 2);
+}
+
+function drawPillBadge(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  color = '#7B8294'
+) {
+  ctx.fillStyle = color;
+  ctx.fillRect(x + 2, y, w - 4, h);
+  ctx.fillRect(x + 1, y + 1, w - 2, h - 2);
+  ctx.fillRect(x, y + 2, w, h - 4);
+}
+
+function drawCharmanderSprite(ctx: CanvasRenderingContext2D, cx: number, cy: number) {
+  // Tail flame
+  ctx.fillStyle = '#F97316';
+  ctx.fillRect(cx - 22, cy - 12, 7, 10);
+  ctx.fillStyle = '#FACC15';
+  ctx.fillRect(cx - 20, cy - 9, 4, 6);
+  // Tail
+  ctx.fillStyle = '#E86A33';
+  ctx.fillRect(cx - 17, cy - 2, 7, 6);
+  ctx.fillRect(cx - 12, cy + 2, 7, 6);
+  // Head & body
+  ctx.fillStyle = '#F07838';
+  ctx.fillRect(cx - 6, cy - 16, 13, 12);
+  ctx.fillRect(cx - 8, cy - 4, 16, 16);
+  // Cream belly
+  ctx.fillStyle = '#FDE68A';
+  ctx.fillRect(cx - 3, cy - 1, 9, 12);
+  // Eye
+  ctx.fillStyle = '#1E3A5F';
+  ctx.fillRect(cx + 1, cy - 12, 3, 4);
   ctx.fillStyle = '#FFFFFF';
-  ctx.fillRect(cx - 11, cy - 4, 1, 1);
-  // Legs
-  ctx.fillStyle = '#389E90';
-  ctx.fillRect(cx - 10, cy + 6, 5, 7);
-  ctx.fillRect(cx + 3, cy + 6, 5, 7);
+  ctx.fillRect(cx + 1, cy - 12, 1, 1);
+  // Arms & legs
+  ctx.fillStyle = '#E86A33';
+  ctx.fillRect(cx - 11, cy - 2, 4, 5);
+  ctx.fillRect(cx + 7, cy - 2, 4, 5);
+  ctx.fillRect(cx - 7, cy + 12, 5, 6);
+  ctx.fillRect(cx + 3, cy + 12, 5, 6);
 }
 
 function drawEggSprite(ctx: CanvasRenderingContext2D, cx: number, cy: number) {
@@ -88,6 +135,78 @@ function drawPokeballIcon(ctx: CanvasRenderingContext2D, x: number, y: number) {
   ctx.fillRect(x + 5, y + 5, 2, 2);
 }
 
+function drawLeafGreenChrome(
+  ctx: CanvasRenderingContext2D,
+  isES: boolean,
+  isEgg: boolean
+) {
+  // Authentic LeafGreen top blue + beige header bar (y=0..16)
+  ctx.fillStyle = '#0878C0';
+  ctx.fillRect(0, 0, 240, 16);
+  ctx.fillStyle = '#68B8C8';
+  ctx.fillRect(126, 0, 24, 16);
+  ctx.fillStyle = '#E0D098';
+  ctx.fillRect(0, 0, 130, 16);
+  drawText(
+    ctx,
+    isES ? 'HABIL. POKÉMON' : 'POKEMON SKILLS',
+    4,
+    4,
+    '#FFFFFF',
+    '#605848',
+    8
+  );
+  // Page dots
+  ctx.fillStyle = '#A89860';
+  ctx.fillRect(105, 5, 6, 7);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(121, 5, 6, 7);
+  ctx.fillStyle = '#084888';
+  ctx.fillRect(137, 5, 6, 7);
+
+  // Page 2 top-bar visual pill badge "EV-IV (A)" next to +PÁG.
+  if (!isEgg) {
+    drawPillBadge(ctx, 153, 1, 51, 13, '#636163');
+    drawRoundedBox(ctx, 154, 2, 49, 11, '#9EA4AC');
+    drawText(ctx, 'EV-IV (A)', 179, 4, '#FFFBFF', '#636163', 7, 'center');
+  }
+
+  drawText(ctx, isES ? '+PÁG.' : '+PAGE', 208, 4, '#FFFFFF', '#084878', 8);
+
+  // Left lavender Pokémon portrait card (x=0..120, y=16..104)
+  ctx.fillStyle = '#686878';
+  ctx.fillRect(0, 16, 120, 88);
+  ctx.fillStyle = '#C8A8E8';
+  ctx.fillRect(2, 18, 116, 80);
+  drawText(
+    ctx,
+    isEgg ? (isES ? 'HUEVO' : 'EGG') : isES ? 'Nv.5   CHARMANDER' : 'Lv.5   CHARMANDER',
+    4,
+    20,
+    '#FFFFFF',
+    '#605078',
+    7
+  );
+  if (!isEgg) {
+    drawText(ctx, '♀', 105, 19, '#EF4444', '#605078', 8);
+  }
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(4, 34, 112, 62);
+  ctx.fillStyle = '#E8ECEF';
+  for (let sy = 36; sy < 95; sy += 4) {
+    ctx.fillRect(4, sy, 112, 2);
+  }
+  if (isEgg) {
+    drawEggSprite(ctx, 60, 65);
+  } else {
+    drawCharmanderSprite(ctx, 64, 66);
+    drawPokeballIcon(ctx, 100, 81);
+  }
+  // Subtle separator line below portrait
+  ctx.fillStyle = '#FFEB7B';
+  ctx.fillRect(0, 100, 120, 4);
+}
+
 export const LeafGreenPreview: React.FC<LeafGreenPreviewProps> = ({
   target,
   uiLang = 'es',
@@ -104,154 +223,199 @@ export const LeafGreenPreview: React.FC<LeafGreenPreviewProps> = ({
     if (!ctx) return;
     ctx.imageSmoothingEnabled = false;
 
+    const isEggView = view === 'egg';
+    drawLeafGreenChrome(ctx, isES, isEggView);
+
+    // Seamless yellow-striped right & bottom areas
+    fillYellowStripes(ctx, 120, 16, 120, 88);
+    fillYellowStripes(ctx, 0, 104, 240, 56);
+
+    // Native LeafGreen 3D frame borders (top, left, portrait bevel join, bottom shadow bevel & edge)
+    ctx.fillStyle = '#63697B';
+    ctx.fillRect(120, 16, 120, 2); // top dark slate border
+    ctx.fillRect(120, 16, 1, 84);  // right edge of portrait
+    ctx.fillRect(0, 100, 2, 60);   // left dark slate border
+    ctx.fillRect(0, 158, 240, 2);  // bottom dark slate border
+    ctx.fillStyle = '#FFF3C6';
+    ctx.fillRect(121, 18, 119, 2); // top cream bevel
+    ctx.fillRect(121, 18, 2, 82);  // vertical cream bevel right of portrait
+    ctx.fillRect(2, 100, 119, 2);  // horizontal cream bevel below portrait
+    ctx.fillRect(2, 102, 2, 54);   // left cream bevel
+    ctx.fillStyle = '#FFD35A';
+    ctx.fillRect(2, 156, 2, 2);    // bottom-left golden corner
+    ctx.fillStyle = '#F0B850';
+    ctx.fillRect(4, 156, 236, 2);  // bottom warm amber bevel
+
     if (view === 'page2') {
-      // Authentic FRLG Summary Screen Page 2 (Skills) Palette
-      ctx.fillStyle = '#2B7A58';
-      ctx.fillRect(0, 0, 240, 16);
-      ctx.fillStyle = '#389E70';
-      ctx.fillRect(0, 0, 146, 16);
-      drawText(ctx, isES ? 'HABIL. POKÉMON' : 'POKEMON SKILLS', 4, 4, '#FFFFFF', '#1B4D36', 8);
-      [104, 116, 128].forEach((dx, idx) => {
-        ctx.fillStyle = idx === 1 ? '#FFFFFF' : '#1E543C';
-        ctx.fillRect(dx, 6, 5, 5);
-      });
-      drawText(ctx, '(A) EV-IV', 168, 4, '#FFFFFF', '#1B4D36', 8);
-
-      // Left Kanto Card
-      ctx.fillStyle = '#88C8A0';
-      ctx.fillRect(0, 16, 100, 144);
-      ctx.fillStyle = '#488868';
-      ctx.fillRect(98, 16, 2, 144);
-      drawText(ctx, isES ? 'Nv5  BULBASAUR' : 'Lv5  BULBASAUR', 5, 20, '#FFFFFF', '#2C5C44', 7);
-
-      ctx.fillStyle = '#F8FAF8';
-      ctx.fillRect(8, 36, 82, 68);
-      ctx.fillStyle = '#E0EFE6';
-      for (let sy = 38; sy < 104; sy += 4) {
-        ctx.fillRect(8, sy, 82, 2);
-      }
-      drawBulbasaurSprite(ctx, 49, 72);
-      drawPokeballIcon(ctx, 6, 134);
-      drawText(ctx, 'No.001', 24, 136, '#FFFFFF', '#2C5C44', 8);
-
-      // Right FRLG Skills panel
-      ctx.fillStyle = '#4CA67C';
-      ctx.fillRect(100, 16, 140, 144);
-      ctx.fillStyle = '#F8FAF8';
-      ctx.fillRect(106, 22, 128, 86);
-
+      // Vanilla LeafGreen Skills Page (Press A to toggle EV-IV)
       const rows = isES
         ? [
-            ['PS', '20/20'],
-            ['ATAQUE', '11'],
-            ['DEFENSA', '11'],
-            ['AT.ESP.', '13'],
-            ['DEF.ESP.', '13'],
-            ['VELOCID.', '10'],
+            ['PS', '18/18'],
+            ['ATAQUE', '9'],
+            ['DEFENSA', '9'],
+            ['AT.ESP.', '11'],
+            ['DEF.ESP.', '10'],
+            ['VELOCID.', '11'],
           ]
         : [
-            ['HP', '20/20'],
-            ['ATTACK', '11'],
-            ['DEFENSE', '11'],
-            ['SP. ATK', '13'],
-            ['SP. DEF', '13'],
-            ['SPEED', '10'],
+            ['HP', '18/18'],
+            ['ATTACK', '9'],
+            ['DEFENSE', '9'],
+            ['SP.ATK', '11'],
+            ['SP.DEF', '10'],
+            ['SPEED', '11'],
           ];
 
       rows.forEach(([lbl, val], i) => {
-        const y = 26 + i * 13;
-        drawText(ctx, lbl, 111, y, '#2B6E4E', undefined, 7);
-        drawText(ctx, val, 229, y, '#202428', undefined, 7, 'right');
+        const y = 22 + i * 13;
+        drawPillBadge(ctx, 125, y, 44, 10);
+        drawText(ctx, lbl, 147, y + 2, '#FFFBFF', '#63697B', 6, 'center');
+        drawRoundedBox(ctx, 174, y, 62, 10, '#FFFBDE');
+        drawText(ctx, val, 233, y + 1, '#424142', '#DEDBC6', 7, 'right');
       });
 
-      ctx.fillStyle = '#2B7A58';
-      ctx.fillRect(106, 114, 128, 38);
-      ctx.fillStyle = '#F8FAF8';
-      ctx.fillRect(108, 125, 124, 25);
-      drawText(ctx, isES ? 'HABILIDAD' : 'ABILITY', 112, 116, '#FFFFFF', '#184430', 7);
-      drawText(ctx, isES ? 'ESPESURA' : 'OVERGROW', 112, 129, '#202428', undefined, 8);
-    } else {
-      const isEggView = view === 'egg';
-      const EMERALD = '#1D7A54';
-      const SLATE = '#546460';
-      const WHITE = '#F8FAF8';
-      const GREEN_TXT = '#166544';
-      const SOFT_SH = '#D0E0D8';
+      drawPillBadge(ctx, 6, 111, 56, 10);
+      drawText(ctx, isES ? 'EXPERIENCIA' : 'EXP. POINTS', 34, 113, '#FFFBFF', '#63697B', 6, 'center');
+      drawRoundedBox(ctx, 65, 110, 171, 12, '#FFFBDE');
+      drawText(ctx, isES ? 'PUNTOS EXP.' : 'EXP. POINTS', 69, 112, '#424142', '#DEDBC6', 7);
+      drawText(ctx, '135', 232, 112, '#424142', '#DEDBC6', 7, 'right');
 
-      ctx.fillStyle = EMERALD;
-      ctx.fillRect(0, 0, 240, 16);
-      drawText(ctx, isES ? 'POKÉMON EV-IV' : 'POKEMON EV-IV', 6, 4, WHITE, '#10442F', 8);
-      drawText(ctx, isES ? '(B) SALIR' : '(B) BACK', 172, 4, WHITE, '#10442F', 8);
-
-      ctx.fillStyle = SLATE;
-      ctx.fillRect(0, 16, 240, 16);
-      drawText(ctx, isEggView ? (isES ? 'HUEVO' : 'EGG') : 'BULBASAUR', 6, 20, WHITE, '#143828', 8);
-      drawText(ctx, 'BS', 152, 20, WHITE, '#143828', 8, 'right');
-      drawText(ctx, 'EV', 188, 20, WHITE, '#143828', 8, 'right');
-      drawText(ctx, 'IV', 224, 20, WHITE, '#143828', 8, 'right');
-
-      ctx.fillStyle = SLATE;
-      ctx.fillRect(0, 32, 84, 96);
-      ctx.fillStyle = WHITE;
-      ctx.fillRect(4, 32, 76, 64);
-      ctx.fillRect(84, 32, 156, 96);
-
-      if (isEggView) {
-        drawEggSprite(ctx, 42, 64);
-        drawText(ctx, isES ? 'PASOS:' : 'STEPS:', 6, 100, WHITE, '#143828', 8);
-        drawText(ctx, '5120', 6, 116, WHITE, '#143828', 8);
-      } else {
-        drawBulbasaurSprite(ctx, 42, 64);
-        drawText(ctx, isES ? 'MODESTA' : 'MODEST', 6, 100, WHITE, '#143828', 8);
-        drawText(ctx, isES ? 'FEL:100%' : 'HAP:100%', 6, 116, WHITE, '#143828', 8);
-      }
-
-      const statRows = isES
-        ? [
-            ['PS', '45', '0', '24'],
-            ['ATQ-', '49', '0', '8'],
-            ['DEF', '49', '0', '19'],
-            ['AT.E+', '65', '0', '31'],
-            ['DF.E', '65', '0', '27'],
-            ['VEL', '45', '0', '30'],
-          ]
-        : [
-            ['HP', '45', '0', '24'],
-            ['ATK-', '49', '0', '8'],
-            ['DEF', '49', '0', '19'],
-            ['SPA+', '65', '0', '31'],
-            ['SPD', '65', '0', '27'],
-            ['SPE', '45', '0', '30'],
-          ];
-
-      statRows.forEach(([lbl, bs, ev, iv], idx) => {
-        const py = 36 + idx * 16;
-        const cleanLbl = isEggView ? lbl.replace(/[+-]/g, '') : lbl;
-        drawText(ctx, cleanLbl, 88, py, GREEN_TXT, SOFT_SH, 8);
-        drawText(ctx, isEggView ? '?' : bs, 152, py, GREEN_TXT, SOFT_SH, 8, 'right');
-        drawText(ctx, isEggView ? '?' : ev, 188, py, GREEN_TXT, SOFT_SH, 8, 'right');
-        drawText(ctx, isEggView ? '?' : iv, 224, py, GREEN_TXT, SOFT_SH, 8, 'right');
-      });
-
-      ctx.fillStyle = SLATE;
-      ctx.fillRect(0, 128, 240, 16);
-      if (!isEggView) {
-        drawPokeballIcon(ctx, 4, 134);
-      }
-      drawText(ctx, 'TOTAL', 88, 132, WHITE, '#143828', 8);
-      drawText(ctx, isEggView ? '?' : '318', 152, 132, WHITE, '#143828', 8, 'right');
-      drawText(ctx, isEggView ? '?' : '0', 188, 132, WHITE, '#143828', 8, 'right');
-      drawText(ctx, isEggView ? '?' : '139', 224, 132, WHITE, '#143828', 8, 'right');
-
-      ctx.fillStyle = EMERALD;
-      ctx.fillRect(0, 144, 240, 16);
-      if (isEggView) {
-        drawText(ctx, isES ? 'PODER OCULTO: ?' : 'HIDDEN POWER: ?', 24, 148, WHITE, '#10442F', 8);
-      } else {
-        drawText(ctx, isES ? 'PODER OCULTO: FUEGO' : 'HIDDEN POWER: FIRE', 24, 148, WHITE, '#10442F', 8);
-        drawText(ctx, isES ? 'POT:70' : 'PWR:70', 182, 148, WHITE, '#10442F', 8);
-      }
+      drawPillBadge(ctx, 6, 127, 56, 10);
+      drawText(ctx, isES ? 'HABILIDAD' : 'ABILITY', 34, 129, '#FFFBFF', '#63697B', 6, 'center');
+      drawRoundedBox(ctx, 65, 126, 171, 25, '#FFFBDE');
+      drawText(ctx, isES ? 'MAR LLAMAS' : 'BLAZE', 69, 128, '#424142', '#DEDBC6', 7);
+      drawText(
+        ctx,
+        isES ? 'Pulsa (A) para EV-IV' : 'Press (A) for EV-IV',
+        69,
+        140,
+        '#3151CE',
+        '#A5C3F7',
+        7
+      );
+      return;
     }
+
+    // =========================================================================
+    // EV-IV NATIVE YELLOW-STRIPED OVERLAY (Palette 14) — exact target layout!
+    // =========================================================================
+    // Header row inside Window A (x=120..240, y=16..104)
+    drawPillBadge(ctx, 125, 21, 38, 10);
+    drawText(
+      ctx,
+      isEggView ? (isES ? 'HUEVO' : 'EGG') : isES ? 'ESTAD.' : 'STAT',
+      144,
+      23,
+      '#FFFBFF',
+      '#63697B',
+      7,
+      'center'
+    );
+    drawText(
+      ctx,
+      isEggView ? (isES ? 'PASOS' : 'STEPS') : 'EV',
+      isEggView ? 170 : 189,
+      22,
+      '#424142',
+      '#FFEFA5',
+      7,
+      'center'
+    );
+    drawText(ctx, 'IV', 221, 22, '#424142', '#FFEFA5', 7, 'center');
+
+    const statRows: Array<{
+      lbl: string;
+      ev: string;
+      iv: string;
+      ivColor: string;
+      ivShadow: string;
+    }> = isES
+      ? [
+          { lbl: 'PS', ev: '0', iv: '0', ivColor: '#424142', ivShadow: '#DEDBC6' },
+          { lbl: 'ATQ', ev: '0', iv: '3', ivColor: '#3151CE', ivShadow: '#A5C3F7' },
+          { lbl: 'DEF', ev: '0', iv: '13', ivColor: '#E70808', ivShadow: '#FFBA73' },
+          { lbl: 'AT.E', ev: '0', iv: '17', ivColor: '#424142', ivShadow: '#DEDBC6' },
+          { lbl: 'DF.E', ev: '0', iv: '6', ivColor: '#424142', ivShadow: '#DEDBC6' },
+          { lbl: 'VEL', ev: '0', iv: '9', ivColor: '#424142', ivShadow: '#DEDBC6' },
+        ]
+      : [
+          { lbl: 'HP', ev: '0', iv: '0', ivColor: '#424142', ivShadow: '#DEDBC6' },
+          { lbl: 'ATK', ev: '0', iv: '3', ivColor: '#3151CE', ivShadow: '#A5C3F7' },
+          { lbl: 'DEF', ev: '0', iv: '13', ivColor: '#E70808', ivShadow: '#FFBA73' },
+          { lbl: 'SPA', ev: '0', iv: '17', ivColor: '#424142', ivShadow: '#DEDBC6' },
+          { lbl: 'SPD', ev: '0', iv: '6', ivColor: '#424142', ivShadow: '#DEDBC6' },
+          { lbl: 'SPE', ev: '0', iv: '9', ivColor: '#424142', ivShadow: '#DEDBC6' },
+        ];
+
+    statRows.forEach((row, i) => {
+      const boxY = 32 + i * 12;
+      drawPillBadge(ctx, 125, boxY, 38, 10);
+      drawText(ctx, row.lbl, 144, boxY + 2, '#FFFBFF', '#63697B', 7, 'center');
+
+      if (!isEggView) {
+        drawRoundedBox(ctx, 173, boxY, 31, 10, '#FFFBDE');
+        drawText(ctx, row.ev, 194, boxY + 1, '#424142', '#DEDBC6', 7, 'right');
+      }
+
+      drawRoundedBox(ctx, 207, boxY, 29, 10, '#FFFBDE');
+      drawText(
+        ctx,
+        row.iv,
+        226,
+        boxY + 1,
+        row.ivColor,
+        row.ivShadow,
+        7,
+        'right'
+      );
+    });
+
+    if (isEggView) {
+      drawRoundedBox(ctx, 167, 32, 37, 10, '#FFFBDE');
+      drawText(ctx, '5120', 185, 33, '#3151CE', '#A5C3F7', 7, 'center');
+      drawPillBadge(ctx, 167, 56, 37, 10);
+      drawText(ctx, isES ? 'CICLOS' : 'CYCLES', 185, 58, '#FFFBFF', '#63697B', 6, 'center');
+      drawRoundedBox(ctx, 167, 68, 37, 10, '#FFFBDE');
+      drawText(ctx, '20', 185, 69, '#424142', '#DEDBC6', 7, 'center');
+    }
+
+    // Window B Row 1: 3 rounded cream cards with embedded slate pill badges (x=6..235)
+    drawRoundedBox(ctx, 6, 112, 64, 13, '#FFFBDE');
+    if (isEggView) {
+      drawPillBadge(ctx, 7, 113, 24, 11);
+      drawText(ctx, isES ? 'PAS' : 'STP', 19, 115, '#FFFBFF', '#63697B', 7, 'center');
+      drawText(ctx, ':5120', 32, 115, '#424142', '#DEDBC6', 7);
+    } else {
+      drawPillBadge(ctx, 7, 113, 18, 11);
+      drawText(ctx, 'EV', 16, 115, '#FFFBFF', '#63697B', 7, 'center');
+      drawText(ctx, ':0/510', 26, 115, '#424142', '#DEDBC6', 7);
+    }
+
+    drawRoundedBox(ctx, 73, 112, 62, 13, '#FFFBDE');
+    drawPillBadge(ctx, 74, 113, 16, 11);
+    drawText(ctx, 'IV', 82, 115, '#FFFBFF', '#63697B', 7, 'center');
+    drawText(ctx, ':48/186', 91, 115, '#424142', '#DEDBC6', 7);
+
+    drawRoundedBox(ctx, 138, 112, 98, 13, '#FFFBDE');
+    drawPillBadge(ctx, 139, 113, 24, 11);
+    drawText(ctx, 'NAT', 151, 115, '#FFFBFF', '#63697B', 7, 'center');
+    drawText(ctx, isES ? ':OSADA' : ':BOLD', 164, 115, '#424142', '#DEDBC6', 7);
+
+    // Window B Row 2: Full-width cream card ([PO]:ACERO 51 + (A/B) VOLVER) [x=6..235]
+    drawRoundedBox(ctx, 6, 130, 230, 21, '#FFFBDE');
+    drawPillBadge(ctx, 8, 135, 18, 11);
+    drawText(ctx, isES ? 'PO' : 'HP', 17, 137, '#FFFBFF', '#63697B', 7, 'center');
+    drawText(ctx, isES ? ':ACERO 51' : ':STEEL 51', 27, 137, '#424142', '#DEDBC6', 7);
+    drawText(
+      ctx,
+      isES ? '(A/B) VOLVER' : '(A/B) BACK',
+      228,
+      137,
+      '#424142',
+      '#DEDBC6',
+      7,
+      'right'
+    );
   }, [target, isES, view]);
 
   return (

@@ -63,7 +63,7 @@ Implementadas en `src/lib/leafGreenRomEngine.ts`:
 - `+0x32F4`: `monList` (`struct Pokemon *` / `struct BoxPokemon *`).
 - `+0x32F8`: `savedCallback`.
 
-### Firmas Thumb-1 exactas (27 símbolos dinámicos)
+### Firmas Thumb-1 exactas (29 símbolos dinámicos)
 1. **`BufferMonSkills` + `GetMonData` + `sMonSummaryScreenPtr`:** función en `0x130000..0x146000` que llama al menos 5 veces a `GetMonData` con `mov r1, #57..63` (`MON_DATA_HP..SPDEF`) y carga el puntero de EWRAM `0x0203xxxx`.
 2. **`Task_HandleInput`:** función en `pokemon_summary_screen.o` que carga `sMonSummaryScreenPtr` + `0x00003270` + `cmp r0, #5` + `mov pc, r0` (`0x4687`, jump table del switch `0..5`).
 3. **`buttonAHookAddr` y `taskHandleInputExitAddr`:** dentro de `Task_HandleInput`, secuencia exacta:
@@ -72,13 +72,15 @@ Implementadas en `src/lib/leafGreenRomEngine.ts`:
    - Más adelante, `2802 D000 E0xx` (`cmp r0, #2; beq +0; b epilogue`) revela el epílogo exacto (`taskHandleInputExitAddr`).
 4. **`AddTextPrinterParameterized3`:** destino de `bl` más llamado en `0x080F0000..0x08140000` cuyo prólogo es `B570 B084` (`push {r4-r6, lr}; sub sp, #0x10`) y contiene `2102` y `2103` (`GetFontAttribute` para `letterSpacing` y `lineSpacing`).
 5. **`RemovePageWindows` / `AddWindow` / `RemoveWindow`:** `RemovePageWindows` es el primer `bl` dentro de `Task_HandleInput` case 2 en el rango `bufferMonSkills + 0x1000..+0x4000`. Su llamada interna en `0x08002000..0x08006000` es `RemoveWindow`, y la función inmediatamente anterior (`CreatePageWindows`) llama a `AddWindow`.
-6. **`window.o` (`CopyWindowToVram`, `PutWindowTilemap`, `ClearWindowTilemap`, `FillWindowPixelBuffer`):** se escanean en orden secuencial tras `RemoveWindow`:
+6. **`window.o` (`CopyWindowToVram`, `PutWindowTilemap`, `ClearWindowTilemap`, `FillWindowPixelRect`, `FillWindowPixelBuffer`):** se escanean en orden secuencial tras `RemoveWindow`:
    - `CopyWindowToVram`: `B570 B083` (`push {r4-r6, lr}; sub sp, #0x0C`).
    - `PutWindowTilemap`: `B510 B087` (`push {r4, lr}; sub sp, #0x1C`).
    - `ClearWindowTilemap`: `B510 B086` (`push {r4, lr}; sub sp, #0x18`).
+   - `FillWindowPixelRect`: `B570 464E 4645 B460 B084` (`push {r4-r6, lr}; mov r6, r9; mov r5, r8; push {r5-r6}; sub sp, #0x10`).
    - `FillWindowPixelBuffer`: `B530 B081` (`push {r4-r5, lr}; sub sp, #0x04`) + `mul` (`0x4340..0x437F`).
 7. **`bg.o` (`FillBgTilemapBufferRect_Palette0`, `ScheduleBgCopyTilemapToVram`):** dentro de `Task_FlipPage`, secuencia exacta `201E 9000 2014 9001` (`w=30, h=20`) seguida de los dos `bl` consecutivos.
-8. **`SlideOutHpAndExpBars` (`sHpBarSpritesPtr`, `sExpBarSpritesPtr`):** función en `pokemon_summary_screen.o` que contiene `cmp rX, #0xEF` (`28EF`), `add rY, #0x3C` (`303C`) y `add rZ, #0x78` (`3078`). Sus dos primeros literales en EWRAM (`0x0203A000..0x0203D000`) son `sHpBarSpritesPtr` (11 sprites de barra PS) y `sExpBarSpritesPtr` (9 sprites de barra EXP). Cada `struct Sprite` controla su visibilidad en `+0x3E` bit 2 (`0x04`, `sprite->invisible`).
+8. **`palette.o` (`LoadPalette`):** función llamada desde `pokemon_summary_screen.o` (rango `0x08068000..0x0807C000`), prólogo `push {..., lr}` sin `sub sp` (descarta `FillPalette`), con exactamente 2 llamadas `bl` al mismo destino (`CpuSet`) y dos literales en EWRAM separados por `0x400` bytes (`gPlttBufferUnfaded` `0x020371F8` y `gPlttBufferFaded` `0x020375F8`).
+9. **`SlideOutHpAndExpBars` (`sHpBarSpritesPtr`, `sExpBarSpritesPtr`):** función en `pokemon_summary_screen.o` que contiene `cmp rX, #0xEF` (`28EF`), `add rY, #0x3C` (`303C`) y `add rZ, #0x78` (`3078`). Sus dos primeros literales en EWRAM (`0x0203A000..0x0203D000`) son `sHpBarSpritesPtr` (11 sprites de barra PS) y `sExpBarSpritesPtr` (9 sprites de barra EXP). Cada `struct Sprite` controla su visibilidad en `+0x3E` bit 2 (`0x04`, `sprite->invisible`).
 
 ### Direcciones reales verificadas — Verde Hoja Español `BPGS` (Rev 0, CRC32 `2CA11D59`)
 
@@ -97,7 +99,9 @@ Implementadas en `src/lib/leafGreenRomEngine.ts`:
 | `CopyWindowToVram` | `0x08003E8C` |
 | `PutWindowTilemap` | `0x08003F0C` |
 | `ClearWindowTilemap` | `0x08004024` |
+| `FillWindowPixelRect` | `0x080042E4` |
 | `FillWindowPixelBuffer` | `0x080043C8` |
+| `LoadPalette` | `0x08070424` |
 | `FillBgTilemapBufferRect_Palette0` | `0x08002450` |
 | `ScheduleBgCopyTilemapToVram` | `0x080020B8` |
 | `RemovePageWindows` | `0x081385B4` |
@@ -106,6 +110,7 @@ Implementadas en `src/lib/leafGreenRomEngine.ts`:
 | `SummaryScreen_ChangeMon` | `0x0813B2C0` |
 | `ButtonA_HookSite` | `0x08134BF2` |
 | `Task_HandleInput_Exit` | `0x08134D3A` |
+| `PrintControlsString_Tail` | `0x08136FD8` |
 | `sTextColors` | `0x0845DDB4` |
 | `gMain` | `0x03003040` |
 | `gTasks` | `0x03004FE0` |

@@ -54,10 +54,13 @@ export interface LeafGreenSymbols {
   putWindowTilemap: number;
   clearWindowTilemap: number;
   fillWindowPixelBuffer: number;
+  fillWindowPixelRect: number;
+  loadPalette: number;
   fillBgTilemapBufferRect0: number;
   scheduleBgCopyTilemapToVram: number;
   buttonAHookAddr: number;
   taskHandleInputExitAddr: number;
+  printControlsTailAddr: number;
 }
 
 export interface LeafGreenAnalysisResult {
@@ -383,10 +386,13 @@ function scanPokefireredSummaryModule(bytes: Uint8Array): {
   putWindowTilemapAddr: number;
   clearWindowTilemapAddr: number;
   fillWindowPixelBufferAddr: number;
+  fillWindowPixelRectAddr: number;
+  loadPaletteAddr: number;
   fillBgTilemapBufferRect0Addr: number;
   scheduleBgCopyTilemapToVramAddr: number;
   buttonAHookAddr: number;
   taskHandleInputExitAddr: number;
+  printControlsTailAddr: number;
   inputFuncs: SummaryFuncInfo[];
   printSkillsFuncs: SummaryFuncInfo[];
   allSummaryFuncsCount: number;
@@ -762,11 +768,13 @@ function scanPokefireredSummaryModule(bytes: Uint8Array): {
     }
   }
 
-  // Dynamically resolve CopyWindowToVram, PutWindowTilemap, ClearWindowTilemap, FillWindowPixelBuffer from window.o
+  // Dynamically resolve CopyWindowToVram, PutWindowTilemap, ClearWindowTilemap, FillWindowPixelRect, FillWindowPixelBuffer from window.o
   let copyWindowToVramAddr = 0;
   let putWindowTilemapAddr = 0;
   let clearWindowTilemapAddr = 0;
+  let fillWindowPixelRectAddr = 0;
   let fillWindowPixelBufferAddr = 0;
+  let loadPaletteAddr = 0;
   let fillBgTilemapBufferRect0Addr = 0;
   let scheduleBgCopyTilemapToVramAddr = 0;
   let buttonAHookAddr = 0;
@@ -791,6 +799,18 @@ function scanPokefireredSummaryModule(bytes: Uint8Array): {
       // ClearWindowTilemap: first push {r4, lr} (0xB510); sub sp, #0x18 (0xB086) after PutWindowTilemap
       if (putWindowTilemapAddr && !clearWindowTilemapAddr && w0 === 0xb510 && w1 === 0xb086) {
         clearWindowTilemapAddr = fnAddr;
+      }
+      // FillWindowPixelRect: push {r4-r6, lr}; mov r6, r9; mov r5, r8; push {r5-r6}; sub sp, #0x10
+      if (
+        clearWindowTilemapAddr &&
+        !fillWindowPixelRectAddr &&
+        w0 === 0xb570 &&
+        w1 === 0x464e &&
+        readU16(bytes, cur + 4) === 0x4645 &&
+        readU16(bytes, cur + 6) === 0xb460 &&
+        readU16(bytes, cur + 8) === 0xb084
+      ) {
+        fillWindowPixelRectAddr = fnAddr;
       }
       // FillWindowPixelBuffer: push {r4-r5, lr} (0xB530); sub sp, #0x04 (0xB081) with mul in first 32 bytes
       if (clearWindowTilemapAddr && !fillWindowPixelBufferAddr && w0 === 0xb530 && w1 === 0xb081) {
@@ -925,6 +945,114 @@ function scanPokefireredSummaryModule(bytes: Uint8Array): {
     }
   }
 
+  // Dynamically resolve LoadPalette(const void *src, u16 offset, u16 size) in palette.o:
+  // Exact structural signature: push {..., lr} (no sub sp), ends within 0x54 bytes, makes exactly 2 BL calls
+  // to the same CpuSet helper, and loads 2 EWRAM palette buffers (gPlttBufferUnfaded & gPlttBufferFaded) 0x400 bytes apart.
+  const isLoadPaletteFunc = (fnAddr: number): boolean => {
+    if (fnAddr < 0x08068000 || fnAddr > 0x0807c000) return false;
+    const fOff = fnAddr - 0x08000000;
+    if (fOff < 0 || fOff + 0x68 > bytes.length) return false;
+    const p0 = readU16(bytes, fOff);
+    const p1 = readU16(bytes, fOff + 2);
+    if ((p0 & 0xff00) !== 0xb500) return false;
+    if ((p1 & 0xff80) === 0xb080) return false; // reject FillPalette (uses sub sp, #4)
+    const bls: number[] = [];
+    const ewramLits: number[] = [];
+    let ended = false;
+    for (let cur = fOff + 2; cur < fOff + 0x68; cur += 2) {
+      const w = readU16(bytes, cur);
+      if ((w & 0xf800) === 0x4800) {
+        const po = (((cur + 4) & ~3) + (w & 0xff) * 4) >>> 0;
+        if (po + 4 <= bytes.length) {
+          const val = readU32(bytes, po);
+          if (val >= 0x02030000 && val < 0x0203e000 && !ewramLits.includes(val)) {
+            ewramLits.push(val);
+          }
+        }
+      }
+      const bl = decodeBlTarget(bytes, cur);
+      if (bl !== null) {
+        bls.push(bl);
+        cur += 2;
+        continue;
+      }
+      if ((w & 0xff87) === 0x4700 || (w & 0xff00) === 0xbd00) {
+        ended = true;
+        break;
+      }
+    }
+    if (!ended || bls.length !== 2 || bls[0] !== bls[1]) return false;
+    for (let i = 0; i < ewramLits.length; i++) {
+      for (let j = i + 1; j < ewramLits.length; j++) {
+        if (Math.abs(ewramLits[j] - ewramLits[i]) === 0x400) return true;
+      }
+    }
+    return false;
+  };
+
+  // Prefer LoadPalette candidate called directly from pokemon_summary_screen.o
+  for (const [target] of [...blCounts.entries()].sort((a, b) => b[1] - a[1])) {
+    if (isLoadPaletteFunc(target)) {
+      loadPaletteAddr = target;
+      break;
+    }
+  }
+  // Fallback: direct scan in palette.o (0x06E000..0x076000)
+  if (!loadPaletteAddr) {
+    const palEnd = Math.min(bytes.length - 0x60, 0x076000);
+    for (let off = 0x06e000; off < palEnd; off += 2) {
+      if ((readU16(bytes, off) & 0xff00) !== 0xb500) continue;
+      const addr = (0x08000000 + off) >>> 0;
+      if (isLoadPaletteFunc(addr)) {
+        loadPaletteAddr = addr;
+        break;
+      }
+    }
+  }
+
+  // Dynamically locate PrintControlsString tail (windowIds[1], 84px right-align)
+  // Signature: push {r4-r6, lr} (B570); sub sp, #0x0C (B083); refs literal 0x3001; mov r2, #0x54 (2254);
+  // ends with: bl PutWindowTilemap (4B) + add sp, #0x0C (B003) + pop {r4-r6} (BC70) + pop {r0} (BC01) + bx r0 (4700).
+  let printControlsTailAddr = 0;
+  if (putWindowTilemapAddr && textPrinterCallers.length > 0) {
+    for (const caller of textPrinterCallers) {
+      const cOff = caller - 0x08000000;
+      if (cOff < 0 || cOff + 0x60 > bytes.length) continue;
+      if (readU16(bytes, cOff) !== 0xb570 || readU16(bytes, cOff + 2) !== 0xb083) continue;
+      let hasWin1Lit = false;
+      let hasWidth84 = false;
+      let tailAddr = 0;
+      for (let cur = cOff; cur < cOff + 0x58; cur += 2) {
+        const w = readU16(bytes, cur);
+        if ((w & 0xff00) === 0x2200 && (w & 0xff) >= 0x48 && (w & 0xff) <= 0x58) {
+          hasWidth84 = true;
+        }
+        if ((w & 0xf800) === 0x4800) {
+          const po = (((cur + 4) & ~3) + (w & 0xff) * 4) >>> 0;
+          if (po + 4 <= bytes.length && readU32(bytes, po) === 0x00003001) {
+            hasWin1Lit = true;
+          }
+        }
+        const bl = decodeBlTarget(bytes, cur);
+        if (bl === putWindowTilemapAddr) {
+          if (
+            readU16(bytes, cur + 4) === 0xb003 &&
+            readU16(bytes, cur + 6) === 0xbc70 &&
+            readU16(bytes, cur + 8) === 0xbc01 &&
+            (readU16(bytes, cur + 10) & 0xff87) === 0x4700
+          ) {
+            tailAddr = (0x08000000 + cur) >>> 0;
+            break;
+          }
+        }
+      }
+      if (hasWin1Lit && hasWidth84 && tailAddr) {
+        printControlsTailAddr = tailAddr;
+        break;
+      }
+    }
+  }
+
   return {
     sMonSummaryScreenPtr,
     sMonSkillsPrinterXposPtr,
@@ -950,10 +1078,13 @@ function scanPokefireredSummaryModule(bytes: Uint8Array): {
     putWindowTilemapAddr,
     clearWindowTilemapAddr,
     fillWindowPixelBufferAddr,
+    fillWindowPixelRectAddr,
+    loadPaletteAddr,
     fillBgTilemapBufferRect0Addr,
     scheduleBgCopyTilemapToVramAddr,
     buttonAHookAddr,
     taskHandleInputExitAddr,
+    printControlsTailAddr,
     inputFuncs,
     printSkillsFuncs,
     allSummaryFuncsCount,
@@ -1079,6 +1210,8 @@ export function analyzeLeafGreenRom(
   if (!summary.putWindowTilemapAddr) missingPatchSymbols.push('PutWindowTilemap');
   if (!summary.clearWindowTilemapAddr) missingPatchSymbols.push('ClearWindowTilemap');
   if (!summary.fillWindowPixelBufferAddr) missingPatchSymbols.push('FillWindowPixelBuffer');
+  if (!summary.fillWindowPixelRectAddr) missingPatchSymbols.push('FillWindowPixelRect');
+  if (!summary.loadPaletteAddr) missingPatchSymbols.push('LoadPalette');
   if (!summary.fillBgTilemapBufferRect0Addr) missingPatchSymbols.push('FillBgTilemapBufferRect_Palette0');
   if (!summary.scheduleBgCopyTilemapToVramAddr) missingPatchSymbols.push('ScheduleBgCopyTilemapToVram');
   if (!summary.buttonAHookAddr) missingPatchSymbols.push('ButtonA_HookSite');
@@ -1119,30 +1252,33 @@ export function analyzeLeafGreenRom(
     putWindowTilemap: summary.putWindowTilemapAddr,
     clearWindowTilemap: summary.clearWindowTilemapAddr,
     fillWindowPixelBuffer: summary.fillWindowPixelBufferAddr,
+    fillWindowPixelRect: summary.fillWindowPixelRectAddr,
+    loadPalette: summary.loadPaletteAddr,
     fillBgTilemapBufferRect0: summary.fillBgTilemapBufferRect0Addr,
     scheduleBgCopyTilemapToVram: summary.scheduleBgCopyTilemapToVramAddr,
     buttonAHookAddr: summary.buttonAHookAddr,
     taskHandleInputExitAddr: summary.taskHandleInputExitAddr,
+    printControlsTailAddr: summary.printControlsTailAddr,
   };
 
-  // Build diagnostic summary showing all 27 dynamically resolved symbols
+  // Build diagnostic summary showing all dynamically resolved symbols
   const lines: string[] = [];
   lines.push('=== LEAFGREEN CALIBRATED ROM ANALYSIS (pokefirered) ===');
   lines.push(`ROM: ${header.gameCode} | Target: ${target} | Rev: ${header.version} | CRC32: ${header.crc32}`);
   lines.push(
-    `Status: ${patcherCalibrated ? 'PATCHER READY (27/27 verified)' : `INCOMPLETE (missing: ${[...missingCore, ...missingPatchSymbols].join(', ')})`}`
+    `Status: ${patcherCalibrated ? 'PATCHER READY (29/29 verified)' : `INCOMPLETE (missing: ${[...missingCore, ...missingPatchSymbols].join(', ')})`}`
   );
   lines.push(
     `Tables: gBaseStats=${formatHex(gBaseStats)} gNatureStatTable=${formatHex(gNatureStatTable)} gNatureNamePointers=${formatHex(gNatureNamePointers)} gTypeNames=${formatHex(gTypeNames)}`
   );
   lines.push(
-    `CoreFuncs: GetMonData=${formatHex(summary.getMonData)} ConvInt=${formatHex(helpers.convertInt)} PlaySE=${formatHex(helpers.playSE)} AddTextPrinter3=${formatHex(summary.addTextPrinter3Addr)}`
+    `CoreFuncs: GetMonData=${formatHex(summary.getMonData)} ConvInt=${formatHex(helpers.convertInt)} PlaySE=${formatHex(helpers.playSE)} AddTextPrinter3=${formatHex(summary.addTextPrinter3Addr)} LoadPal=${formatHex(summary.loadPaletteAddr)}`
   );
   lines.push(
-    `WindowAPI: AddWin=${formatHex(summary.addWindowAddr)} RemWin=${formatHex(summary.removeWindowAddr)} RemPageWin=${formatHex(summary.removePageWindowsAddr)} CopyToVram=${formatHex(summary.copyWindowToVramAddr)} PutTilemap=${formatHex(summary.putWindowTilemapAddr)} ClearTilemap=${formatHex(summary.clearWindowTilemapAddr)} FillBuf=${formatHex(summary.fillWindowPixelBufferAddr)}`
+    `WindowAPI: AddWin=${formatHex(summary.addWindowAddr)} RemWin=${formatHex(summary.removeWindowAddr)} RemPageWin=${formatHex(summary.removePageWindowsAddr)} CopyToVram=${formatHex(summary.copyWindowToVramAddr)} PutTilemap=${formatHex(summary.putWindowTilemapAddr)} ClearTilemap=${formatHex(summary.clearWindowTilemapAddr)} FillBuf=${formatHex(summary.fillWindowPixelBufferAddr)} FillRect=${formatHex(summary.fillWindowPixelRectAddr)}`
   );
   lines.push(
-    `BgAndHook: FillBg0=${formatHex(summary.fillBgTilemapBufferRect0Addr)} SchedBg=${formatHex(summary.scheduleBgCopyTilemapToVramAddr)} TaskInput=${formatHex(summaryHandleInput)} HookA=${formatHex(summary.buttonAHookAddr)} Exit=${formatHex(summary.taskHandleInputExitAddr)}`
+    `BgAndHook: FillBg0=${formatHex(summary.fillBgTilemapBufferRect0Addr)} SchedBg=${formatHex(summary.scheduleBgCopyTilemapToVramAddr)} TaskInput=${formatHex(summaryHandleInput)} HookA=${formatHex(summary.buttonAHookAddr)} Exit=${formatHex(summary.taskHandleInputExitAddr)} CtrlTail=${formatHex(summary.printControlsTailAddr)}`
   );
   lines.push(
     `RAM: gMain=${formatHex(summary.gMain)} gTasks=${formatHex(summary.gTasks)} gPaletteFade=${formatHex(summary.gPaletteFade)} sMonSummaryScreenPtr=${formatHex(summary.sMonSummaryScreenPtr)} sHpBarSpritesPtr=${formatHex(summary.sHpBarSpritesPtr)} sExpBarSpritesPtr=${formatHex(summary.sExpBarSpritesPtr)}`
@@ -1194,6 +1330,9 @@ export function analyzeLeafGreenRom(
   // 1. Dump Task_FlipPage (shows exact page redraw + CopyWindowToVram + PutWindowTilemap + FillWindowPixelBuffer!)
   if (summary.taskFlipPageAddr) {
     dumpAsm('Task_FlipPage', summary.taskFlipPageAddr, 130);
+  }
+  if ((!patcherCalibrated || !summary.printControlsTailAddr) && summaryHandleInput) {
+    dumpAsm('Task_HandleInput', summaryHandleInput, 140);
   }
 
   // 2. Dump first 2 Print*Page functions after BufferMonSkills (PrintInfoPage / PrintSkillsPage)

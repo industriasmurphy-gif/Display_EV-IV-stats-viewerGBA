@@ -16,7 +16,7 @@ function drawText(
   y: number,
   color: string,
   shadow?: string,
-  size = 8,
+  size = 7,
   align: CanvasTextAlign = 'left'
 ) {
   ctx.font = `bold ${size}px "JetBrains Mono", monospace`;
@@ -30,20 +30,83 @@ function drawText(
   ctx.fillText(text, Math.round(x), Math.round(y));
 }
 
-function drawTorchicSprite(ctx: CanvasRenderingContext2D, cx: number, cy: number) {
-  ctx.fillStyle = '#E85828';
-  ctx.fillRect(cx - 8, cy - 16, 16, 14);
-  ctx.fillRect(cx - 10, cy - 2, 20, 16);
-  ctx.fillStyle = '#F8B820';
-  ctx.fillRect(cx - 4, cy - 23, 8, 7);
-  ctx.fillRect(cx - 10, cy + 2, 20, 8);
-  ctx.fillStyle = '#181818';
-  ctx.fillRect(cx - 5, cy - 11, 3, 3);
-  ctx.fillStyle = '#F8D860';
-  ctx.fillRect(cx - 11, cy - 8, 4, 3);
-  ctx.fillStyle = '#D89030';
-  ctx.fillRect(cx - 5, cy + 14, 3, 7);
-  ctx.fillRect(cx + 2, cy + 14, 3, 7);
+function drawRoundedBox(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  color: string
+) {
+  ctx.fillStyle = color;
+  ctx.fillRect(x + 1, y, w - 2, h);
+  ctx.fillRect(x, y + 1, w, h - 2);
+}
+
+function drawGoldTab(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number
+) {
+  ctx.fillStyle = '#D08800';
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = '#F8B800';
+  ctx.fillRect(x + 2, y, w - 4, h);
+}
+
+function drawRedAButton(ctx: CanvasRenderingContext2D, x: number, y: number) {
+  ctx.fillStyle = '#F02828';
+  ctx.fillRect(x + 4, y, 4, 12);
+  ctx.fillRect(x + 2, y + 1, 8, 10);
+  ctx.fillRect(x + 1, y + 2, 10, 8);
+  ctx.fillRect(x, y + 4, 12, 4);
+  drawText(ctx, 'A', x + 6, y + 2, '#F8F8F8', undefined, 8, 'center');
+}
+
+function drawMiniBButton(ctx: CanvasRenderingContext2D, x: number, y: number) {
+  ctx.fillStyle = '#303030';
+  ctx.fillRect(x + 2, y, 5, 9);
+  ctx.fillRect(x + 1, y + 1, 7, 7);
+  ctx.fillRect(x, y + 2, 9, 5);
+  ctx.fillStyle = '#F8F8F8';
+  ctx.fillRect(x + 2, y + 1, 5, 7);
+  ctx.fillRect(x + 1, y + 2, 7, 5);
+  drawText(ctx, 'B', x + 4.5, y + 1, '#303030', undefined, 7, 'center');
+}
+
+function drawTreeckoSprite(ctx: CanvasRenderingContext2D, cx: number, cy: number) {
+  // Tail
+  ctx.fillStyle = '#204838';
+  ctx.fillRect(cx - 22, cy + 8, 14, 7);
+  ctx.fillStyle = '#409068';
+  ctx.fillRect(cx - 21, cy + 9, 12, 5);
+  // Head & Body
+  ctx.fillStyle = '#204820';
+  ctx.fillRect(cx - 8, cy - 20, 16, 15);
+  ctx.fillRect(cx - 6, cy - 5, 12, 17);
+  ctx.fillStyle = '#70B840';
+  ctx.fillRect(cx - 7, cy - 19, 14, 13);
+  ctx.fillRect(cx - 5, cy - 4, 10, 15);
+  // Arms
+  ctx.fillStyle = '#70B840';
+  ctx.fillRect(cx - 15, cy - 5, 10, 4);
+  ctx.fillRect(cx + 5, cy - 5, 10, 4);
+  // Red belly
+  ctx.fillStyle = '#E85838';
+  ctx.fillRect(cx - 4, cy - 2, 8, 11);
+  // Yellow eye + slit pupil
+  ctx.fillStyle = '#F8D848';
+  ctx.fillRect(cx - 5, cy - 15, 4, 5);
+  ctx.fillRect(cx + 2, cy - 15, 4, 5);
+  ctx.fillStyle = '#182018';
+  ctx.fillRect(cx - 3, cy - 14, 1, 4);
+  ctx.fillRect(cx + 3, cy - 14, 1, 4);
+  // Legs
+  ctx.fillStyle = '#589830';
+  ctx.fillRect(cx - 6, cy + 12, 4, 7);
+  ctx.fillRect(cx + 2, cy + 12, 4, 7);
 }
 
 function drawEggSprite(ctx: CanvasRenderingContext2D, cx: number, cy: number) {
@@ -79,6 +142,13 @@ function drawPokeballIcon(ctx: CanvasRenderingContext2D, x: number, y: number) {
   ctx.fillRect(x + 5, y + 5, 2, 2);
 }
 
+const REAL_PREVIEW_ASSETS = {
+  enWindow:
+    '/assets/aistudio/Pokemon_-_Ruby_Version__USA__Europe___Rev_2__EV_IV_A_AXVE_1798086745033_c9dd5128.png',
+  esWindow: '/assets/aistudio/1798081013557_2c50824b.jpg',
+  esPage2: '/assets/aistudio/1798081470426_b527f316.jpg',
+} as const;
+
 export const CompactGbaPreview: React.FC<CompactGbaPreviewProps> = ({
   target,
   uiLang = 'es',
@@ -88,197 +158,259 @@ export const CompactGbaPreview: React.FC<CompactGbaPreviewProps> = ({
   const isES = target === 'AXVS' || target === 'AXPS';
   const tabs = UI_COPY[uiLang].previewTabs;
 
+  const staticPreviewSrc =
+    view === 'window'
+      ? isES
+        ? REAL_PREVIEW_ASSETS.esWindow
+        : REAL_PREVIEW_ASSETS.enWindow
+      : view === 'page2' && isES
+        ? REAL_PREVIEW_ASSETS.esPage2
+        : null;
+
   useEffect(() => {
+    if (staticPreviewSrc) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.imageSmoothingEnabled = false;
 
-    if (view === 'page2') {
-      ctx.fillStyle = '#506858';
-      ctx.fillRect(0, 0, 240, 16);
-      ctx.fillStyle = '#708868';
-      ctx.fillRect(0, 0, 146, 16);
-      drawText(ctx, isES ? 'HABIL. POKÉMON' : 'POKEMON SKILLS', 4, 4, '#FFFFFF', '#304030', 8);
-      [98, 110, 122, 134].forEach((dx, idx) => {
-        ctx.fillStyle = idx === 1 ? '#FFFFFF' : '#384438';
-        ctx.fillRect(dx, 6, 5, 5);
-      });
-      drawText(ctx, '(A) EV-IV', 168, 4, '#FFFFFF', '#283028', 8);
+    const isEggView = view === 'egg';
 
-      ctx.fillStyle = '#B8A8E8';
-      ctx.fillRect(0, 16, 88, 144);
-      ctx.fillStyle = '#706098';
-      ctx.fillRect(86, 16, 2, 144);
-      drawText(ctx, 'Nº 004', 5, 20, '#FFFFFF', '#584880', 8);
+    // =========================================================================
+    // 1. NATIVE RUBY & SAPPHIRE TOP BAR (y = 0..15)
+    // =========================================================================
+    ctx.fillStyle = '#F8F0B8';
+    ctx.fillRect(0, 0, 240, 16);
+    ctx.fillStyle = '#E0C848';
+    ctx.fillRect(0, 0, 150, 16);
+    ctx.fillStyle = '#889060';
+    ctx.fillRect(0, 0, 114, 16);
 
-      ctx.fillStyle = '#F8F8F8';
-      ctx.fillRect(6, 34, 72, 60);
-      ctx.fillStyle = '#E4E4F0';
-      for (let sy = 36; sy < 94; sy += 4) {
-        ctx.fillRect(6, sy, 72, 2);
-      }
-      drawTorchicSprite(ctx, 42, 66);
-      drawPokeballIcon(ctx, 4, 134);
+    const headerTitle = isEggView
+      ? isES
+        ? 'INFO. POKÉMON'
+        : 'POKEMON INFO'
+      : isES
+        ? 'HABIL. POKÉMON'
+        : 'POKEMON SKILLS';
+    drawText(ctx, headerTitle, 4, 4, '#F8F8F8', '#505838', 7);
 
-      drawText(ctx, 'TORCHIC', 6, 104, '#FFFFFF', '#584880', 8);
-      drawText(ctx, '/TORCHIC', 6, 116, '#FFFFFF', '#584880', 8);
-      drawText(ctx, isES ? 'Nv5' : 'Lv5', 22, 136, '#FFFFFF', '#584880', 8);
+    // 4 native page indicator dots
+    const activeDot = isEggView ? 0 : 1;
+    [92, 106, 120, 134].forEach((dx, idx) => {
+      ctx.fillStyle = idx === activeDot ? '#F8F8F8' : idx < activeDot ? '#707848' : '#484030';
+      ctx.fillRect(dx, 5, 6, 6);
+    });
 
-      ctx.fillStyle = '#287878';
-      ctx.fillRect(88, 16, 152, 144);
+    // Top-right crisp Red Circle (A) + EV-IV on both Page 2 and EV-IV screen!
+    drawRedAButton(ctx, 189, 2);
+    drawText(ctx, 'EV-IV', 205, 5, '#303030', '#C0C0C0', 7);
 
-      ctx.fillStyle = '#D8B028';
-      ctx.fillRect(92, 20, 66, 10);
-      ctx.fillRect(166, 20, 66, 10);
-      drawText(ctx, isES ? 'OBJETO' : 'ITEM', 96, 21, '#FFFFFF', '#685010', 7);
-      drawText(ctx, isES ? 'CINTAS' : 'RIBBONS', 170, 21, '#FFFFFF', '#685010', 7);
+    // =========================================================================
+    // 2. NATIVE LEFT LAVENDER PORTRAIT CARD (x = 0..79, y = 16..159)
+    // =========================================================================
+    ctx.fillStyle = '#6B5952';
+    ctx.fillRect(0, 16, 80, 144);
+    ctx.fillStyle = '#BDAAEF';
+    ctx.fillRect(0, 16, 79, 134);
+    ctx.fillStyle = '#9080B8';
+    ctx.fillRect(78, 16, 1, 134);
 
-      ctx.fillStyle = '#F8F8F0';
-      ctx.fillRect(90, 30, 70, 15);
-      ctx.fillRect(164, 30, 70, 15);
-      drawText(ctx, isES ? 'NO TIENE' : 'NONE', 93, 34, '#282828', undefined, 7);
-      drawText(ctx, isES ? 'NO TIENE' : 'NONE', 167, 34, '#282828', undefined, 7);
+    drawText(ctx, isEggView ? 'Nº ???' : 'No004', 6, 20, '#F8F8F8', '#8070A0', 8);
 
-      ctx.fillStyle = '#D8B028';
-      ctx.fillRect(92, 48, 74, 10);
-      drawText(ctx, isES ? 'CARACTERÍS.' : 'STATS', 95, 49, '#FFFFFF', '#685010', 7);
-
-      ctx.fillStyle = '#78D8A8';
-      ctx.fillRect(89, 58, 146, 52);
-      ctx.fillStyle = '#F8F8F0';
-      ctx.fillRect(132, 60, 34, 48);
-      ctx.fillRect(204, 60, 29, 48);
-
-      drawText(ctx, isES ? 'PS' : 'HP', 104, 62, '#FFFFFF', '#387858', 7);
-      drawText(ctx, isES ? 'ATAQUE' : 'ATTACK', 91, 78, '#FFFFFF', '#387858', 7);
-      drawText(ctx, isES ? 'DEFENSA' : 'DEFENSE', 91, 94, '#FFFFFF', '#387858', 7);
-      drawText(ctx, '21/21', 165, 63, '#202020', undefined, 7, 'right');
-      drawText(ctx, '11', 162, 78, '#202020', undefined, 8, 'right');
-      drawText(ctx, '9', 162, 94, '#202020', undefined, 8, 'right');
-
-      drawText(ctx, isES ? 'AT.ESP' : 'SP.ATK', 168, 62, '#FFFFFF', '#387858', 7);
-      drawText(ctx, isES ? 'DF.ESP' : 'SP.DEF', 168, 78, '#FFFFFF', '#387858', 7);
-      drawText(ctx, isES ? 'VELOC.' : 'SPEED', 168, 94, '#FFFFFF', '#387858', 7);
-      drawText(ctx, '12', 231, 62, '#202020', undefined, 8, 'right');
-      drawText(ctx, '9', 231, 78, '#202020', undefined, 8, 'right');
-      drawText(ctx, '11', 231, 94, '#202020', undefined, 8, 'right');
-
-      ctx.fillStyle = '#D8B028';
-      ctx.fillRect(92, 112, 72, 10);
-      drawText(ctx, isES ? 'EXPERIENCIA' : 'EXP. POINTS', 95, 113, '#FFFFFF', '#685010', 7);
-
-      ctx.fillStyle = '#78D8A8';
-      ctx.fillRect(89, 122, 146, 28);
-      ctx.fillStyle = '#F8F8F0';
-      ctx.fillRect(166, 124, 67, 24);
-      drawText(ctx, isES ? 'PUNTOS EXP.' : 'EXP. POINTS', 92, 126, '#FFFFFF', '#387858', 7);
-      drawText(ctx, isES ? 'SIG. NIVEL' : 'NEXT LV.', 92, 138, '#FFFFFF', '#387858', 7);
-      drawText(ctx, '135', 230, 126, '#202020', undefined, 8, 'right');
-      drawText(ctx, '44', 230, 138, '#202020', undefined, 8, 'right');
-    } else {
-      const isEggView = view === 'egg';
-      // Native Ruby Summary palette colors observed on real hardware:
-      // 0x02 = Ruby Teal (#0084B5), 0x0E = Slate Gray (#687078), 0x0D = Pure White (#F8F8F8)
-      const TEAL = '#0084B5';
-      const SLATE = '#6C747C';
-      const WHITE = '#F8F8F8';
-      const TEAL_TXT = '#0074A4';
-      const SOFT_SH = '#D4DCE4';
-
-      // Row 0 (Y=0..1): Full-width 240px Teal Title Bar
-      ctx.fillStyle = TEAL;
-      ctx.fillRect(0, 0, 240, 16);
-      drawText(ctx, isES ? 'POKÉMON EV-IV' : 'POKEMON EV-IV', 6, 4, WHITE, '#384858', 8);
-      drawText(ctx, isES ? '(B) SALIR' : '(B) BACK', 172, 4, WHITE, '#384858', 8);
-
-      // Row 1 (Y=2..3): Full-width 240px Slate Sub-header Bar
-      ctx.fillStyle = SLATE;
-      ctx.fillRect(0, 16, 240, 16);
-      drawText(ctx, isEggView ? (isES ? 'HUEVO' : 'EGG') : 'TORCHIC', 6, 20, WHITE, '#005A80', 8);
-      drawText(ctx, 'BS', 152, 20, WHITE, '#005A80', 8, 'right');
-      drawText(ctx, 'EV', 188, 20, WHITE, '#005A80', 8, 'right');
-      drawText(ctx, 'IV', 224, 20, WHITE, '#005A80', 8, 'right');
-
-      // Rows 2..5 (Y=4..11): Left framed pure white sprite box (X=4..80) + Slate divider (X=80..84) + Right pure white table (X=84..240)
-      ctx.fillStyle = SLATE;
-      ctx.fillRect(0, 32, 84, 96);
-      ctx.fillStyle = WHITE;
-      ctx.fillRect(4, 32, 76, 64);
-      ctx.fillRect(84, 32, 156, 96);
-
-      // Real native OBJ sprite rendered cleanly inside the white card!
-      if (isEggView) {
-        drawEggSprite(ctx, 42, 64);
-        drawText(ctx, isES ? 'PASOS:' : 'STEPS:', 6, 100, WHITE, '#005A80', 8);
-        drawText(ctx, '5355', 6, 116, WHITE, '#005A80', 8);
-      } else {
-        drawTorchicSprite(ctx, 42, 64);
-        drawText(ctx, isES ? 'AGITADA' : 'IMPISH', 6, 100, WHITE, '#005A80', 8);
-        drawText(ctx, isES ? 'FEL:100%' : 'HAP:100%', 6, 116, WHITE, '#005A80', 8);
-      }
-
-      const statRows = isES
-        ? [
-            ['PS', '45', '0', '21'],
-            ['ATQ', '60', '0', '6'],
-            ['DEF+', '40', '0', '4'],
-            ['AT.E-', '70', '0', '24'],
-            ['DF.E', '50', '0', '12'],
-            ['VEL', '45', '0', '17'],
-          ]
-        : [
-            ['HP', '45', '0', '21'],
-            ['ATK', '60', '0', '6'],
-            ['DEF+', '40', '0', '4'],
-            ['SPA-', '70', '0', '24'],
-            ['SPD', '50', '0', '12'],
-            ['SPE', '45', '0', '17'],
-          ];
-
-      statRows.forEach(([lbl, bs, ev, iv], idx) => {
-        const py = 36 + idx * 16;
-        const cleanLbl = isEggView ? lbl.replace(/[+-]/g, '') : lbl;
-        drawText(ctx, cleanLbl, 88, py, TEAL_TXT, SOFT_SH, 8);
-        drawText(ctx, isEggView ? '?' : bs, 152, py, TEAL_TXT, SOFT_SH, 8, 'right');
-        drawText(ctx, isEggView ? '?' : ev, 188, py, TEAL_TXT, SOFT_SH, 8, 'right');
-        drawText(ctx, isEggView ? '?' : iv, 224, py, TEAL_TXT, SOFT_SH, 8, 'right');
-      });
-
-      // Row 8 (Y=16..17): Full-width 240px Slate TOTAL Bar (left clear for Poké Ball OBJ)
-      ctx.fillStyle = SLATE;
-      ctx.fillRect(0, 128, 240, 16);
-      if (!isEggView) {
-        drawPokeballIcon(ctx, 4, 134);
-      }
-      drawText(ctx, 'TOTAL', 88, 132, WHITE, '#005A80', 8);
-      drawText(ctx, isEggView ? '?' : '310', 152, 132, WHITE, '#005A80', 8, 'right');
-      drawText(ctx, isEggView ? '?' : '0', 188, 132, WHITE, '#005A80', 8, 'right');
-      drawText(ctx, isEggView ? '?' : '84', 224, 132, WHITE, '#005A80', 8, 'right');
-
-      // Row 9 (Y=18..19): Full-width 240px Teal Hidden Power Footer Bar
-      ctx.fillStyle = TEAL;
-      ctx.fillRect(0, 144, 240, 16);
-      if (isEggView) {
-        drawText(ctx, isES ? 'PODER OCULTO: ?' : 'HIDDEN POWER: ?', 24, 148, WHITE, '#384858', 8);
-      } else {
-        drawText(ctx, isES ? 'PODER OCULTO: LUCHA' : 'HIDDEN POWER: FIGHT', 24, 148, WHITE, '#384858', 8);
-        drawText(ctx, isES ? 'POT:63' : 'PWR:63', 182, 148, WHITE, '#384858', 8);
-      }
+    // White horizontal-striped sprite frame
+    ctx.fillStyle = '#F8F8F8';
+    ctx.fillRect(8, 32, 64, 62);
+    ctx.fillStyle = '#E8E8EC';
+    for (let sy = 34; sy < 94; sy += 4) {
+      ctx.fillRect(8, sy, 64, 2);
     }
-  }, [target, isES, view]);
+
+    if (isEggView) {
+      drawEggSprite(ctx, 40, 64);
+      drawText(ctx, isES ? 'HUEVO' : 'EGG', 6, 100, '#F8F8F8', '#8070A0', 8);
+      drawText(ctx, isES ? 'PASOS:' : 'STEPS:', 4, 113, '#F8F8F8', '#8070A0', 7);
+      drawText(ctx, '5355', 4, 121, '#F8F8F8', '#8070A0', 7);
+    } else {
+      drawTreeckoSprite(ctx, 40, 65);
+      drawText(ctx, 'TREECKO', 6, 100, '#F8F8F8', '#8070A0', 8);
+      if (view === 'page2') {
+        drawText(ctx, '/TREECKO', 5, 114, '#F8F8F8', '#8070A0', 8);
+      } else {
+        drawText(ctx, isES ? 'NAT:GROSERA' : 'NAT:IMPISH', 4, 113, '#F8F8F8', '#8070A0', 6.5);
+        drawText(ctx, isES ? 'FEL:32%' : 'HAP:27%', 4, 121, '#F8F8F8', '#8070A0', 6.5);
+      }
+      drawPokeballIcon(ctx, 3, 134);
+      drawText(ctx, isES ? 'Nv7' : 'Lv5', 24, 136, '#F8F8F8', '#8070A0', 8);
+      drawText(ctx, '♂', 56, 135, '#28A0F8', '#185088', 9);
+    }
+
+    // =========================================================================
+    // 3. RIGHT PANEL (x = 80..239, y = 16..159)
+    // =========================================================================
+    const rx = 80;
+    const ry = 16;
+
+    // Exact native Ruby/Sapphire dark teal background + brown outer frame (top 4px, bottom 7px) + 2px #4A4139 bevel
+    ctx.fillStyle = '#29717B';
+    ctx.fillRect(rx, ry, 160, 144);
+    ctx.fillStyle = '#6B5952';
+    ctx.fillRect(rx, ry, 160, 4);
+    ctx.fillRect(rx, ry + 137, 160, 7);
+    ctx.fillStyle = '#4A4139';
+    ctx.fillRect(rx, ry + 4, 160, 2);
+    ctx.fillRect(rx, ry + 4, 2, 133);
+    ctx.fillRect(rx, ry + 135, 160, 2);
+
+    if (view === 'page2') {
+      // Native Vanilla Page 2 (ITEM, RIBBONS, STATS, EXP. POINTS)
+      drawGoldTab(ctx, rx + 11, ry + 4, 59, 9);
+      drawText(ctx, isES ? 'OBJETO' : 'ITEM', rx + 22, ry + 5, '#F8F8F8', '#408060', 7);
+      drawRoundedBox(ctx, rx + 6, ry + 13, 73, 14, '#70D0A0');
+      drawRoundedBox(ctx, rx + 7, ry + 14, 71, 12, '#F8F8F8');
+      drawText(ctx, isES ? 'NO TIENE' : 'NONE', rx + 12, ry + 16, '#303030', '#C0C0C0', 7);
+
+      drawGoldTab(ctx, rx + 91, ry + 4, 57, 9);
+      drawText(ctx, isES ? 'CINTAS' : 'RIBBONS', rx + 100, ry + 5, '#F8F8F8', '#408060', 7);
+      drawRoundedBox(ctx, rx + 83, ry + 13, 73, 14, '#70D0A0');
+      drawRoundedBox(ctx, rx + 84, ry + 14, 71, 12, '#F8F8F8');
+      drawText(ctx, isES ? 'NO TIENE' : 'NONE', rx + 89, ry + 16, '#303030', '#C0C0C0', 7);
+
+      drawGoldTab(ctx, rx + 11, ry + 28, 67, 9);
+      drawText(ctx, isES ? 'CARACTERIS.' : 'STATS', rx + 16, ry + 29, '#F8F8F8', '#408060', 7);
+      drawRoundedBox(ctx, rx + 6, ry + 37, 150, 50, '#70D0A0');
+      ctx.fillStyle = '#F8F8F8';
+      ctx.fillRect(rx + 48, ry + 39, 36, 46);
+      ctx.fillRect(rx + 124, ry + 39, 30, 46);
+
+      drawText(ctx, isES ? 'PS' : 'HP', rx + 18, ry + 42, '#F8F8F8', '#408060', 7);
+      drawText(ctx, isES ? 'ATAQUE' : 'ATTACK', rx + 9, ry + 57, '#F8F8F8', '#408060', 7);
+      drawText(ctx, isES ? 'DEFENSA' : 'DEFENSE', rx + 9, ry + 72, '#F8F8F8', '#408060', 7);
+      drawText(ctx, '19/19', rx + 82, ry + 42, '#303030', '#C0C0C0', 7, 'right');
+      drawText(ctx, '10', rx + 80, ry + 57, '#303030', '#C0C0C0', 7, 'right');
+      drawText(ctx, '8', rx + 80, ry + 72, '#303030', '#C0C0C0', 7, 'right');
+
+      drawText(ctx, isES ? 'AT.ESP' : 'SP.ATK', rx + 87, ry + 42, '#F8F8F8', '#408060', 7);
+      drawText(ctx, isES ? 'DF.ESP' : 'SP.DEF', rx + 87, ry + 57, '#F8F8F8', '#408060', 7);
+      drawText(ctx, isES ? 'VELOC.' : 'SPEED', rx + 87, ry + 72, '#F8F8F8', '#408060', 7);
+      drawText(ctx, '9', rx + 150, ry + 42, '#303030', '#C0C0C0', 7, 'right');
+      drawText(ctx, '11', rx + 150, ry + 57, '#303030', '#C0C0C0', 7, 'right');
+      drawText(ctx, '12', rx + 150, ry + 72, '#303030', '#C0C0C0', 7, 'right');
+
+      drawGoldTab(ctx, rx + 11, ry + 91, 67, 9);
+      drawText(ctx, isES ? 'EXPERIENCIA' : 'EXP. POINTS', rx + 15, ry + 92, '#F8F8F8', '#408060', 7);
+      drawRoundedBox(ctx, rx + 6, ry + 100, 150, 29, '#70D0A0');
+      ctx.fillStyle = '#F8F8F8';
+      ctx.fillRect(rx + 84, ry + 102, 70, 25);
+      drawText(ctx, isES ? 'PUNTOS EXP.' : 'EXP. POINTS', rx + 10, ry + 104, '#F8F8F8', '#408060', 7);
+      drawText(ctx, isES ? 'SIG. NIVEL' : 'NEXT LV.', rx + 10, ry + 116, '#F8F8F8', '#408060', 7);
+      drawText(ctx, '150', rx + 150, ry + 104, '#303030', '#C0C0C0', 7, 'right');
+      drawText(ctx, '29', rx + 150, ry + 116, '#303030', '#C0C0C0', 7, 'right');
+
+      // Native EXP Bar
+      drawText(ctx, 'EXP', rx + 66, ry + 132, '#F8B800', '#185058', 6.5);
+      ctx.fillStyle = '#F8F8F8';
+      ctx.fillRect(rx + 84, ry + 132, 70, 6);
+      ctx.fillStyle = '#485050';
+      ctx.fillRect(rx + 85, ry + 133, 68, 4);
+      ctx.fillStyle = '#50C8F8';
+      ctx.fillRect(rx + 85, ry + 133, 24, 4);
+    } else {
+      // =====================================================================
+      // NATIVE PAGE-2 EV-IV OVERLAY (Egg Preview)
+      // =====================================================================
+      drawGoldTab(ctx, rx + 11, ry + 4, 59, 9);
+      drawText(ctx, isES ? 'P. OCULTO' : 'H. POWER', rx + 16, ry + 5, '#F8F8F8', '#408060', 7);
+      drawRoundedBox(ctx, rx + 6, ry + 13, 73, 14, '#70D0A0');
+      drawRoundedBox(ctx, rx + 7, ry + 14, 71, 12, '#F8F8F8');
+      drawText(ctx, '?', rx + 38, ry + 16, '#303030', '#C0C0C0', 7);
+
+      drawGoldTab(ctx, rx + 91, ry + 4, 57, 9);
+      drawText(ctx, isES ? 'POTENCIA' : 'POWER', rx + 98, ry + 5, '#F8F8F8', '#408060', 7);
+      drawRoundedBox(ctx, rx + 83, ry + 13, 73, 14, '#70D0A0');
+      drawRoundedBox(ctx, rx + 84, ry + 14, 71, 12, '#F8F8F8');
+      drawText(ctx, isES ? 'POT: ?' : 'PWR: ?', rx + 90, ry + 16, '#303030', '#C0C0C0', 7);
+
+      drawGoldTab(ctx, rx + 11, ry + 28, 67, 9);
+      drawText(ctx, isES ? 'CARACTERIS.' : 'STATS', rx + 16, ry + 29, '#F8F8F8', '#408060', 7);
+
+      drawRoundedBox(ctx, rx + 6, ry + 37, 150, 72, '#70D0A0');
+      ctx.fillStyle = '#F8F8F8';
+      ctx.fillRect(rx + 53, ry + 48, 102, 60);
+      ctx.fillStyle = '#50A880';
+      ctx.fillRect(rx + 87, ry + 38, 1, 70);
+      ctx.fillRect(rx + 121, ry + 38, 1, 70);
+
+      drawText(ctx, isES ? 'ESTAD.' : 'STAT', rx + 10, ry + 39, '#F8F8F8', '#408060', 7);
+      drawText(ctx, 'BS', rx + 65, ry + 39, '#F8F8F8', '#408060', 7);
+      drawText(ctx, 'EV', rx + 99, ry + 39, '#F8F8F8', '#408060', 7);
+      drawText(ctx, 'IV', rx + 134, ry + 39, '#F8F8F8', '#408060', 7);
+
+      const statLabels = isES
+        ? ['PS', 'ATQ', 'DEF', 'AT.E', 'DF.E', 'VEL']
+        : ['HP', 'ATK', 'DEF', 'SPA', 'SPD', 'SPE'];
+
+      statLabels.forEach((lbl, idx) => {
+        const rowY = ry + 49 + idx * 10;
+        if (idx < 5) {
+          ctx.fillStyle = '#50A880';
+          ctx.fillRect(rx + 7, rowY + 8, 148, 1);
+        }
+        drawText(ctx, lbl, rx + 10, rowY, '#F8F8F8', '#408060', 7);
+        drawText(ctx, '?', rx + 81, rowY, '#303030', '#C0C0C0', 7, 'right');
+        drawText(ctx, '?', rx + 115, rowY, '#303030', '#C0C0C0', 7, 'right');
+        drawText(ctx, '?', rx + 149, rowY, '#303030', '#C0C0C0', 7, 'right');
+      });
+
+      drawGoldTab(ctx, rx + 11, ry + 110, 51, 9);
+      drawText(ctx, isES ? 'TOTALES' : 'TOTALS', rx + 15, ry + 111, '#F8F8F8', '#408060', 7);
+
+      drawRoundedBox(ctx, rx + 6, ry + 119, 150, 22, '#70D0A0');
+      ctx.fillStyle = '#F8F8F8';
+      ctx.fillRect(rx + 53, ry + 120, 34, 10);
+      ctx.fillRect(rx + 132, ry + 120, 23, 10);
+      ctx.fillRect(rx + 53, ry + 130, 102, 10);
+      ctx.fillStyle = '#50A880';
+      ctx.fillRect(rx + 7, ry + 130, 148, 1);
+
+      drawText(ctx, 'TOTAL BS', rx + 9, ry + 121, '#F8F8F8', '#408060', 6.5);
+      drawText(ctx, 'TOTAL IV:', rx + 89, ry + 121, '#F8F8F8', '#408060', 6.5);
+      drawText(ctx, 'TOTAL EV:', rx + 9, ry + 132, '#F8F8F8', '#408060', 6.5);
+
+      drawText(ctx, '?', rx + 82, ry + 121, '#303030', '#C0C0C0', 7, 'right');
+      drawText(ctx, '?', rx + 151, ry + 121, '#303030', '#C0C0C0', 7, 'right');
+      drawText(ctx, '?', rx + 82, ry + 132, '#303030', '#C0C0C0', 7, 'right');
+
+      drawMiniBButton(ctx, rx + 108, ry + 131);
+      drawText(ctx, isES ? 'SALIR' : 'BACK', rx + 120, ry + 132, '#303030', '#C0C0C0', 7);
+    }
+  }, [target, isES, view, staticPreviewSrc]);
 
   return (
     <div className="space-y-3">
       <div className="bg-[#090C11] border border-[#252E3E] rounded-lg p-3">
         <div className="w-full aspect-[3/2] bg-black rounded overflow-hidden border border-[#1E2634]">
-          <canvas
-            ref={canvasRef}
-            width={240}
-            height={160}
-            className="gba-pixel-canvas w-full h-full block"
-          />
+          {staticPreviewSrc ? (
+            <img
+              src={staticPreviewSrc}
+              alt={
+                isES
+                  ? view === 'page2'
+                    ? 'Vista previa Página 2 en español con botón (A) EV-IV'
+                    : 'Vista previa pantalla EV-IV en español'
+                  : 'English Ruby EV-IV screen preview'
+              }
+              className="gba-pixel-canvas w-full h-full block object-cover"
+            />
+          ) : (
+            <canvas
+              ref={canvasRef}
+              width={240}
+              height={160}
+              className="gba-pixel-canvas w-full h-full block"
+            />
+          )}
         </div>
       </div>
 
