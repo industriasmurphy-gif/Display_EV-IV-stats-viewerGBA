@@ -216,6 +216,12 @@ class EmeraldThumbAssembler {
     this.labels.set(name, this.buf.length);
   }
 
+  getLabelAddr(name: string): number {
+    const off = this.labels.get(name);
+    if (off === undefined) throw new Error(`Undefined Emerald label: ${name}`);
+    return (this.baseAddr + off) >>> 0;
+  }
+
   align4(): void {
     if ((this.buf.length & 1) !== 0) this.buf.push(0x00);
     if ((this.buf.length & 2) !== 0) this.emit16(0x46c0);
@@ -483,8 +489,8 @@ export function patchEmeraldRom(
   const C_AQUA = 14;   // 0x5373: #9CDBA5 exact native Emerald left-panel aqua-green fill
   const C_TEAL = 15;   // 0x31A0: #006963 exact native Emerald top outer dark teal strip
 
-  // Stack frame layout inside OpenEvIvOverlay (0x74 = 116 bytes; +20B push {r4-r7, lr} = 136B = 8B aligned!)
-  const FRAME_SIZE = 0x74;
+  // Stack frame layout inside OpenEvIvOverlay (0x7C = 124 bytes; +20B push {r4-r7, lr} = 144B = 8B aligned!)
+  const FRAME_SIZE = 0x7c;
   const SP_WINMAIN = 0x00;  // u32: right panel windowId (20x18 tiles)
   const SP_WINLEFT = 0x04;  // u32: left NAT/FEL patch windowId (10x2 tiles)
   const SP_WINTOP = 0x08;   // u32: top-right (A) EV-IV windowId (7x2 tiles)
@@ -501,8 +507,10 @@ export function patchEmeraldRom(
   const SP_HPTYPE = 0x34;   // u32: HP type bits (0..63)
   const SP_HPPWR = 0x38;    // u32: HP power bits (0..63)
   const SP_NATMOD = 0x3c;   // u32: row nature modifier (-1, 0, +1)
-  const SP_SAVLEFT = 0x40;  // u32: saved vanilla left name windowId (0xFF if none)
-  const SP_STRBUF = 0x44;   // 48 bytes Gen3 string scratch buffer (0x44..0x73)
+  const SP_VISMASK = 0x40;  // u32: live BG0 static window visibility bitmask (windows 0..19)
+  const SP_ROWY = 0x44;     // u32: StatLoop rowY (never held in r7 across callRom!)
+  const SP_TMPTOP = 0x48;   // u32: temp WinTop ID to remove on close (0xFF if reusing persistent Page 2 badge)
+  const SP_STRBUF = 0x4c;   // 48 bytes Gen3 string scratch buffer (0x4C..0x7B)
 
   // =========================================================================
   // 1. ENTRY HOOK: ButtonAHook (called from 10-byte veneer at buttonAHookAddr)
@@ -545,10 +553,141 @@ export function patchEmeraldRom(
   a.flushPool();
 
   // =========================================================================
+  // 1B. PAGE 2 PROMPT HOOK: PromptSyncHook (8-byte veneer at promptHookAddr)
+  // Ensures red circle "(A) EV-IV" appears on Page 2 (HABIL. POKéMON / POKÉMON SKILLS)
+  // BEFORE pressing A, and cleanly frees it when switching to any other page.
+  // Preserves exact vanilla Task_HandleInput registers (r4=taskId, r5=gMain, r2=0x80,
+  // r1=gMain.newKeys, r0=newKeys&0x40) before jumping back to promptHookAddr + 8.
+  // =========================================================================
+  a.label('PromptSyncHook');
+  a.movReg(0, 4); // r0 = taskId
+  a.bl('SyncPage2EvIvPrompt');
+  a.ldrLit(5, sym.gMain);
+  a.movImm(2, 0x80); // DPAD_DOWN (live across Task_HandleInput)
+  a.ldrhImm(1, 5, 0x2e); // gMain.newKeys
+  a.movImm(0, 0x40); // DPAD_UP
+  a.andReg(0, 1);
+  a.ldrLit(3, ((sym.promptHookAddr + 8) | 1) >>> 0);
+  a.bx(3);
+
+  // SyncPage2EvIvPrompt(r0 = taskId)
+  // Uses gTasks[taskId].data[11] (+0x1E) = winTop + 1 (0 = not allocated).
+  a.label('SyncPage2EvIvPrompt');
+  a.push(0xf0, true); // push {r4-r7, lr} (20B)
+  a.subSp(0x04);      // +4B = 24B (8-byte aligned)
+  a.lslImm(0, 0, 24);
+  a.lsrImm(4, 0, 24); // r4 = taskId
+
+  // r5 = &gTasks[taskId]
+  a.lslImm(0, 4, 2);
+  a.addReg(0, 0, 4);
+  a.lslImm(0, 0, 3);
+  a.ldrLit(1, sym.gTasks);
+  a.addReg(5, 0, 1);
+
+  // Read live BG0 VRAM tile index at (tx=23, ty=0) -> r6
+  a.ldrLit(0, 0x04000008); // REG_BG0CNT
+  a.ldrhImm(0, 0, 0);
+  a.lsrImm(0, 0, 8);
+  a.movImm(1, 0x1f);
+  a.andReg(0, 1);
+  a.lslImm(0, 0, 11);
+  a.ldrLit(1, 0x06000000);
+  a.addReg(0, 0, 1);
+  a.ldrhImm(6, 0, 46); // cell (23, 0) = offset 23 * 2 = 46
+  a.lslImm(6, 6, 22);
+  a.lsrImm(6, 6, 22); // r6 = entry & 0x03FF
+
+  // Check currPageIndex == 1 (PSS_PAGE_SKILLS)
+  a.ldrLit(0, sym.sMonSummaryScreenPtr);
+  a.ldrImm(0, 0, 0);
+  a.ldrLit(1, 0x000040c0);
+  a.addReg(0, 0, 1);
+  a.ldrbImm(0, 0, 0);
+  a.cmpImm(0, 1);
+  a.bne('SyncNotPage2');
+
+  // On Page 2: fast-path exit if already allocated and visible (tile == 0x03BC)
+  a.ldrhImm(0, 5, 0x1e); // data[11]
+  a.cmpImm(0, 0);
+  a.beq('SyncCreateTop');
+  a.ldrLit(1, 0x03bc);
+  a.cmpReg(6, 1);
+  a.beq('SyncDone');
+  // Already allocated, re-stamp tilemap + palette 14
+  a.subImm8(0, 1);
+  a.strSp(0, 0x00);
+  a.ldrLabel(0, 'EmeraldCardPalette');
+  a.movImm(1, 0xe0);
+  a.movImm(2, 0x20);
+  a.callRom(sym.loadPalette);
+  a.ldrSp(0, 0x00);
+  a.callRom(sym.putWindowTilemap);
+  a.movImm(0, 0);
+  a.callRom(sym.scheduleBgCopyTilemapToVram);
+  a.b('SyncDone');
+
+  a.label('SyncCreateTop');
+  a.ldrLabel(0, 'EmeraldCardPalette');
+  a.movImm(1, 0xe0);
+  a.movImm(2, 0x20);
+  a.callRom(sym.loadPalette);
+  a.ldrLabel(0, 'WinTemplateTop');
+  a.callRom(sym.addWindow);
+  a.lslImm(0, 0, 24);
+  a.lsrImm(0, 0, 24);
+  a.strSp(0, 0x00);
+  a.movReg(1, 0);
+  a.addImm8(1, 1);
+  a.strhImm(1, 5, 0x1e); // data[11] = winTop + 1
+  a.movImm(1, 0x00);
+  a.callRom(sym.fillWindowPixelBuffer);
+  a.ldrSp(0, 0x00);
+  a.movImm(1, 5);
+  a.movImm(2, 2);
+  a.bl('DrawRedAButton');
+  a.ldrSp(0, 0x00);
+  a.ldrLit(1, (5 << 8) | 21);
+  a.ldrLit(2, (C_LGRAY << 8) | C_DARK);
+  a.ldrLabel(3, 'StrEvIv');
+  a.bl('DrawStr');
+  a.ldrSp(0, 0x00);
+  a.callRom(sym.putWindowTilemap);
+  a.ldrSp(0, 0x00);
+  a.movImm(1, 3); // COPYWIN_FULL
+  a.callRom(sym.copyWindowToVram);
+  a.movImm(0, 0);
+  a.callRom(sym.scheduleBgCopyTilemapToVram);
+  a.b('SyncDone');
+
+  a.label('SyncNotPage2');
+  a.ldrhImm(0, 5, 0x1e);
+  a.cmpImm(0, 0);
+  a.beq('SyncDone');
+  a.subImm8(0, 1);
+  a.strSp(0, 0x00);
+  a.movImm(1, 0);
+  a.strhImm(1, 5, 0x1e); // clear data[11]
+  a.ldrLit(1, 0x03bc);
+  a.cmpReg(6, 1);
+  a.bne('SyncRemOnly');
+  a.callRom(sym.clearWindowTilemap);
+  a.movImm(0, 0);
+  a.callRom(sym.scheduleBgCopyTilemapToVram);
+  a.label('SyncRemOnly');
+  a.ldrSp(0, 0x00);
+  a.callRom(sym.removeWindow);
+
+  a.label('SyncDone');
+  a.addSp(0x04);
+  a.pop(0xf0, true);
+  a.flushPool();
+
+  // =========================================================================
   // 2. MODAL TASK: EvIvModalTask(u8 taskId)
-  // Waits for A or B button, removes our 3 BG0 overlay windows cleanly,
-  // restores the saved vanilla left name window (/SPECIES) + page windows,
-  // schedules BG0 VRAM copy, and hands control back to Task_HandleInput.
+  // Waits for A or B button, removes our overlay windows cleanly, restores
+  // EVERY static window (0..19) captured in data[12..13] + dynamic windowIds[0..7],
+  // preserves the Page 2 (A) EV-IV badge, and hands control back to Task_HandleInput.
   // =========================================================================
   a.label('EvIvModalTask');
   a.push(0xf0, true); // push {r4-r7, lr} (20B)
@@ -592,40 +731,40 @@ export function patchEmeraldRom(
   a.pop(0x01);
   a.callRom(sym.removeWindow);
 
-  // Unpack data[15] (+0x26): lo=winTop, hi=savedLeftWinId
-  a.ldrhImm(6, 5, 0x26);
-  // Remove winTop
-  a.lslImm(0, 6, 24);
+  // Check data[15] (+0x26): lo=tmpWinTop (0xFF when reusing persistent Page 2 badge)
+  a.ldrhImm(0, 5, 0x26);
+  a.lslImm(0, 0, 24);
   a.lsrImm(0, 0, 24);
+  a.cmpImm(0, 32);
+  a.bcs('ModalSkipTmpTop');
   a.push(0x01);
   a.callRom(sym.clearWindowTilemap);
   a.pop(0x01);
   a.callRom(sym.removeWindow);
+  a.label('ModalSkipTmpTop');
 
-  // Restore saved vanilla left-card name window (containing /SPECIES) if valid (< 32)
-  a.lsrImm(0, 6, 8);
-  a.cmpImm(0, 32);
-  a.bcs('ModalSkipSavedLeft');
-  a.push(0x01);
+  // Restore EVERY vanilla static window (0..19) that was visible before opening EV-IV!
+  // Reconstruct 32-bit visibleMask from data[12] (+0x20) | (data[13] << 16) (+0x22)
+  a.ldrhImm(6, 5, 0x20);
+  a.ldrhImm(0, 5, 0x22);
+  a.lslImm(0, 0, 16);
+  a.orrReg(6, 0);
+  a.movImm(4, 0);
+  a.label('ModalVisLoop');
+  a.movReg(0, 6);
+  a.lsrReg(0, 4);
+  a.movImm(1, 1);
+  a.andReg(0, 1);
+  a.cmpImm(0, 0);
+  a.beq('ModalVisNext');
+  a.movReg(0, 4);
   a.callRom(sym.putWindowTilemap);
-  a.pop(0x01);
-  a.movImm(1, 3); // COPYWIN_FULL
-  a.callRom(sym.copyWindowToVram);
-  a.label('ModalSkipSavedLeft');
+  a.label('ModalVisNext');
+  a.addImm8(4, 1);
+  a.cmpImm(4, 20);
+  a.bne('ModalVisLoop');
 
-  // If on Page 0 (Egg), also restore prompt window 4 (A:CANCEL)
-  a.ldrLit(0, sym.sMonSummaryScreenPtr);
-  a.ldrImm(0, 0, 0);
-  a.ldrLit(1, 0x000040c0);
-  a.addReg(1, 0, 1);
-  a.ldrbImm(1, 1, 0);
-  a.cmpImm(1, 0);
-  a.bne('ModalRestorePageWins');
-  a.movImm(0, 4);
-  a.callRom(sym.putWindowTilemap);
-
-  // Restore vanilla BG0 page windows: sMonSummaryScreen->windowIds[0..7] (+0x40CB)
-  a.label('ModalRestorePageWins');
+  // Restore vanilla BG0 dynamic page windows: sMonSummaryScreen->windowIds[0..7] (+0x40CB)
   a.ldrLit(0, sym.sMonSummaryScreenPtr);
   a.ldrImm(0, 0, 0);
   a.ldrLit(1, 0x000040cb);
@@ -646,7 +785,15 @@ export function patchEmeraldRom(
   a.cmpImm(4, 8);
   a.bne('ModalRestoreLoop');
 
+  // Re-put persistent Page 2 (A) EV-IV badge if active (data[11] != 0)
+  a.ldrhImm(0, 5, 0x1e);
+  a.cmpImm(0, 0);
+  a.beq('ModalCommitBg0');
+  a.subImm8(0, 1);
+  a.callRom(sym.putWindowTilemap);
+
   // ScheduleBgCopyTilemapToVram(0)
+  a.label('ModalCommitBg0');
   a.movImm(0, 0);
   a.callRom(sym.scheduleBgCopyTilemapToVram);
 
@@ -674,6 +821,13 @@ export function patchEmeraldRom(
   a.ldrLit(5, sym.gWindows);
   a.addReg(4, 4, 5);
   a.ldrbImm(5, 4, 3);  // r5 = width in tiles
+  a.lslImm(6, 5, 3);   // r6 = width in px
+  a.cmpReg(1, 6);
+  a.bcs('PpExit');
+  a.ldrbImm(6, 4, 4);  // r6 = height in tiles
+  a.lslImm(6, 6, 3);   // r6 = height in px
+  a.cmpReg(2, 6);
+  a.bcs('PpExit');
   a.ldrImm(4, 4, 8);   // r4 = tileData pointer (EWRAM)
   // tileIdx = (py >> 3) * wTiles + (px >> 3)
   a.lsrImm(6, 2, 3);
@@ -708,6 +862,7 @@ export function patchEmeraldRom(
   a.orrReg(5, 3);
   a.label('PpStore');
   a.strbImm(5, 4, 0);
+  a.label('PpExit');
   a.pop(0xf0, false);
   a.bx(14);
 
@@ -1062,34 +1217,51 @@ export function patchEmeraldRom(
   a.movImm(0, 5);
   a.callRom(sym.playSE);
 
-  // Locate & save the active vanilla left-card name window overlapping (tx=0..9, ty=14..15)
-  // so EvIvModalTask restores /SPECIES cleanly on close!
-  a.movImm(4, 0xff);
-  a.movImm(5, 0); // idx = 0..15
-  a.ldrLit(6, sym.gWindows);
-  a.label('FindLeftWinLoop');
-  a.ldrbImm(0, 6, 0); // bg
+  // Snapshot live BG0 VRAM tilemap to record EVERY currently visible static window (0..19)
+  // so EvIvModalTask restores PS/ATAQUE/DEFENSA/AT.ESP/DF.ESP/VELOC./EXP/TORCHIC/Nv cleanly
+  // and NEVER accidentally draws invisible windows (like window 14 POTENC./PRECIS.)!
+  a.ldrLit(0, 0x04000008); // REG_BG0CNT
+  a.ldrhImm(0, 0, 0);
+  a.lsrImm(0, 0, 8);
+  a.movImm(1, 0x1f);
+  a.andReg(0, 1);
+  a.lslImm(0, 0, 11);
+  a.ldrLit(1, 0x06000000);
+  a.addReg(6, 0, 1);       // r6 = bg0TilemapVram
+  a.movImm(4, 0);          // r4 = visibleMask (bits 0..19)
+  a.movImm(5, 0);          // r5 = w = 0..19
+  a.ldrLit(7, sym.gWindows);
+  a.label('SnapLoop');
+  a.ldrbImm(0, 7, 0);      // bg
   a.cmpImm(0, 0);
-  a.bne('FindLeftWinNext');
-  a.ldrbImm(1, 6, 1); // tilemapLeft
-  a.cmpImm(1, 10);
-  a.bcs('FindLeftWinNext');
-  a.ldrbImm(2, 6, 2); // tilemapTop
-  a.ldrbImm(3, 6, 4); // height
-  a.addReg(3, 2, 3);  // bottom = top + height
-  a.cmpImm(2, 16);
-  a.bcs('FindLeftWinNext');
-  a.cmpImm(3, 15);
-  a.bccLo('FindLeftWinNext');
-  a.movReg(4, 5);
-  a.b('FindLeftWinDone');
-  a.label('FindLeftWinNext');
-  a.addImm8(6, 12);
+  a.bne('SnapNext');
+  a.ldrhImm(3, 7, 6);      // baseBlock
+  a.cmpImm(3, 0);
+  a.beq('SnapNext');
+  a.ldrbImm(1, 7, 1);      // tilemapLeft
+  a.cmpImm(1, 32);
+  a.bcs('SnapNext');
+  a.ldrbImm(2, 7, 2);      // tilemapTop
+  a.cmpImm(2, 20);
+  a.bcs('SnapNext');
+  a.lslImm(2, 2, 5);       // top * 32
+  a.addReg(2, 2, 1);       // top * 32 + left
+  a.lslImm(2, 2, 1);       // byte offset
+  a.addReg(0, 6, 2);
+  a.ldrhImm(0, 0, 0);      // 16-bit tilemap entry
+  a.lslImm(0, 0, 22);
+  a.lsrImm(0, 0, 22);      // entry & 0x03FF
+  a.cmpReg(0, 3);          // tileIdx == baseBlock?
+  a.bne('SnapNext');
+  a.movImm(0, 1);
+  a.lslReg(0, 5);
+  a.orrReg(4, 0);
+  a.label('SnapNext');
+  a.addImm8(7, 12);
   a.addImm8(5, 1);
-  a.cmpImm(5, 16);
-  a.bccLo('FindLeftWinLoop');
-  a.label('FindLeftWinDone');
-  a.strSp(4, SP_SAVLEFT);
+  a.cmpImm(5, 20);
+  a.bccLo('SnapLoop');
+  a.strSp(4, SP_VISMASK);
 
   // r6 = &sMonSummaryScreen->currentMon (base + 0x0C)
   a.ldrLit(0, sym.sMonSummaryScreenPtr);
@@ -1185,13 +1357,31 @@ export function patchEmeraldRom(
 
   // =========================================================================
   // 5. REGION A: TOP-RIGHT "(A) EV-IV" BADGE (WinTop: tx=23, ty=0, w=7, h=2 = 56x16 px)
-  // Transparent color 0 lets native Emerald lilac top bar show cleanly behind!
+  // Reuses persistent Page 2 WinTop from gTasks[taskId].data[11] if already created,
+  // or allocates a temporary WinTop on Page 0 (Egg) that EvIvModalTask cleans up on close.
   // =========================================================================
+  a.ldrSp(0, SP_TASKID);
+  a.lslImm(1, 0, 2);
+  a.addReg(1, 1, 0);
+  a.lslImm(1, 1, 3);
+  a.ldrLit(2, sym.gTasks);
+  a.addReg(2, 2, 1);
+  a.ldrhImm(0, 2, 0x1e); // data[11] = winTop + 1 (0 if not created)
+  a.cmpImm(0, 0);
+  a.beq('OeiAllocTop');
+  a.subImm8(0, 1);
+  a.strSp(0, SP_WINTOP);
+  a.movImm(1, 0xff);
+  a.strSp(1, SP_TMPTOP); // keep persistent Page 2 badge alive on B-exit
+  a.b('OeiTopReady');
+
+  a.label('OeiAllocTop');
   a.ldrLabel(0, 'WinTemplateTop');
   a.callRom(sym.addWindow);
   a.lslImm(0, 0, 24);
   a.lsrImm(0, 0, 24);
   a.strSp(0, SP_WINTOP);
+  a.strSp(0, SP_TMPTOP); // temporary Egg badge -> remove on B-exit
   a.movReg(4, 0);
 
   a.movReg(0, 4);
@@ -1210,6 +1400,8 @@ export function patchEmeraldRom(
   a.ldrLit(2, (C_LGRAY << 8) | C_DARK);
   a.ldrLabel(3, 'StrEvIv');
   a.bl('DrawStr');
+
+  a.label('OeiTopReady');
 
   // =========================================================================
   // 6. REGION B: LEFT AQUA-GREEN INFO PATCH (WinLeft: tx=0, ty=14, w=10, h=2 = 80x16 px)
@@ -1363,17 +1555,18 @@ export function patchEmeraldRom(
   a.ldrbImm(5, 0, 0); // baseOff (0..5)
   a.ldrbImm(6, 0, 1); // natIdx (0..4 or 0xFF)
 
-  // r7 = rowY = 51 + r4 * 9
-  a.movImm(7, 9);
-  a.mulReg(7, 4);
-  a.addImm8(7, 51);
+  // Store rowY = 51 + r4 * 9 on stack (SP_ROWY) — NEVER hold in r7 across callRom!
+  a.movImm(0, 9);
+  a.mulReg(0, 4);
+  a.addImm8(0, 51);
+  a.strSp(0, SP_ROWY);
 
   // Horizontal 1px olive divider below rows 0..4 (y = rowY + 8)
   a.cmpImm(4, 5);
   a.bcs('SlNoSep');
   a.ldrSp(0, SP_WINMAIN);
   a.movImm(1, C_DOLIVE);
-  a.movReg(2, 7);
+  a.ldrSp(2, SP_ROWY);
   a.addImm8(2, 8);
   a.lslImm(2, 2, 8);
   a.addImm8(2, 7);
@@ -1397,45 +1590,46 @@ export function patchEmeraldRom(
   a.label('SlStoreNat');
   a.strSp(1, SP_NATMOD);
 
-  // Draw crisp WHITE stat label at (x=10, y=rowY) on olive background (exact match to reference!)
+  // Draw crisp WHITE stat label at (x=10, y=rowY) on olive background
   a.ldrLabel(0, 'TblStatNames');
   a.lslImm(1, 4, 3); // 8-byte fixed stride per stat string (fits 'AT.E\xFF' cleanly)
   a.addReg(3, 0, 1);
   a.ldrSp(0, SP_WINMAIN);
-  a.lslImm(1, 7, 8);
+  a.ldrSp(1, SP_ROWY);
+  a.lslImm(1, 1, 8);
   a.addImm8(1, 10);
   a.ldrLit(2, (C_SHD << 8) | C_WHITE);
   a.bl('DrawStr'); // returns r0 = X right after stat label!
-  a.push(0x01);    // save postLabelX
+  a.movReg(6, 0);  // r6 = postLabelX (natIdx no longer needed!)
 
   // If censored Egg -> draw '?' in BS, EV, IV columns
-  a.ldrSp(0, SP_CENSOR + 4); // +4 due to pushed r0
+  a.ldrSp(0, SP_CENSOR);
   a.cmpImm(0, 0);
   a.beq('SlReal');
-  a.pop(0x01);
-  a.ldrSp(0, SP_WINMAIN); a.lslImm(1, 7, 8); a.addImm8(1, 69);  a.ldrLit(2, (C_LGRAY << 8) | C_DARK); a.ldrLabel(3, 'StrQmark'); a.bl('DrawStr');
-  a.ldrSp(0, SP_WINMAIN); a.lslImm(1, 7, 8); a.addImm8(1, 103); a.ldrLit(2, (C_LGRAY << 8) | C_DARK); a.ldrLabel(3, 'StrQmark'); a.bl('DrawStr');
-  a.ldrSp(0, SP_WINMAIN); a.lslImm(1, 7, 8); a.addImm8(1, 137); a.ldrLit(2, (C_LGRAY << 8) | C_DARK); a.ldrLabel(3, 'StrQmark'); a.bl('DrawStr');
+  a.ldrSp(0, SP_WINMAIN); a.ldrSp(1, SP_ROWY); a.lslImm(1, 1, 8); a.addImm8(1, 69);  a.ldrLit(2, (C_LGRAY << 8) | C_DARK); a.ldrLabel(3, 'StrQmark'); a.bl('DrawStr');
+  a.ldrSp(0, SP_WINMAIN); a.ldrSp(1, SP_ROWY); a.lslImm(1, 1, 8); a.addImm8(1, 103); a.ldrLit(2, (C_LGRAY << 8) | C_DARK); a.ldrLabel(3, 'StrQmark'); a.bl('DrawStr');
+  a.ldrSp(0, SP_WINMAIN); a.ldrSp(1, SP_ROWY); a.lslImm(1, 1, 8); a.addImm8(1, 137); a.ldrLit(2, (C_LGRAY << 8) | C_DARK); a.ldrLabel(3, 'StrQmark'); a.bl('DrawStr');
   a.b('SlNext');
 
   a.label('SlReal');
-  a.pop(0x01); // r0 = postLabelX
   // Draw crisp RED '+' or BLUE '-' right after stat label if Nature modifies this stat!
-  a.ldrSp(1, SP_NATMOD);
-  a.cmpImm(1, 1);
+  a.ldrSp(2, SP_NATMOD);
+  a.cmpImm(2, 1);
   a.bne('SlChkMinus');
-  a.lslImm(1, 7, 8);
-  a.orrReg(1, 0); // (rowY << 8) | postLabelX
+  a.ldrSp(1, SP_ROWY);
+  a.lslImm(1, 1, 8);
+  a.orrReg(1, 6); // (rowY << 8) | postLabelX
   a.ldrSp(0, SP_WINMAIN);
   a.ldrLit(2, (C_SHD << 8) | C_RED);
   a.movImm(3, 45); // '+'
   a.bl('DrawGlyph');
   a.b('SlAfterSign');
   a.label('SlChkMinus');
-  a.cmpImm(1, 0xff);
+  a.cmpImm(2, 0xff);
   a.bne('SlAfterSign');
-  a.lslImm(1, 7, 8);
-  a.orrReg(1, 0);
+  a.ldrSp(1, SP_ROWY);
+  a.lslImm(1, 1, 8);
+  a.orrReg(1, 6);
   a.ldrSp(0, SP_WINMAIN);
   a.ldrLit(2, (C_SHD << 8) | C_BLUE);
   a.movImm(3, 44); // '-'
@@ -1453,7 +1647,7 @@ export function patchEmeraldRom(
   a.addReg(1, 1, 3);
   a.strSp(1, SP_TOTBS);
   a.ldrSp(0, SP_WINMAIN);
-  a.lslImm(1, 7, 8); a.addImm8(1, 81);
+  a.ldrSp(1, SP_ROWY); a.lslImm(1, 1, 8); a.addImm8(1, 81);
   a.ldrLit(2, (C_LGRAY << 8) | C_DARK);
   a.bl('DrawNumRight');
 
@@ -1468,7 +1662,7 @@ export function patchEmeraldRom(
   a.addReg(1, 1, 3);
   a.strSp(1, SP_TOTEV);
   a.ldrSp(0, SP_WINMAIN);
-  a.lslImm(1, 7, 8); a.addImm8(1, 115);
+  a.ldrSp(1, SP_ROWY); a.lslImm(1, 1, 8); a.addImm8(1, 115);
   a.ldrLit(2, (C_LGRAY << 8) | C_DARK);
   a.bl('DrawNumRight');
 
@@ -1514,7 +1708,7 @@ export function patchEmeraldRom(
   a.ldrLit(2, (C_LGRAY << 8) | C_BLUE);
   a.label('SlIvDraw');
   a.ldrSp(0, SP_WINMAIN);
-  a.lslImm(1, 7, 8); a.addImm8(1, 149);
+  a.ldrSp(1, SP_ROWY); a.lslImm(1, 1, 8); a.addImm8(1, 149);
   a.movReg(3, 6);
   a.bl('DrawNumRight');
 
@@ -1657,7 +1851,7 @@ export function patchEmeraldRom(
   a.movImm(0, 0);
   a.callRom(sym.scheduleBgCopyTilemapToVram);
 
-  // Pack window IDs into gTasks[taskId].data[14..15] & swap func -> EvIvModalTask | 1
+  // Pack visibility bitmask + window IDs into gTasks[taskId].data[12..15] & swap func -> EvIvModalTask | 1
   a.ldrSp(0, SP_TASKID);
   a.lslImm(1, 0, 2);
   a.addReg(1, 1, 0);
@@ -1665,16 +1859,20 @@ export function patchEmeraldRom(
   a.ldrLit(2, sym.gTasks);
   a.addReg(2, 2, 1); // r2 = &gTasks[taskId]
 
-  // data[14] = winMain | (winLeft << 8)
+  // data[12] (+0x20) = visibleMask lo16, data[13] (+0x22) = visibleMask hi16
+  a.ldrSp(0, SP_VISMASK);
+  a.strhImm(0, 2, 0x20);
+  a.lsrImm(0, 0, 16);
+  a.strhImm(0, 2, 0x22);
+
+  // data[14] (+0x24) = winMain | (winLeft << 8)
   a.lslImm(5, 5, 8);
   a.orrReg(4, 5);
   a.strhImm(4, 2, 0x24);
 
-  // data[15] = winTop | (savedLeftWinId << 8)
-  a.ldrSp(3, SP_SAVLEFT);
-  a.lslImm(3, 3, 8);
-  a.orrReg(6, 3);
-  a.strhImm(6, 2, 0x26);
+  // data[15] (+0x26) = tmpWinTop (0xFF if reusing persistent Page 2 WinTop)
+  a.ldrSp(3, SP_TMPTOP);
+  a.strhImm(3, 2, 0x26);
 
   a.ldrLabel(0, 'EvIvModalTask', true);
   a.strImm(0, 2, 0);
@@ -1784,6 +1982,7 @@ export function patchEmeraldRom(
   a.label('StrQmark');     a.emitBytes(encodeGen3Str('?'));
 
   const evIvPayload = a.finalize();
+  const promptSyncThumb = (a.getLabelAddr('PromptSyncHook') | 1) >>> 0;
 
   // Copy original ROM cleanly
   const patchedRom = new Uint8Array(analysis.romBytes);
@@ -1792,6 +1991,18 @@ export function patchEmeraldRom(
   // Write EV-IV payload
   patchedRom.set(evIvPayload, payloadFileOff);
   let cursorAddr = ((baseAddr + evIvPayload.length + 15) & ~15) >>> 0;
+
+  // Write 8-byte Page 2 "(A) EV-IV" PromptSync trampoline at promptHookAddr (4-byte aligned!)
+  const promptOff = sym.promptHookAddr - 0x08000000;
+  const promptHookBytes = new Uint8Array([
+    0x00, 0x48, // ldr r0, [pc, #0]
+    0x00, 0x47, // bx r0
+    promptSyncThumb & 0xff,
+    (promptSyncThumb >>> 8) & 0xff,
+    (promptSyncThumb >>> 16) & 0xff,
+    (promptSyncThumb >>> 24) & 0xff,
+  ]);
+  patchedRom.set(promptHookBytes, promptOff);
 
   // Write 10-byte Button A trampoline at buttonAHookAddr (verified 4-byte aligned!)
   const hookOff = sym.buttonAHookAddr - 0x08000000;
@@ -1809,6 +2020,9 @@ export function patchEmeraldRom(
 
   verificationLog.push(
     `[OK] Emerald Native Page-2 EV-IV payload (${evIvPayload.length} bytes) @ ${formatHex(baseAddr)}`
+  );
+  verificationLog.push(
+    `[OK] Page 2 (A) EV-IV Prompt Hook (8 bytes) @ ${formatHex(sym.promptHookAddr)} -> ${formatHex(promptSyncThumb)}`
   );
   verificationLog.push(
     `[OK] Button A Hook (10 bytes) @ ${formatHex(sym.buttonAHookAddr)} -> ${formatHex(entryThumb)}`

@@ -31,6 +31,7 @@ const PROFILES = {
     scheduleBgCopyTilemapToVram: 0x081995c0,
     addTextPrinter4: 0x08199af0,
     summaryHandleInput: 0x081c0130,
+    promptHookAddr: 0x081c0150,
     buttonAHookAddr: 0x081c01cc,
     taskHandleInputExitAddr: 0x081c021e,
     repel: {
@@ -58,6 +59,7 @@ const PROFILES = {
     scheduleBgCopyTilemapToVram: 0x081999bc,
     addTextPrinter4: 0x08199eec,
     summaryHandleInput: 0x081c0510,
+    promptHookAddr: 0x081c0530,
     buttonAHookAddr: 0x081c05ac,
     taskHandleInputExitAddr: 0x081c05fe,
     repel: {
@@ -120,6 +122,7 @@ for (const target of ['BPES', 'BPEE']) {
       scheduleBgCopyTilemapToVram: p.scheduleBgCopyTilemapToVram,
       addTextPrinter4: p.addTextPrinter4,
       summaryHandleInput: p.summaryHandleInput,
+      promptHookAddr: p.promptHookAddr,
       buttonAHookAddr: p.buttonAHookAddr,
       taskHandleInputExitAddr: p.taskHandleInputExitAddr,
       patcherCalibrated: true,
@@ -174,12 +177,18 @@ for (const target of ['BPES', 'BPEE']) {
           throw new Error('Button A hook inválido en ' + target);
         }
 
-        // Find EvIvModalTask (first push {r4-r7, lr} = 0xB5F0 after hook trampoline)
-        let modalEntry = 0;
-        for (let a = base; a < base + 0x100; a += 2) {
-          if (u16(a) === 0xb5f0) { modalEntry = a; break; }
+        // Verify Page 2 PromptSync hook jumps into payload with Thumb bit
+        const promptTarget = u32(p.promptHookAddr + 4);
+        if ((promptTarget & 1) !== 1 || (promptTarget & ~1) < base || (promptTarget & ~1) >= end) {
+          throw new Error('PromptSync hook inválido en ' + target);
         }
-        const queue = [base, modalEntry].filter(Boolean);
+
+        // Queue ButtonAHook, PromptSyncHook, and EvIvModalTask (second push {r4-r7, lr} after SyncPage2EvIvPrompt)
+        const b5f0Entries = [];
+        for (let a = base; a < base + 0x260; a += 2) {
+          if (u16(a) === 0xb5f0) b5f0Entries.push(a);
+        }
+        const queue = [base, promptTarget & ~1, ...b5f0Entries].filter(Boolean);
 
         if (enableReusableRepel) {
           const rAddr = p.repel.updateRepelCounterAddr;
