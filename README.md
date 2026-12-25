@@ -1,12 +1,12 @@
 # Ruby, Sapphire & LeafGreen EV-IV Patcher (GBA)
 
 [![Built with Google AI Studio](https://img.shields.io/badge/Built%20with-Google%20AI%20Studio-4285F4?style=for-the-badge&logo=google&logoColor=white)](https://aistudio.google.com/)
-[![Human Supervised](https://img.shields.io/badge/Human-Supervised%20%26%20Tested-10B981?style=for-the-badge)](https://github.com/industriasmurphy-gif/Display_Ev-Iv_RubyGba)
-[![Live Demo](https://img.shields.io/badge/Web%20App-GitHub%20Pages-E11D48?style=for-the-badge&logo=githubpages&logoColor=white)](https://industriasmurphy-gif.github.io/Display_Ev-Iv_RubyGba/)
+[![Human Supervised](https://img.shields.io/badge/Human-Supervised%20%26%20Tested-10B981?style=for-the-badge)](https://github.com/industriasmurphy-gif/Display_EV-IV-stats-viewerGBA)
+[![Live Demo](https://img.shields.io/badge/Web%20App-GitHub%20Pages-E11D48?style=for-the-badge&logo=githubpages&logoColor=white)](https://industriasmurphy-gif.github.io/Display_EV-IV-stats-viewerGBA/)
 [![GBA ROMs](https://img.shields.io/badge/GBA-10%20ROMs%20Active%20(R%2FS%2FE%2FLG%2FFR)-10B981?style=for-the-badge)](#versiones-verificadas-crc32)
 
 > 🌐 **Idioma / Language:** [**🇪🇸 Español**](#español) · [**🇬🇧 English**](#english)  
-> 🚀 **Aplicación en línea / Live Web App:** **https://industriasmurphy-gif.github.io/Display_Ev-Iv_RubyGba/**
+> 🚀 **Aplicación en línea / Live Web App:** **https://industriasmurphy-gif.github.io/Display_EV-IV-stats-viewerGBA/**
 
 ---
 
@@ -123,8 +123,8 @@ Las 5 ediciones oficiales de tercera generación en español e inglés cuentan a
 ### 💻 Ejecución local y verificación (64 variantes)
 
 ```bash
-git clone https://github.com/industriasmurphy-gif/Display_Ev-Iv_RubyGba.git
-cd Display_Ev-Iv_RubyGba
+git clone https://github.com/industriasmurphy-gif/Display_EV-IV-stats-viewerGBA.git
+cd Display_EV-IV-stats-viewerGBA
 npm install
 npm run dev
 ```
