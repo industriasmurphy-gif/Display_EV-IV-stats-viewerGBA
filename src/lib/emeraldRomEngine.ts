@@ -614,16 +614,18 @@ export function analyzeEmeraldRom(
       if (hasCmpFF) addWindow = fnAddr;
     }
 
-    // RemoveWindow: push {r4-r6, lr}; lsl r0,#24; lsr r4,#24; refs gWindows; calls Free & sets bg=0xFF
-    if (!removeWindow && addWindow && fnAddr > addWindow && refsGWindows && (w0 === 0xb570 || w0 === 0xb530)) {
-      let hasMovFF = false;
-      for (let q = p; q < p + 0x70; q += 2) {
-        if ((readU16(bytes, q) & 0xf8ff) === 0x20ff) {
-          hasMovFF = true;
-          break;
-        }
-      }
-      if (hasMovFF) removeWindow = fnAddr;
+    // RemoveWindow: push {r4-r7, lr} (or r4-r6/r4-r5); lsl r0, r0, #24 (0x0600); lsr r?, r0, #24; refs gWindows
+    // Note: rejects AddWindow8Bit (0x080034D8, which has w1 = add r5, r0, #0) by requiring w1 === 0x0600!
+    if (
+      !removeWindow &&
+      addWindow &&
+      fnAddr > addWindow &&
+      refsGWindows &&
+      (w0 === 0xb5f0 || w0 === 0xb570 || w0 === 0xb530) &&
+      w1 === 0x0600 &&
+      (readU16(bytes, p + 4) & 0xffc0) === 0x0e00
+    ) {
+      removeWindow = fnAddr;
     }
 
     // CopyWindowToVram: after RemoveWindow, switches on mode (1..3) with cmp r?, #1/#2/#3
@@ -638,8 +640,17 @@ export function analyzeEmeraldRom(
       if (hasCmp2 && hasCmp3) copyWindowToVram = fnAddr;
     }
 
-    // PutWindowTilemap & ClearWindowTilemap: both have push {r4, lr}; sub sp, #0x18; ldmia r1!, {r2-r4}
-    if (copyWindowToVram && fnAddr > copyWindowToVram && w0 === 0xb510 && w1 === 0xb086 && refsGWindows && hasLdmia) {
+    // PutWindowTilemap (sub sp, #0x1C -> 0xB087) & ClearWindowTilemap (sub sp, #0x18 -> 0xB086):
+    // Both have push {r4, lr}; sub sp, #imm; lsl r0, r0, #24; refs gWindows; ldmia r1!, {r2-r4}
+    if (
+      copyWindowToVram &&
+      fnAddr > copyWindowToVram &&
+      w0 === 0xb510 &&
+      (w1 === 0xb087 || w1 === 0xb086) &&
+      readU16(bytes, p + 4) === 0x0600 &&
+      refsGWindows &&
+      hasLdmia
+    ) {
       if (!putWindowTilemap) putWindowTilemap = fnAddr;
       else if (!clearWindowTilemap) clearWindowTilemap = fnAddr;
     }
@@ -647,8 +658,8 @@ export function analyzeEmeraldRom(
     // FillWindowPixelRect: push {r4-r6, lr}; mov r6, r9; mov r5, r8; push {r5-r6}; sub sp, #0x10; mov r9, r3; ldr r3, [sp, #0x28]; ldr r4, [sp, #0x2C]
     if (
       !fillWindowPixelRect &&
-      clearWindowTilemap &&
-      fnAddr > clearWindowTilemap &&
+      copyWindowToVram &&
+      fnAddr > copyWindowToVram &&
       w0 === 0xb570 &&
       readU16(bytes, p + 8) === 0xb084 &&
       readU16(bytes, p + 12) === 0x9b0a &&
@@ -657,13 +668,14 @@ export function analyzeEmeraldRom(
       fillWindowPixelRect = fnAddr;
     }
 
-    // FillWindowPixelBuffer: push {r4-r5, lr}; sub sp, #4; refs gWindows; mul r2, r0
+    // FillWindowPixelBuffer: push {r4-r5, lr}; sub sp, #4; lsl r0, r0, #24; refs gWindows; mul r2, r0
     if (
       !fillWindowPixelBuffer &&
-      clearWindowTilemap &&
-      fnAddr > clearWindowTilemap &&
+      copyWindowToVram &&
+      fnAddr > copyWindowToVram &&
       w0 === 0xb530 &&
       w1 === 0xb081 &&
+      readU16(bytes, p + 4) === 0x0600 &&
       refsGWindows &&
       hasMul
     ) {

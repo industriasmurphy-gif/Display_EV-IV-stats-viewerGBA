@@ -1,0 +1,11 @@
+=== EMERALD CALIBRATED ROM ANALYSIS (pokeemerald) ===
+ROM: BPES | Target: BPES | Rev: 0 | CRC32: 8C4D3108
+Status: INCOMPLETE (missing: ClearWindowTilemap, FillWindowPixelRect, FillWindowPixelBuffer)
+Tables: gBaseStats=0x08326688 gNatureStatTable=0x08324AD4 gNatureNamePointers=0x0861F46C gTypeNames=0x0832109C
+CoreRAM: sMonSummaryScreenPtr=0x0203CF1C gMain=0x030022C0 gTasks=0x03005E00 gPaletteFade=0x02037FD4 gWindows=0x02020004
+CoreFuncs: GetMonData=0x0806A518 ConvInt=0x08008CC0 PlaySE=0x080A37B8 LoadPalette=0x080A194C AddTextPrinter4=0x08199AF0
+WindowAPI: AddWin=0x08003380 RemWin=0x080034D8 CopyToVram=0x08003658 PutTilemap=0x080038A4 ClearTilemap=0x00000000 FillRect=0x00000000 FillBuf=0x00000000 SchedBg=0x081995C0
+SummaryHook: TaskInput=0x081C0130 ButtonAHook=0x081C01CC Exit=0x081C021E
+RepelEngine: READY (Update=0x080B5884 VarGet=0x0809D6A8 VarSet=0x0809D6C4 Setup=0x08098F0C Vanilla=0x082AADEB)
+WallClockRtc: READY (WallClockInit=0x08134640 Resume=0x08134656 RtcCalcLocalTime=0x0802F588 gLocalTime=0x03005CF8)
+FreeSpace: 0x08E3CF70(1804KB)
