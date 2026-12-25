@@ -59,6 +59,7 @@ export interface EmeraldNativeSymbols {
   promptHookAddr: number;
   buttonAHookAddr: number;
   taskHandleInputExitAddr: number;
+  summaryChangeMon: number;
   // Verification flags
   patcherCalibrated: boolean;
   missingPatchSymbols: string[];
@@ -493,6 +494,7 @@ export function analyzeEmeraldRom(
   let buttonAHookAddr = 0;
   let taskHandleInputExitAddr = 0;
   let playSE = 0;
+  let summaryChangeMon = 0;
 
   if (summaryHandleInput >= 0x08000000) {
     const tOff = summaryHandleInput - 0x08000000;
@@ -542,6 +544,30 @@ export function analyzeEmeraldRom(
           break;
         }
       }
+    }
+  }
+
+  // ChangeSummaryPokemon(u8 taskId, s8 delta) — verified on BPES (0x081C0224) & BPEE (0x081C0604).
+  // Must run AFTER promptHookAddr is resolved. In vanilla Task_HandleInput, right at promptHookAddr:
+  //   +0x04 mov r0,#0x40; +0x06 and r0,r1; +0x08 cmp r0,#0; +0x0A beq down
+  //   +0x0C mov r1,#1; +0x0E neg r1,r1; +0x10 add r0,r4,#0; +0x12 bl ChangeSummaryPokemon (delta -1)
+  //   +0x20 add r0,r2,#0  (r2=0x80); +0x22 and r0,r1; +0x24 cmp r0,#0; +0x26 beq exit
+  //   +0x28 add r0,r4,#0; +0x2A mov r1,#1; +0x2C bl ChangeSummaryPokemon (delta +1)
+  // Target prologue is `push {r4-r7, lr}` (0xB5F0). Requiring both BLs to agree avoids
+  // picking ChangePage (0x081C06AC / 0x081C0A8C), which shares a similar register setup.
+  if (promptHookAddr >= 0x08000000) {
+    const pOff = promptHookAddr - 0x08000000;
+    const upBl = decodeBlTarget(bytes, pOff + 0x12);
+    const downBl = decodeBlTarget(bytes, pOff + 0x2c);
+    if (
+      upBl && upBl === downBl &&
+      upBl >= 0x081c0000 && upBl < 0x081e0000 &&
+      readU16(bytes, pOff + 0x04) === 0x2040 &&
+      readU16(bytes, pOff + 0x10) === 0x1c20 &&
+      readU16(bytes, pOff + 0x28) === 0x1c20 &&
+      readU16(bytes, upBl - 0x08000000) === 0xb5f0
+    ) {
+      summaryChangeMon = upBl;
     }
   }
 
@@ -822,6 +848,7 @@ export function analyzeEmeraldRom(
     promptHookAddr,
     buttonAHookAddr,
     taskHandleInputExitAddr,
+    summaryChangeMon,
     patcherCalibrated,
     missingPatchSymbols,
   };
@@ -834,7 +861,7 @@ export function analyzeEmeraldRom(
     `CoreRAM: sMonSummaryScreenPtr=${formatHex(sMonSummaryScreenPtr)} gMain=${formatHex(gMain)} gTasks=${formatHex(gTasks)} gPaletteFade=${formatHex(gPaletteFade)} gWindows=${formatHex(gWindows)}`,
     `CoreFuncs: GetMonData=${formatHex(getMonData)} ConvInt=${formatHex(convertIntToDecimalString)} PlaySE=${formatHex(playSE)} LoadPalette=${formatHex(loadPalette)} AddTextPrinter4=${formatHex(addTextPrinter4)}`,
     `WindowAPI: AddWin=${formatHex(addWindow)} RemWin=${formatHex(removeWindow)} CopyToVram=${formatHex(copyWindowToVram)} PutTilemap=${formatHex(putWindowTilemap)} ClearTilemap=${formatHex(clearWindowTilemap)} FillRect=${formatHex(fillWindowPixelRect)} FillBuf=${formatHex(fillWindowPixelBuffer)} SchedBg=${formatHex(scheduleBgCopyTilemapToVram)}`,
-    `SummaryHook: TaskInput=${formatHex(summaryHandleInput)} PromptHook=${formatHex(promptHookAddr)} ButtonAHook=${formatHex(buttonAHookAddr)} Exit=${formatHex(taskHandleInputExitAddr)}`,
+    `SummaryHook: TaskInput=${formatHex(summaryHandleInput)} PromptHook=${formatHex(promptHookAddr)} ButtonAHook=${formatHex(buttonAHookAddr)} Exit=${formatHex(taskHandleInputExitAddr)} ChangeMon=${formatHex(summaryChangeMon)}`,
     `RepelEngine: ${repelSymbols.ready ? `READY (Update=${formatHex(repelSymbols.updateRepelCounterAddr)} VarGet=${formatHex(repelSymbols.varGetAddr)} VarSet=${formatHex(repelSymbols.varSetAddr)} Setup=${formatHex(repelSymbols.scriptContextSetupAddr)} Vanilla=${formatHex(repelSymbols.vanillaRepelScriptAddr)})` : `NOT READY (${repelSymbols.diagnosticNote})`}`,
     `WallClockRtc: ${wallClockSymbols.ready ? `READY (${wallClockSymbols.diagnosticNote})` : `NOT READY (${wallClockSymbols.diagnosticNote})`}`,
     `FreeSpace: ${freeSpaceBlocks.slice(0, 4).map((b) => `${formatHex(b.gbaAddress)}(${Math.round(b.sizeBytes / 1024)}KB)`).join(', ')}`,

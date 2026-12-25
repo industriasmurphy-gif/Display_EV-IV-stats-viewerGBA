@@ -490,7 +490,7 @@ export function patchEmeraldRom(
   const C_TEAL = 15;   // 0x31A0: #006963 exact native Emerald top outer dark teal strip
 
   // Stack frame layout inside OpenEvIvOverlay (0x7C = 124 bytes; +20B push {r4-r7, lr} = 144B = 8B aligned!)
-  const FRAME_SIZE = 0x7c;
+  const FRAME_SIZE = 0x84;
   const SP_WINMAIN = 0x00;  // u32: right panel windowId (20x18 tiles)
   const SP_WINLEFT = 0x04;  // u32: left NAT/FEL patch windowId (10x2 tiles)
   const SP_WINTOP = 0x08;   // u32: top-right (A) EV-IV windowId (7x2 tiles)
@@ -511,6 +511,7 @@ export function patchEmeraldRom(
   const SP_ROWY = 0x44;     // u32: StatLoop rowY (never held in r7 across callRom!)
   const SP_TMPTOP = 0x48;   // u32: temp WinTop ID to remove on close (0xFF if reusing persistent Page 2 badge)
   const SP_STRBUF = 0x4c;   // 48 bytes Gen3 string scratch buffer (0x4C..0x7B)
+  const SP_REFRESH = 0x80;  // u32: 1 = refresh existing EV-IV windows in place (skip AddWindow)
 
   // =========================================================================
   // 1. ENTRY HOOK: ButtonAHook (called from 10-byte veneer at buttonAHookAddr)
@@ -562,6 +563,25 @@ export function patchEmeraldRom(
   a.label('PromptSyncHook');
   a.movReg(0, 4); // r0 = taskId
   a.bl('SyncPage2EvIvPrompt');
+  // Auto-reopen EV-IV after DPAD mon switch (magic in gTasks[taskId].data[10])
+  a.lslImm(0, 4, 2);
+  a.addReg(0, 0, 4);
+  a.lslImm(0, 0, 3);
+  a.ldrLit(1, sym.gTasks);
+  a.addReg(0, 0, 1); // r0 = &gTasks[taskId]
+  a.ldrhImm(2, 0, 0x14); // data[10] = STAY_MAGIC
+  a.ldrLit(3, 0x454d);   // 'EM'
+  a.cmpReg(2, 3);
+  a.bne('PromptSyncNoReopen');
+  a.movImm(2, 0);
+  a.strhImm(2, 0, 0x14); // clear magic
+  a.movImm(2, 2);
+  a.strhImm(2, 0, 0x12); // data[9] = silent refresh in place (reuse EV-IV windows)
+  a.movReg(0, 4); // taskId
+  a.bl('OpenEvIvOverlay');
+  a.ldrLit(0, (sym.taskHandleInputExitAddr | 1) >>> 0);
+  a.bx(0);
+  a.label('PromptSyncNoReopen');
   a.ldrLit(5, sym.gMain);
   a.movImm(2, 0x80); // DPAD_DOWN (live across Task_HandleInput)
   a.ldrhImm(1, 5, 0x2e); // gMain.newKeys
@@ -685,28 +705,60 @@ export function patchEmeraldRom(
 
   // =========================================================================
   // 2. MODAL TASK: EvIvModalTask(u8 taskId)
-  // Waits for A or B button, removes our overlay windows cleanly, restores
-  // EVERY static window (0..19) captured in data[12..13] + dynamic windowIds[0..7],
-  // preserves the Page 2 (A) EV-IV badge, and hands control back to Task_HandleInput.
+  // Waits for A/B (close) or DPAD Up/Down (switch mon) while EV-IV overlay is open.
+  // On DPAD switch: restores windows/tilemaps, arms auto-reopen magic, and calls native
+  // SummaryScreen_ChangeMon(taskId, delta). PromptSyncHook reopens EV-IV after switch.
   // =========================================================================
   a.label('EvIvModalTask');
   a.push(0xf0, true); // push {r4-r7, lr} (20B)
-  a.subSp(0x04);      // +4B = 24B (8-byte aligned)
+  a.subSp(0x08);      // +8B = 28B -> 32B (8-byte aligned)
   a.lslImm(0, 0, 24);
   a.lsrImm(4, 0, 24); // r4 = taskId
+  a.strSp(4, 0x04);   // save taskId across window-restore loops (r4 reused as loop counter)
 
-  // Check gMain.newKeys & (A_BUTTON | B_BUTTON)
+  // Check gMain.newKeys & (A_BUTTON | B_BUTTON) => close
   a.ldrLit(0, sym.gMain);
   a.ldrhImm(1, 0, 0x2e);
   a.movImm(0, 0x03);
   a.andReg(0, 1);
   a.cmpImm(0, 0);
-  a.beq('ModalReturn');
+  a.bne('ModalClose');
 
+  // DPAD Up/Down => switch mon (same behavior as Ruby/Sapphire EV-IV overlay)
+  if (sym.summaryChangeMon) {
+    a.ldrLit(0, sym.gMain);
+    a.ldrhImm(1, 0, 0x2e);
+    a.movImm(0, 0x40); // DPAD_UP
+    a.andReg(0, 1);
+    a.cmpImm(0, 0);
+    a.beq('ModalChkDpadDown');
+    a.movImm(0, 1);
+    a.negReg(0, 0); // delta = -1 (s8)
+    a.strSp(0, 0x00);
+    a.b('ModalSwitchApply');
+    a.label('ModalChkDpadDown');
+    a.ldrLit(0, sym.gMain);
+    a.ldrhImm(1, 0, 0x2e);
+    a.movImm(0, 0x80); // DPAD_DOWN
+    a.andReg(0, 1);
+    a.cmpImm(0, 0);
+    a.beq('ModalNoSwitch');
+    a.movImm(0, 1); // delta = +1 (s8)
+    a.strSp(0, 0x00);
+    a.b('ModalSwitchApply');
+    a.label('ModalNoSwitch');
+    a.b('ModalReturn');
+  } else {
+    a.b('ModalReturn');
+  }
+
+  a.label('ModalClose');
   // PlaySE(SE_SELECT = 5)
   a.movImm(0, 5);
   a.callRom(sym.playSE);
+  a.b('ModalCleanup');
 
+  a.label('ModalCleanup');
   // r5 = &gTasks[taskId] = gTasks + taskId * 40
   a.lslImm(0, 4, 2);
   a.addReg(0, 0, 4);
@@ -801,8 +853,42 @@ export function patchEmeraldRom(
   a.ldrLit(0, (sym.summaryHandleInput | 1) >>> 0);
   a.strImm(0, 5, 0);
 
+  // Close path: clear stale stay-magic (data[10]) and exit.
+  a.movImm(0, 0);
+  a.strhImm(0, 5, 0x14);
+  a.b('ModalReturn');
+
+  // Switch path: keep the EV-IV overlay drawn ON TOP while vanilla Task_ChangeSummaryMon
+  // reloads the new Pokemon (portrait, summary struct, sprites) behind it. Once vanilla
+  // restores gTasks[taskId].func = Task_HandleInput, PromptSyncHook sees 'EM' magic and
+  // refreshes the existing EV-IV windows in place (no window realloc, no normal-page flash).
+  a.label('ModalSwitchApply');
+  // r5 = &gTasks[taskId] (this path bypasses ModalCleanup, which normally sets r5)
+  a.lslImm(0, 4, 2);
+  a.addReg(0, 0, 4);
+  a.lslImm(0, 0, 3);
+  a.ldrLit(1, sym.gTasks);
+  a.addReg(5, 0, 1);
+  a.movImm(0, 1);
+  a.strhImm(0, 5, 0x12); // data[9] = silent refresh
+  a.ldrLit(0, 0x454d);   // 'EM' stay magic
+  a.strhImm(0, 5, 0x14); // data[10] = magic
+  a.ldrSp(1, 0x00); // delta (-1/+1)
+  a.ldrSp(0, 0x04); // taskId (saved before loop counters clobbered r4)
+  a.callRom(sym.summaryChangeMon); // advances curMonIndex + sets func=Task_ChangeSummaryMon
+  // If the party boundary was hit, vanilla leaves func == EvIvModalTask: disarm magic.
+  a.movReg(0, 5);
+  a.ldrImm(2, 0, 0);
+  a.ldrLabel(3, 'EvIvModalTask', true);
+  a.cmpReg(2, 3);
+  a.bne('ModalReturn');
+  a.movImm(2, 0);
+  a.strhImm(2, 0, 0x12);
+  a.strhImm(2, 0, 0x14);
+  a.b('ModalReturn');
+
   a.label('ModalReturn');
-  a.addSp(0x04);
+  a.addSp(0x08);
   a.pop(0xf0, true);
   a.flushPool();
 
@@ -1213,13 +1299,37 @@ export function patchEmeraldRom(
   a.lsrImm(0, 0, 24);
   a.strSp(0, SP_TASKID);
 
-  // PlaySE(SE_SELECT = 5)
+  // gTasks[taskId].data[9] (+0x12): 0 = normal open, 1 = silent open,
+  // 2 = silent refresh of the already-open EV-IV windows (after native mon reload).
+  a.lslImm(0, 0, 2);
+  a.addReg(0, 0, 4);
+  a.lslImm(0, 0, 3);
+  a.ldrLit(1, sym.gTasks);
+  a.addReg(0, 0, 1); // r0 = &gTasks[taskId]
+  a.ldrhImm(2, 0, 0x12);
+  a.movImm(3, 0);
+  a.strhImm(3, 0, 0x12); // clear flag
+  a.strSp(3, SP_REFRESH);
+  a.cmpImm(2, 2);
+  a.beq('OeiRefreshMode');
+  a.cmpImm(2, 0);
+  a.bne('OeiSkipSe');
   a.movImm(0, 5);
   a.callRom(sym.playSE);
+  a.b('OeiSetupDone');
+  a.label('OeiRefreshMode');
+  a.movImm(3, 1);
+  a.strSp(3, SP_REFRESH);
+  a.label('OeiSkipSe');
+  a.label('OeiSetupDone');
 
   // Snapshot live BG0 VRAM tilemap to record EVERY currently visible static window (0..19)
   // so EvIvModalTask restores PS/ATAQUE/DEFENSA/AT.ESP/DF.ESP/VELOC./EXP/TORCHIC/Nv cleanly
   // and NEVER accidentally draws invisible windows (like window 14 POTENC./PRECIS.)!
+  // Skipped on refresh: the saved VISMASK in data[12..13] is still valid.
+  a.ldrSp(3, SP_REFRESH);
+  a.cmpImm(3, 0);
+  a.bne('OeiSnapDone');
   a.ldrLit(0, 0x04000008); // REG_BG0CNT
   a.ldrhImm(0, 0, 0);
   a.lsrImm(0, 0, 8);
@@ -1262,6 +1372,7 @@ export function patchEmeraldRom(
   a.cmpImm(5, 20);
   a.bccLo('SnapLoop');
   a.strSp(4, SP_VISMASK);
+  a.label('OeiSnapDone');
 
   // r6 = &sMonSummaryScreen->currentMon (base + 0x0C)
   a.ldrLit(0, sym.sMonSummaryScreenPtr);
@@ -1338,6 +1449,10 @@ export function patchEmeraldRom(
   a.callRom(sym.loadPalette);
 
   // Clear vanilla BG0 page windows (windowIds[0..7] at +0x40CB)
+  // On refresh they are already cleared; our overlay windows must stay visible.
+  a.ldrSp(3, SP_REFRESH);
+  a.cmpImm(3, 0);
+  a.bne('OeiClearVanillaDone');
   a.ldrLit(0, sym.sMonSummaryScreenPtr);
   a.ldrImm(0, 0, 0);
   a.ldrLit(1, 0x000040cb);
@@ -1352,6 +1467,7 @@ export function patchEmeraldRom(
   a.addImm8(4, 1);
   a.cmpImm(4, 8);
   a.bne('ClearVanillaWinLoop');
+  a.label('OeiClearVanillaDone');
 
   a.flushPool(true);
 
@@ -1360,6 +1476,9 @@ export function patchEmeraldRom(
   // Reuses persistent Page 2 WinTop from gTasks[taskId].data[11] if already created,
   // or allocates a temporary WinTop on Page 0 (Egg) that EvIvModalTask cleans up on close.
   // =========================================================================
+  a.ldrSp(3, SP_REFRESH);
+  a.cmpImm(3, 0);
+  a.bne('OeiTopRefresh');
   a.ldrSp(0, SP_TASKID);
   a.lslImm(1, 0, 2);
   a.addReg(1, 1, 0);
@@ -1400,7 +1519,21 @@ export function patchEmeraldRom(
   a.ldrLit(2, (C_LGRAY << 8) | C_DARK);
   a.ldrLabel(3, 'StrEvIv');
   a.bl('DrawStr');
+  a.b('OeiTopReady');
 
+  // Refresh: reuse persistent Page 2 badge (data[11]) without reallocating/drawing it.
+  a.label('OeiTopRefresh');
+  a.ldrSp(0, SP_TASKID);
+  a.lslImm(1, 0, 2);
+  a.addReg(1, 1, 0);
+  a.lslImm(1, 1, 3);
+  a.ldrLit(2, sym.gTasks);
+  a.addReg(2, 2, 1);
+  a.ldrhImm(0, 2, 0x1e);
+  a.subImm8(0, 1);
+  a.strSp(0, SP_WINTOP);
+  a.movImm(1, 0xff);
+  a.strSp(1, SP_TMPTOP);
   a.label('OeiTopReady');
 
   // =========================================================================
@@ -1408,11 +1541,26 @@ export function patchEmeraldRom(
   // Covers /SPECIES with NAT:<Nature> + FEL:<pct>% (or Egg PASOS:/STEPS:)
   // Leaves x=0..2 and x=78..79 transparent so native #63B28C border is untouched!
   // =========================================================================
+  a.ldrSp(3, SP_REFRESH);
+  a.cmpImm(3, 0);
+  a.bne('OeiLeftRefresh');
   a.ldrLabel(0, 'WinTemplateLeft');
   a.callRom(sym.addWindow);
   a.lslImm(0, 0, 24);
   a.lsrImm(0, 0, 24);
   a.strSp(0, SP_WINLEFT);
+  a.b('OeiLeftReady');
+  a.label('OeiLeftRefresh');
+  a.ldrSp(0, SP_TASKID);
+  a.lslImm(1, 0, 2);
+  a.addReg(1, 1, 0);
+  a.lslImm(1, 1, 3);
+  a.ldrLit(2, sym.gTasks);
+  a.addReg(2, 2, 1);
+  a.ldrhImm(0, 2, 0x24);
+  a.lsrImm(0, 0, 8);
+  a.strSp(0, SP_WINLEFT);
+  a.label('OeiLeftReady');
   a.movReg(4, 0);
 
   a.movReg(0, 4);
@@ -1489,11 +1637,27 @@ export function patchEmeraldRom(
   //    WinMain: tx=10, ty=2, w=20, h=18 (160x144 px, exact edge-to-edge fit!)
   // =========================================================================
   a.label('DrawRightPanel');
+  a.ldrSp(3, SP_REFRESH);
+  a.cmpImm(3, 0);
+  a.bne('OeiMainRefresh');
   a.ldrLabel(0, 'WinTemplateMain');
   a.callRom(sym.addWindow);
   a.lslImm(0, 0, 24);
   a.lsrImm(0, 0, 24);
   a.strSp(0, SP_WINMAIN);
+  a.b('OeiMainReady');
+  a.label('OeiMainRefresh');
+  a.ldrSp(0, SP_TASKID);
+  a.lslImm(1, 0, 2);
+  a.addReg(1, 1, 0);
+  a.lslImm(1, 1, 3);
+  a.ldrLit(2, sym.gTasks);
+  a.addReg(2, 2, 1);
+  a.ldrhImm(0, 2, 0x24);
+  a.lslImm(0, 0, 24);
+  a.lsrImm(0, 0, 24);
+  a.strSp(0, SP_WINMAIN);
+  a.label('OeiMainReady');
   a.movReg(4, 0);
 
   // Fill entire right panel with exact native Emerald Purple (#7359D6 -> byte 0x11)
@@ -1590,7 +1754,20 @@ export function patchEmeraldRom(
   a.label('SlStoreNat');
   a.strSp(1, SP_NATMOD);
 
-  // Draw crisp WHITE stat label at (x=10, y=rowY) on olive background
+  // Choose stat label color from Nature: Red (+10%), Blue (-10%), White (neutral)
+  a.ldrLit(2, (C_SHD << 8) | C_WHITE);
+  a.ldrSp(0, SP_NATMOD);
+  a.cmpImm(0, 1);
+  a.bne('SlLblChkBlue');
+  a.ldrLit(2, (C_SHD << 8) | C_RED);
+  a.b('SlLblDraw');
+  a.label('SlLblChkBlue');
+  a.cmpImm(0, 0xff);
+  a.bne('SlLblDraw');
+  a.ldrLit(2, (C_SHD << 8) | C_BLUE);
+
+  a.label('SlLblDraw');
+  // Draw stat label at (x=10, y=rowY) on olive background (color follows Nature)
   a.ldrLabel(0, 'TblStatNames');
   a.lslImm(1, 4, 3); // 8-byte fixed stride per stat string (fits 'AT.E\xFF' cleanly)
   a.addReg(3, 0, 1);
@@ -1598,7 +1775,6 @@ export function patchEmeraldRom(
   a.ldrSp(1, SP_ROWY);
   a.lslImm(1, 1, 8);
   a.addImm8(1, 10);
-  a.ldrLit(2, (C_SHD << 8) | C_WHITE);
   a.bl('DrawStr'); // returns r0 = X right after stat label!
   a.movReg(6, 0);  // r6 = postLabelX (natIdx no longer needed!)
 
@@ -1860,10 +2036,15 @@ export function patchEmeraldRom(
   a.addReg(2, 2, 1); // r2 = &gTasks[taskId]
 
   // data[12] (+0x20) = visibleMask lo16, data[13] (+0x22) = visibleMask hi16
+  // On refresh keep the original mask (SP_VISMASK was intentionally not snapshotted).
+  a.ldrSp(3, SP_REFRESH);
+  a.cmpImm(3, 0);
+  a.bne('OeiKeepVisMask');
   a.ldrSp(0, SP_VISMASK);
   a.strhImm(0, 2, 0x20);
   a.lsrImm(0, 0, 16);
   a.strhImm(0, 2, 0x22);
+  a.label('OeiKeepVisMask');
 
   // data[14] (+0x24) = winMain | (winLeft << 8)
   a.lslImm(5, 5, 8);
@@ -2026,6 +2207,9 @@ export function patchEmeraldRom(
   );
   verificationLog.push(
     `[OK] Button A Hook (10 bytes) @ ${formatHex(sym.buttonAHookAddr)} -> ${formatHex(entryThumb)}`
+  );
+  verificationLog.push(
+    `[OK] DPAD Up/Down Party Switch: ${sym.summaryChangeMon ? `ChangeMon=${formatHex(sym.summaryChangeMon)} (auto-reopen EV-IV)` : 'NOT FOUND (DPAD switch disabled)'}`
   );
   verificationLog.push(
     `[OK] Egg IV Censor: ${options.censorEggIv ? 'ON (? + Hatch Steps)' : 'OFF (Full IVs)'}`
