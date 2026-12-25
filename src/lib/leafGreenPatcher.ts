@@ -1515,9 +1515,34 @@ export function buildLeafGreenPatch(
   a.addRegSp(3, SP_STRBUF);
   a.bl('DrawStr');
 
-  // -- Right item on Row 2: (A/B) VOLVER / BACK --
+  // -- Right item on Row 2: Red circle (B) + SALIR / EXIT --
+  const bCircleX = isES ? 185 : 191;
   a.ldrSp(0, SP_WINB);
-  a.ldrLit(1, (28 << 8) | (isES ? 166 : 176));
+  a.movImm(1, 9); // Palette 14 color 9 = #E70808 crisp red
+  a.ldrLit(2, (31 << 8) | (bCircleX + 3));
+  a.ldrLit(3, (11 << 8) | 5);
+  a.bl('FillRect');
+
+  a.ldrSp(0, SP_WINB);
+  a.movImm(1, 9);
+  a.ldrLit(2, (32 << 8) | (bCircleX + 1));
+  a.ldrLit(3, (9 << 8) | 9);
+  a.bl('FillRect');
+
+  a.ldrSp(0, SP_WINB);
+  a.movImm(1, 9);
+  a.ldrLit(2, (34 << 8) | bCircleX);
+  a.ldrLit(3, (5 << 8) | 11);
+  a.bl('FillRect');
+
+  a.ldrSp(0, SP_WINB);
+  a.ldrLit(1, (28 << 8) | (bCircleX + 3));
+  a.ldrLabel(2, 'ColWhiteNoShadow');
+  a.ldrLabel(3, 'StrLetterB');
+  a.bl('DrawStr');
+
+  a.ldrSp(0, SP_WINB);
+  a.ldrLit(1, (28 << 8) | (bCircleX + 14));
   a.ldrLabel(2, 'ColDark');
   a.ldrLabel(3, 'StrBackHint');
   a.bl('DrawStr');
@@ -1674,6 +1699,8 @@ export function buildLeafGreenPatch(
   a.emitBytes([0, 9, 10, 0]);
   a.label('ColBlue');
   a.emitBytes([0, 11, 12, 0]);
+  a.label('ColWhiteNoShadow');
+  a.emitBytes([0, 5, 0, 0]);
 
   // Palette 7 single-color slot 13 (#9EA4AC medium gray) + white/dark-shadow text triplet for top-bar "EV-IV (A)" badge
   a.align4Data();
@@ -1750,8 +1777,10 @@ export function buildLeafGreenPatch(
   a.emitBytes(encodeGen3Str('NAT'));
   a.label('StrHpBadge');
   a.emitBytes(encodeGen3Str(isES ? 'PO' : 'HP'));
+  a.label('StrLetterB');
+  a.emitBytes(encodeGen3Str('B'));
   a.label('StrBackHint');
-  a.emitBytes(encodeGen3Str(isES ? '(A/B) VOLVER' : '(A/B) BACK'));
+  a.emitBytes(encodeGen3Str(isES ? 'SALIR' : 'EXIT'));
   a.label('StrQuestion');
   a.emitBytes(encodeGen3Str('?'));
   a.label('StrTripleQ');

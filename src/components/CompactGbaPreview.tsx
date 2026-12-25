@@ -66,14 +66,11 @@ function drawRedAButton(ctx: CanvasRenderingContext2D, x: number, y: number) {
 }
 
 function drawMiniBButton(ctx: CanvasRenderingContext2D, x: number, y: number) {
-  ctx.fillStyle = '#303030';
+  ctx.fillStyle = '#F02828';
   ctx.fillRect(x + 2, y, 5, 9);
   ctx.fillRect(x + 1, y + 1, 7, 7);
   ctx.fillRect(x, y + 2, 9, 5);
-  ctx.fillStyle = '#F8F8F8';
-  ctx.fillRect(x + 2, y + 1, 5, 7);
-  ctx.fillRect(x + 1, y + 2, 7, 5);
-  drawText(ctx, 'B', x + 4.5, y + 1, '#303030', undefined, 7, 'center');
+  drawText(ctx, 'B', x + 4.5, y + 1, '#F8F8F8', undefined, 7, 'center');
 }
 
 function drawTreeckoSprite(ctx: CanvasRenderingContext2D, cx: number, cy: number) {
@@ -161,15 +158,11 @@ export const CompactGbaPreview: React.FC<CompactGbaPreviewProps> = ({
   const tabs = UI_COPY[uiLang].previewTabs;
 
   const staticPreviewSrc =
-    view === 'window'
-      ? isES
-        ? REAL_PREVIEW_ASSETS.esWindow
-        : REAL_PREVIEW_ASSETS.enWindow
-      : view === 'page2' && isES
-        ? REAL_PREVIEW_ASSETS.esPage2
-        : view === 'repel' && isES
-          ? REAL_PREVIEW_ASSETS.esRepel
-          : null;
+    view === 'page2' && isES
+      ? REAL_PREVIEW_ASSETS.esPage2
+      : view === 'repel' && isES
+        ? REAL_PREVIEW_ASSETS.esRepel
+        : null;
 
   useEffect(() => {
     if (staticPreviewSrc) return;
@@ -388,19 +381,35 @@ export const CompactGbaPreview: React.FC<CompactGbaPreviewProps> = ({
       ctx.fillRect(rx + 85, ry + 133, 24, 4);
     } else {
       // =====================================================================
-      // NATIVE PAGE-2 EV-IV OVERLAY (Egg Preview)
+      // NATIVE PAGE-2 EV-IV OVERLAY (Ruby/Sapphire Teal/Mint/Gold Template)
       // =====================================================================
       drawGoldTab(ctx, rx + 11, ry + 4, 59, 9);
       drawText(ctx, isES ? 'P. OCULTO' : 'H. POWER', rx + 16, ry + 5, '#F8F8F8', '#408060', 7);
       drawRoundedBox(ctx, rx + 6, ry + 13, 73, 14, '#70D0A0');
       drawRoundedBox(ctx, rx + 7, ry + 14, 71, 12, '#F8F8F8');
-      drawText(ctx, '?', rx + 38, ry + 16, '#303030', '#C0C0C0', 7);
+      drawText(
+        ctx,
+        isEggView ? '?' : isES ? 'VENENO' : 'POISON',
+        isEggView ? rx + 38 : rx + 12,
+        ry + 16,
+        '#303030',
+        '#C0C0C0',
+        7
+      );
 
       drawGoldTab(ctx, rx + 91, ry + 4, 57, 9);
       drawText(ctx, isES ? 'POTENCIA' : 'POWER', rx + 98, ry + 5, '#F8F8F8', '#408060', 7);
       drawRoundedBox(ctx, rx + 83, ry + 13, 73, 14, '#70D0A0');
       drawRoundedBox(ctx, rx + 84, ry + 14, 71, 12, '#F8F8F8');
-      drawText(ctx, isES ? 'POT: ?' : 'PWR: ?', rx + 90, ry + 16, '#303030', '#C0C0C0', 7);
+      drawText(
+        ctx,
+        isEggView ? (isES ? 'POT: ?' : 'PWR: ?') : isES ? 'POT: 70' : 'PWR: 70',
+        rx + 90,
+        ry + 16,
+        '#303030',
+        '#C0C0C0',
+        7
+      );
 
       drawGoldTab(ctx, rx + 11, ry + 28, 67, 9);
       drawText(ctx, isES ? 'CARACTERIS.' : 'STATS', rx + 16, ry + 29, '#F8F8F8', '#408060', 7);
@@ -417,20 +426,53 @@ export const CompactGbaPreview: React.FC<CompactGbaPreviewProps> = ({
       drawText(ctx, 'EV', rx + 99, ry + 39, '#F8F8F8', '#408060', 7);
       drawText(ctx, 'IV', rx + 134, ry + 39, '#F8F8F8', '#408060', 7);
 
-      const statLabels = isES
-        ? ['PS', 'ATQ', 'DEF', 'AT.E', 'DF.E', 'VEL']
-        : ['HP', 'ATK', 'DEF', 'SPA', 'SPD', 'SPE'];
+      const statRows = isES
+        ? [
+            { lbl: 'PS', bs: '40', ev: '1', iv: '22', mod: 0 },
+            { lbl: 'ATQ', bs: '45', ev: '1', iv: '7', mod: 0 },
+            { lbl: 'DEF', bs: '35', ev: '0', iv: '26', mod: 0 },
+            { lbl: 'AT.E', bs: '65', ev: '1', iv: '18', mod: 0 },
+            { lbl: 'DF.E', bs: '55', ev: '0', iv: '22', mod: 1 },
+            { lbl: 'VEL', bs: '70', ev: '1', iv: '3', mod: -1 },
+          ]
+        : [
+            { lbl: 'HP', bs: '40', ev: '1', iv: '22', mod: 0 },
+            { lbl: 'ATK', bs: '45', ev: '1', iv: '7', mod: 0 },
+            { lbl: 'DEF', bs: '35', ev: '0', iv: '26', mod: 1 },
+            { lbl: 'SPA', bs: '65', ev: '1', iv: '18', mod: -1 },
+            { lbl: 'SPD', bs: '55', ev: '0', iv: '22', mod: 0 },
+            { lbl: 'SPE', bs: '70', ev: '1', iv: '3', mod: 0 },
+          ];
 
-      statLabels.forEach((lbl, idx) => {
+      statRows.forEach((row, idx) => {
         const rowY = ry + 49 + idx * 10;
         if (idx < 5) {
           ctx.fillStyle = '#50A880';
           ctx.fillRect(rx + 7, rowY + 8, 148, 1);
         }
-        drawText(ctx, lbl, rx + 10, rowY, '#F8F8F8', '#408060', 7);
-        drawText(ctx, '?', rx + 81, rowY, '#303030', '#C0C0C0', 7, 'right');
-        drawText(ctx, '?', rx + 115, rowY, '#303030', '#C0C0C0', 7, 'right');
-        drawText(ctx, '?', rx + 149, rowY, '#303030', '#C0C0C0', 7, 'right');
+        drawText(ctx, row.lbl, rx + 10, rowY, '#F8F8F8', '#408060', 7);
+        if (!isEggView && row.mod !== 0) {
+          const signX = rx + 10 + row.lbl.length * 4.7 + 1;
+          drawText(
+            ctx,
+            row.mod > 0 ? '+' : '-',
+            signX,
+            rowY,
+            row.mod > 0 ? '#F02828' : '#2088F8',
+            undefined,
+            7
+          );
+        }
+        if (isEggView) {
+          drawText(ctx, '?', rx + 81, rowY, '#303030', '#C0C0C0', 7, 'right');
+          drawText(ctx, '?', rx + 115, rowY, '#303030', '#C0C0C0', 7, 'right');
+          drawText(ctx, '?', rx + 149, rowY, '#303030', '#C0C0C0', 7, 'right');
+        } else {
+          drawText(ctx, row.bs, rx + 81, rowY, '#303030', '#C0C0C0', 7, 'right');
+          drawText(ctx, row.ev, rx + 115, rowY, '#303030', '#C0C0C0', 7, 'right');
+          const ivCol = row.mod > 0 ? '#F02828' : row.mod < 0 ? '#2088F8' : '#303030';
+          drawText(ctx, row.iv, rx + 149, rowY, ivCol, '#C0C0C0', 7, 'right');
+        }
       });
 
       drawGoldTab(ctx, rx + 11, ry + 110, 51, 9);
@@ -448,12 +490,13 @@ export const CompactGbaPreview: React.FC<CompactGbaPreviewProps> = ({
       drawText(ctx, 'TOTAL IV:', rx + 89, ry + 121, '#F8F8F8', '#408060', 6.5);
       drawText(ctx, 'TOTAL EV:', rx + 9, ry + 132, '#F8F8F8', '#408060', 6.5);
 
-      drawText(ctx, '?', rx + 82, ry + 121, '#303030', '#C0C0C0', 7, 'right');
-      drawText(ctx, '?', rx + 151, ry + 121, '#303030', '#C0C0C0', 7, 'right');
-      drawText(ctx, '?', rx + 82, ry + 132, '#303030', '#C0C0C0', 7, 'right');
+      drawText(ctx, isEggView ? '?' : '310', rx + 82, ry + 121, '#303030', '#C0C0C0', 7, 'right');
+      drawText(ctx, isEggView ? '?' : '98', rx + 151, ry + 121, '#303030', '#C0C0C0', 7, 'right');
+      drawText(ctx, isEggView ? '?' : '4', rx + 82, ry + 132, '#303030', '#C0C0C0', 7, 'right');
 
-      drawMiniBButton(ctx, rx + 108, ry + 131);
-      drawText(ctx, isES ? 'SALIR' : 'BACK', rx + 120, ry + 132, '#303030', '#C0C0C0', 7);
+      const bx = isES ? rx + 108 : rx + 113;
+      drawMiniBButton(ctx, bx, ry + 131);
+      drawText(ctx, isES ? 'SALIR' : 'EXIT', bx + 12, ry + 132, '#303030', '#C0C0C0', 7);
     }
   }, [target, isES, view, staticPreviewSrc]);
 

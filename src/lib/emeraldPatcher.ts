@@ -1,12 +1,19 @@
 /**
  * Native ARM7TDMI Thumb-1 Patcher for Pokémon Emerald (pokeemerald: BPES Spanish / BPEE English)
  *
- * Features:
- *  - Clean BG0 EV-IV + Actual Stats overlay card on Summary Screen Page 1 (Skills) & Eggs
- *  - Colored Natures (+10% Red / -10% Blue), native Nature Name, Total EV / 510, & Hidden Power Type+Power
- *  - Optional Egg IV Censor (hides Egg IVs/HP as ?? and displays remaining Egg Cycles)
- *  - Optional Reusable Repels (B2W2-style prompt when Repel wears off)
- *  - Optional Auto-RTC Bedroom Wall Clock pre-fill (syncs 10:00 AM default to live emulator/console RTC)
+ * Authentic Emerald Page 2 Visual Architecture:
+ *  - Preserves native Emerald purple/lilac header bar ("HABIL. POKéMON" / "POKÉMON SKILLS" + page dots)
+ *    and adds the crisp top-right red circle "(A) EV-IV" on BG0 (WinTop, transparent bg).
+ *  - Preserves native Emerald aqua-green left portrait card (Nº, markings, live Pokémon sprite,
+ *    Name, Poké Ball, Lv, gender) and seamlessly replaces "/SPECIES" with "NAT:<Nature>" + "FEL:<pct>%"
+ *    (or Egg Hatch Steps) using exact native aqua fill (#9CDBA5) on WinLeft.
+ *  - Renders the exact Emerald Page 2 right panel on WinMain (20x18 tiles = 160x144 px):
+ *      - Native dark teal top strip (#006963) + 2px brown bevel (#4A4139) + Emerald purple bg (#7359D6)
+ *      - Golden-yellow section tabs (#F8B800/#D08800) + olive-green rounded boxes (#CEDB7B) + cream cells (#F7FBEF)
+ *      - Top dual cards: P. OCULTO / H. POWER & POTENCIA / POWER
+ *      - Central CARACTERIS. / STATS table: ESTAD. | BS | EV | IV with red '+' / blue '-' AND nature-colored IVs
+ *      - Bottom TOTALES / TOTALS card: TOTAL BS, TOTAL IV:, TOTAL EV: + red circle "(B) SALIR" / "(B) EXIT"
+ *  - Optional modules: Egg IV Censor, Reusable Repels (B2W2 prompt), Auto-RTC Bedroom Wall Clock.
  *
  * Zero hardcoded ROM offsets — all addresses are resolved dynamically by emeraldRomEngine.ts.
  */
@@ -76,7 +83,7 @@ const GEN3_ENCODE_MAP: Record<string, number> = {
   '0': 0xa1, '1': 0xa2, '2': 0xa3, '3': 0xa4, '4': 0xa5,
   '5': 0xa6, '6': 0xa7, '7': 0xa8, '8': 0xa9, '9': 0xaa,
   '!': 0xab, '?': 0xac, '.': 0xad, '-': 0xae, '/': 0xba,
-  ':': 0xf0, '[': 0x5c, ']': 0x5d, '(': 0x5c, ')': 0x5d,
+  '+': 0x2e, '%': 0x5b, '(': 0x5c, ')': 0x5d, ':': 0xf0,
   A: 0xbb, B: 0xbc, C: 0xbd, D: 0xbe, E: 0xbf,
   F: 0xc0, G: 0xc1, H: 0xc2, I: 0xc3, J: 0xc4,
   K: 0xc5, L: 0xc6, M: 0xc7, N: 0xc8, O: 0xc9,
@@ -87,6 +94,8 @@ const GEN3_ENCODE_MAP: Record<string, number> = {
   k: 0xdf, l: 0xe0, m: 0xe1, n: 0xe2, o: 0xe3,
   p: 0xe4, q: 0xe5, r: 0xe6, s: 0xe7, t: 0xe8,
   u: 0xe9, v: 0xea, w: 0xeb, x: 0xec, y: 0xed, z: 0xee,
+  Á: 0x02, É: 0x06, Í: 0x5a, Ó: 0x0e, Ú: 0x12, Ñ: 0x14,
+  á: 0x17, é: 0x1b, í: 0x6f, ó: 0x23, ú: 0x27, ñ: 0x29,
 };
 
 function encodeGen3Str(text: string): number[] {
@@ -98,11 +107,89 @@ function encodeGen3Str(text: string): number[] {
   return bytes;
 }
 
-function rgbToBgr555(r: number, g: number, b: number): number {
-  const r5 = (r >>> 3) & 31;
-  const g5 = (g >>> 3) & 31;
-  const b5 = (b >>> 3) & 31;
-  return r5 | (g5 << 5) | (b5 << 10);
+/**
+ * Crisp 5x7 proportional GBA pixel-art font (bits 4..0 = left..right pixels).
+ * Covers digits 0-9, A-Z, Spanish accented Á É Í Ó Ú Ñ, and punctuation.
+ */
+interface GlyphDef {
+  gen3Bytes: number[];
+  advance: number;
+  rows: [number, number, number, number, number, number, number];
+}
+
+const PIXEL_FONT_DEFS: GlyphDef[] = [
+  // 0..9 (indices 0..9)
+  { gen3Bytes: [0xa1], advance: 5, rows: [0x0c, 0x12, 0x12, 0x12, 0x12, 0x12, 0x0c] }, // 0
+  { gen3Bytes: [0xa2], advance: 4, rows: [0x08, 0x18, 0x08, 0x08, 0x08, 0x08, 0x1c] }, // 1
+  { gen3Bytes: [0xa3], advance: 5, rows: [0x0c, 0x12, 0x02, 0x04, 0x08, 0x10, 0x1e] }, // 2
+  { gen3Bytes: [0xa4], advance: 5, rows: [0x1c, 0x02, 0x02, 0x0c, 0x02, 0x02, 0x1c] }, // 3
+  { gen3Bytes: [0xa5], advance: 5, rows: [0x04, 0x0c, 0x14, 0x1e, 0x04, 0x04, 0x04] }, // 4
+  { gen3Bytes: [0xa6], advance: 5, rows: [0x1e, 0x10, 0x1c, 0x02, 0x02, 0x12, 0x0c] }, // 5
+  { gen3Bytes: [0xa7], advance: 5, rows: [0x0c, 0x10, 0x1c, 0x12, 0x12, 0x12, 0x0c] }, // 6
+  { gen3Bytes: [0xa8], advance: 5, rows: [0x1e, 0x02, 0x02, 0x04, 0x08, 0x08, 0x08] }, // 7
+  { gen3Bytes: [0xa9], advance: 5, rows: [0x0c, 0x12, 0x12, 0x0c, 0x12, 0x12, 0x0c] }, // 8
+  { gen3Bytes: [0xaa], advance: 5, rows: [0x0c, 0x12, 0x12, 0x0e, 0x02, 0x04, 0x18] }, // 9
+  // A..Z (indices 10..35)
+  { gen3Bytes: [0xbb, 0xd5], advance: 5, rows: [0x0c, 0x12, 0x12, 0x1e, 0x12, 0x12, 0x12] }, // A (10)
+  { gen3Bytes: [0xbc, 0xd6], advance: 5, rows: [0x1c, 0x12, 0x12, 0x1c, 0x12, 0x12, 0x1c] }, // B (11)
+  { gen3Bytes: [0xbd, 0xd7], advance: 5, rows: [0x0c, 0x12, 0x10, 0x10, 0x10, 0x12, 0x0c] }, // C
+  { gen3Bytes: [0xbe, 0xd8], advance: 5, rows: [0x1c, 0x12, 0x12, 0x12, 0x12, 0x12, 0x1c] }, // D
+  { gen3Bytes: [0xbf, 0xd9], advance: 5, rows: [0x1e, 0x10, 0x10, 0x1c, 0x10, 0x10, 0x1e] }, // E
+  { gen3Bytes: [0xc0, 0xda], advance: 5, rows: [0x1e, 0x10, 0x10, 0x1c, 0x10, 0x10, 0x10] }, // F
+  { gen3Bytes: [0xc1, 0xdb], advance: 5, rows: [0x0e, 0x10, 0x10, 0x16, 0x12, 0x12, 0x0e] }, // G
+  { gen3Bytes: [0xc2, 0xdc], advance: 5, rows: [0x12, 0x12, 0x12, 0x1e, 0x12, 0x12, 0x12] }, // H
+  { gen3Bytes: [0xc3, 0xdd], advance: 4, rows: [0x1c, 0x08, 0x08, 0x08, 0x08, 0x08, 0x1c] }, // I
+  { gen3Bytes: [0xc4, 0xde], advance: 5, rows: [0x0e, 0x04, 0x04, 0x04, 0x14, 0x14, 0x08] }, // J
+  { gen3Bytes: [0xc5, 0xdf], advance: 5, rows: [0x12, 0x14, 0x18, 0x18, 0x14, 0x12, 0x12] }, // K
+  { gen3Bytes: [0xc6, 0xe0], advance: 5, rows: [0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1e] }, // L
+  { gen3Bytes: [0xc7, 0xe1], advance: 6, rows: [0x11, 0x1b, 0x15, 0x11, 0x11, 0x11, 0x11] }, // M
+  { gen3Bytes: [0xc8, 0xe2], advance: 5, rows: [0x12, 0x1a, 0x16, 0x12, 0x12, 0x12, 0x12] }, // N
+  { gen3Bytes: [0xc9, 0xe3], advance: 5, rows: [0x0c, 0x12, 0x12, 0x12, 0x12, 0x12, 0x0c] }, // O
+  { gen3Bytes: [0xca, 0xe4], advance: 5, rows: [0x1c, 0x12, 0x12, 0x1c, 0x10, 0x10, 0x10] }, // P
+  { gen3Bytes: [0xcb, 0xe5], advance: 5, rows: [0x0c, 0x12, 0x12, 0x12, 0x16, 0x14, 0x0e] }, // Q
+  { gen3Bytes: [0xcc, 0xe6], advance: 5, rows: [0x1c, 0x12, 0x12, 0x1c, 0x14, 0x12, 0x12] }, // R
+  { gen3Bytes: [0xcd, 0xe7], advance: 5, rows: [0x0e, 0x10, 0x10, 0x0c, 0x02, 0x02, 0x1c] }, // S
+  { gen3Bytes: [0xce, 0xe8], advance: 4, rows: [0x1c, 0x08, 0x08, 0x08, 0x08, 0x08, 0x08] }, // T
+  { gen3Bytes: [0xcf, 0xe9], advance: 5, rows: [0x12, 0x12, 0x12, 0x12, 0x12, 0x12, 0x0c] }, // U
+  { gen3Bytes: [0xd0, 0xea], advance: 5, rows: [0x12, 0x12, 0x12, 0x12, 0x12, 0x0c, 0x0c] }, // V
+  { gen3Bytes: [0xd1, 0xeb], advance: 6, rows: [0x11, 0x11, 0x11, 0x15, 0x15, 0x1b, 0x11] }, // W
+  { gen3Bytes: [0xd2, 0xec], advance: 5, rows: [0x12, 0x12, 0x0c, 0x0c, 0x0c, 0x12, 0x12] }, // X
+  { gen3Bytes: [0xd3, 0xed], advance: 4, rows: [0x14, 0x14, 0x14, 0x08, 0x08, 0x08, 0x08] }, // Y
+  { gen3Bytes: [0xd4, 0xee], advance: 5, rows: [0x1e, 0x02, 0x04, 0x08, 0x10, 0x10, 0x1e] }, // Z
+  // Accented Spanish (indices 36..41)
+  { gen3Bytes: [0x02, 0x17, 0x01, 0x16], advance: 5, rows: [0x04, 0x0c, 0x12, 0x1e, 0x12, 0x12, 0x12] }, // Á
+  { gen3Bytes: [0x06, 0x1b, 0x05, 0x1a], advance: 5, rows: [0x04, 0x1e, 0x10, 0x1c, 0x10, 0x10, 0x1e] }, // É
+  { gen3Bytes: [0x5a, 0x6f, 0x09, 0x1f], advance: 4, rows: [0x04, 0x1c, 0x08, 0x08, 0x08, 0x08, 0x1c] }, // Í
+  { gen3Bytes: [0x0e, 0x23, 0x0d, 0x22], advance: 5, rows: [0x04, 0x0c, 0x12, 0x12, 0x12, 0x12, 0x0c] }, // Ó
+  { gen3Bytes: [0x12, 0x27, 0x11, 0x26], advance: 5, rows: [0x04, 0x12, 0x12, 0x12, 0x12, 0x12, 0x0c] }, // Ú
+  { gen3Bytes: [0x14, 0x29], advance: 5, rows: [0x0e, 0x00, 0x12, 0x1a, 0x16, 0x12, 0x12] }, // Ñ
+  // Punctuation (indices 42..51)
+  { gen3Bytes: [0xad], advance: 3, rows: [0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x10] }, // . (42)
+  { gen3Bytes: [0xf0], advance: 3, rows: [0x00, 0x10, 0x10, 0x00, 0x10, 0x10, 0x00] }, // : (43)
+  { gen3Bytes: [0xae], advance: 5, rows: [0x00, 0x00, 0x00, 0x1e, 0x00, 0x00, 0x00] }, // - (44)
+  { gen3Bytes: [0x2e], advance: 5, rows: [0x00, 0x08, 0x08, 0x1c, 0x08, 0x08, 0x00] }, // + (45)
+  { gen3Bytes: [0x5b], advance: 6, rows: [0x19, 0x1a, 0x04, 0x04, 0x08, 0x13, 0x13] }, // % (46)
+  { gen3Bytes: [0xac], advance: 5, rows: [0x0c, 0x12, 0x02, 0x04, 0x08, 0x00, 0x08] }, // ? (47)
+  { gen3Bytes: [0xba], advance: 5, rows: [0x02, 0x02, 0x04, 0x08, 0x10, 0x10, 0x00] }, // / (48)
+  { gen3Bytes: [0x5c], advance: 4, rows: [0x04, 0x08, 0x10, 0x10, 0x10, 0x08, 0x04] }, // ( (49)
+  { gen3Bytes: [0x5d], advance: 4, rows: [0x10, 0x08, 0x04, 0x04, 0x04, 0x08, 0x10] }, // ) (50)
+  { gen3Bytes: [0xab], advance: 3, rows: [0x10, 0x10, 0x10, 0x10, 0x10, 0x00, 0x10] }, // ! (51)
+];
+
+function buildFontTables(): {
+  gen3ToGlyph: number[];
+  glyphAdvances: number[];
+  fontBitmaps: number[];
+} {
+  const gen3ToGlyph = new Array<number>(256).fill(0xff);
+  const glyphAdvances: number[] = [];
+  const fontBitmaps: number[] = [];
+  PIXEL_FONT_DEFS.forEach((def, idx) => {
+    glyphAdvances.push(def.advance);
+    for (const r of def.rows) fontBitmaps.push(r & 0x1f);
+    for (const b of def.gen3Bytes) gen3ToGlyph[b & 0xff] = idx;
+  });
+  return { gen3ToGlyph, glyphAdvances, fontBitmaps };
 }
 
 /**
@@ -113,6 +200,8 @@ class EmeraldThumbAssembler {
   private labels = new Map<string, number>();
   private branchFixups: Array<{ offset: number; label: string; kind: 'b' | 'bcc' | 'bl'; cond?: number }> = [];
   private literalFixups: Array<{ offset: number; reg: number; value?: number; label?: string; labelThumb?: boolean }> = [];
+  private poolEntries: Array<{ poolOffset: number; value?: number; label?: string; labelThumb?: boolean }> = [];
+  private poolSkipCounter = 0;
   private baseAddr: number;
 
   constructor(baseAddr: number) {
@@ -136,21 +225,10 @@ class EmeraldThumbAssembler {
     while ((this.buf.length & 3) !== 0) this.buf.push(0x00);
   }
 
-  emit8(v: number): void {
-    this.buf.push(v & 0xff);
-  }
-
-  emitBytes(arr: number[]): void {
-    for (const b of arr) this.buf.push(b & 0xff);
-  }
-
-  emit16(v: number): void {
-    this.buf.push(v & 0xff, (v >>> 8) & 0xff);
-  }
-
-  emit32(v: number): void {
-    this.buf.push(v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff, (v >>> 24) & 0xff);
-  }
+  emit8(v: number): void { this.buf.push(v & 0xff); }
+  emitBytes(arr: number[]): void { for (const b of arr) this.buf.push(b & 0xff); }
+  emit16(v: number): void { this.buf.push(v & 0xff, (v >>> 8) & 0xff); }
+  emit32(v: number): void { this.buf.push(v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff, (v >>> 24) & 0xff); }
 
   nop(): void { this.emit16(0x46c0); }
   push(mask: number, lr = false): void { this.emit16(0xb400 | (lr ? 0x100 : 0) | (mask & 0xff)); }
@@ -185,8 +263,11 @@ class EmeraldThumbAssembler {
     this.emit16(0x0800 | ((imm5 & 31) << 6) | ((rm & 7) << 3) | (rd & 7));
   }
   andReg(rd: number, rm: number): void { this.emit16(0x4000 | ((rm & 7) << 3) | (rd & 7)); }
+  lslReg(rd: number, rm: number): void { this.emit16(0x4080 | ((rm & 7) << 3) | (rd & 7)); }
+  lsrReg(rd: number, rm: number): void { this.emit16(0x40c0 | ((rm & 7) << 3) | (rd & 7)); }
   orrReg(rd: number, rm: number): void { this.emit16(0x4300 | ((rm & 7) << 3) | (rd & 7)); }
   mulReg(rd: number, rm: number): void { this.emit16(0x4340 | ((rm & 7) << 3) | (rd & 7)); }
+  bicReg(rd: number, rm: number): void { this.emit16(0x4380 | ((rm & 7) << 3) | (rd & 7)); }
   negReg(rd: number, rm: number): void { this.emit16(0x4240 | ((rm & 7) << 3) | (rd & 7)); }
   cmpReg(rn: number, rm: number): void { this.emit16(0x4280 | ((rm & 7) << 3) | (rn & 7)); }
   bx(rm: number): void { this.emit16(0x4700 | ((rm & 15) << 3)); }
@@ -261,14 +342,43 @@ class EmeraldThumbAssembler {
     this.bl('__bx_r7');
   }
 
-  private poolEntries: Array<{ poolOffset: number; value?: number; label?: string; labelThumb?: boolean }> = [];
-
-  flushPool(): void {
+  flushPool(emitSkipBranch = false): void {
     if (this.literalFixups.length === 0) return;
-    this.align4();
+    let skipLabel: string | null = null;
+    if (emitSkipBranch) {
+      skipLabel = `__pool_skip_${this.poolSkipCounter++}`;
+      this.b(skipLabel);
+    }
+    this.align4Data();
     const pending = this.literalFixups.splice(0, this.literalFixups.length);
+    const valMap = new Map<number, number>();
+    const lblMap = new Map<string, number>();
+
     for (const fix of pending) {
-      const poolOff = this.buf.length;
+      let poolOff: number;
+      if (fix.label !== undefined) {
+        const key = `${fix.label}:${fix.labelThumb ? 1 : 0}`;
+        const existing = lblMap.get(key);
+        if (existing !== undefined) {
+          poolOff = existing;
+        } else {
+          poolOff = this.buf.length;
+          lblMap.set(key, poolOff);
+          this.poolEntries.push({ poolOffset: poolOff, label: fix.label, labelThumb: fix.labelThumb });
+          this.emit32(0);
+        }
+      } else {
+        const v = fix.value!;
+        const existing = valMap.get(v);
+        if (existing !== undefined) {
+          poolOff = existing;
+        } else {
+          poolOff = this.buf.length;
+          valMap.set(v, poolOff);
+          this.poolEntries.push({ poolOffset: poolOff, value: v });
+          this.emit32(v);
+        }
+      }
       const pcAligned = (fix.offset + 4) & ~3;
       const disp = poolOff - pcAligned;
       if (disp < 0 || disp > 1020 || (disp & 3) !== 0) {
@@ -277,13 +387,10 @@ class EmeraldThumbAssembler {
       const ins = 0x4800 | ((fix.reg & 7) << 8) | (disp >>> 2);
       this.buf[fix.offset] = ins & 0xff;
       this.buf[fix.offset + 1] = (ins >>> 8) & 0xff;
-      this.poolEntries.push({
-        poolOffset: poolOff,
-        value: fix.value,
-        label: fix.label,
-        labelThumb: fix.labelThumb,
-      });
-      this.emit32(fix.value ?? 0);
+    }
+
+    if (skipLabel !== null) {
+      this.label(skipLabel);
     }
   }
 
@@ -358,21 +465,44 @@ export function patchEmeraldRom(
   const isSpanish = options.target === 'BPES';
   const a = new EmeraldThumbAssembler(baseAddr);
 
-  // Stack frame layout inside OpenEvIvOverlay (0x70 = 112 bytes, 8-byte aligned with push {r4-r7, lr} = 20B -> 132B? Wait: 20 + 108 = 128B (8B aligned!))
-  // Wait: push {r4-r7, lr} = 20 bytes (mod 8 = 4). So sub sp, #0x6C (108 bytes) -> total 128 bytes = exact 8-byte alignment!
-  const FRAME_SIZE = 0x6c;
-  const SP_WINID = 0x00;      // u32: overlay windowId
-  const SP_TASKID = 0x04;     // u32: taskId
-  const SP_ISEGG = 0x08;      // u32: isEgg (0/1)
-  const SP_NATURE = 0x0c;     // u32: nature (0..24)
-  const SP_EVTOTAL = 0x10;    // u32: total EVs (0..510)
-  const SP_HPTYPE = 0x14;     // u32: hidden power type (1..17)
-  const SP_HPPWR = 0x18;      // u32: hidden power base power (30..70)
-  const SP_CYCLES = 0x1c;     // u32: friendship / egg cycles
-  const SP_EVS = 0x20;        // 6 x u8 (0x20..0x25)
-  const SP_IVS = 0x28;        // 6 x u8 (0x28..0x2D)
-  const SP_STATS = 0x30;      // 6 x u16 (0x30..0x3B)
-  const SP_STRBUF = 0x40;     // 40 bytes Gen3 string buffer (0x40..0x67)
+  // Palette 14 Color Indices — sampled bit-exact from live Pokémon Emerald Page 2 VRAM!
+  const C_TRANS = 0;   // 0x0000: transparent
+  const C_PURPLE = 1;  // 0x696E: #7359D6 exact native Emerald Skills purple right-panel background
+  const C_BROWN = 2;   // 0x1D09: #4A4139 exact native Emerald 2px dark brown frame bevel
+  const C_GOLD = 3;    // 0x02FF: #F8B800 golden-yellow section tab center
+  const C_AMBER = 4;   // 0x021A: #D08800 warm amber section tab edges
+  const C_OLIVE = 5;   // 0x3F79: #CEDB7B exact native Emerald Skills olive-green rounded card
+  const C_DOLIVE = 6;  // 0x2EF5: #A8B858 subtle darker olive 1px table gridline divider
+  const C_CREAM = 7;   // 0x77FE: #F7FBEF exact native Emerald Skills cream-white value box
+  const C_WHITE = 8;   // 0x7FFF: #FFFFFF crisp white text & (A)/(B) circle letters
+  const C_DARK = 9;    // 0x14A5: #282828 crisp dark charcoal value text
+  const C_LGRAY = 10;  // 0x6318: #C6C6C6 soft light-gray text shadow on cream/lilac
+  const C_SHD = 11;    // 0x318C: #636163 exact native Emerald text shadow on olive/gold/aqua
+  const C_RED = 12;    // 0x14BE: #F02828 crisp red for (A) circle, (B) circle, '+', boosted IV
+  const C_BLUE = 13;   // 0x7E24: #2088F8 crisp blue for '-', hindered IV
+  const C_AQUA = 14;   // 0x5373: #9CDBA5 exact native Emerald left-panel aqua-green fill
+  const C_TEAL = 15;   // 0x31A0: #006963 exact native Emerald top outer dark teal strip
+
+  // Stack frame layout inside OpenEvIvOverlay (0x74 = 116 bytes; +20B push {r4-r7, lr} = 136B = 8B aligned!)
+  const FRAME_SIZE = 0x74;
+  const SP_WINMAIN = 0x00;  // u32: right panel windowId (20x18 tiles)
+  const SP_WINLEFT = 0x04;  // u32: left NAT/FEL patch windowId (10x2 tiles)
+  const SP_WINTOP = 0x08;   // u32: top-right (A) EV-IV windowId (7x2 tiles)
+  const SP_TASKID = 0x0c;   // u32: taskId
+  const SP_MONPTR = 0x10;   // u32: &sMonSummaryScreen->currentMon
+  const SP_SPECIES = 0x14;  // u32: species (1..411)
+  const SP_NATURE = 0x18;   // u32: nature (0..24)
+  const SP_ISEGG = 0x1c;    // u32: isEgg (0/1)
+  const SP_CENSOR = 0x20;   // u32: isCensored (0/1)
+  const SP_FELVAL = 0x24;   // u32: friendship % OR egg hatch steps
+  const SP_TOTBS = 0x28;    // u32: total Base Stats
+  const SP_TOTEV = 0x2c;    // u32: total EVs
+  const SP_TOTIV = 0x30;    // u32: total IVs
+  const SP_HPTYPE = 0x34;   // u32: HP type bits (0..63)
+  const SP_HPPWR = 0x38;    // u32: HP power bits (0..63)
+  const SP_NATMOD = 0x3c;   // u32: row nature modifier (-1, 0, +1)
+  const SP_SAVLEFT = 0x40;  // u32: saved vanilla left name windowId (0xFF if none)
+  const SP_STRBUF = 0x44;   // 48 bytes Gen3 string scratch buffer (0x44..0x73)
 
   // =========================================================================
   // 1. ENTRY HOOK: ButtonAHook (called from 10-byte veneer at buttonAHookAddr)
@@ -416,8 +546,8 @@ export function patchEmeraldRom(
 
   // =========================================================================
   // 2. MODAL TASK: EvIvModalTask(u8 taskId)
-  // Waits for A or B button, removes our BG0 overlay window, restores the
-  // untouched vanilla BG0 page windows (sMonSummaryScreen->windowIds[0..7]),
+  // Waits for A or B button, removes our 3 BG0 overlay windows cleanly,
+  // restores the saved vanilla left name window (/SPECIES) + page windows,
   // schedules BG0 VRAM copy, and hands control back to Task_HandleInput.
   // =========================================================================
   a.label('EvIvModalTask');
@@ -445,14 +575,57 @@ export function patchEmeraldRom(
   a.ldrLit(1, sym.gTasks);
   a.addReg(5, 0, 1);
 
-  // Remove overlay window stored in gTasks[taskId].data[15] (+0x26)
-  a.ldrhImm(6, 5, 0x26);
-  a.movReg(0, 6);
+  // Unpack data[14] (+0x24): lo=winMain, hi=winLeft
+  a.ldrhImm(6, 5, 0x24);
+  // Remove winMain
+  a.lslImm(0, 6, 24);
+  a.lsrImm(0, 0, 24);
+  a.push(0x01);
   a.callRom(sym.clearWindowTilemap);
-  a.movReg(0, 6);
+  a.pop(0x01);
   a.callRom(sym.removeWindow);
 
+  // Remove winLeft
+  a.lsrImm(0, 6, 8);
+  a.push(0x01);
+  a.callRom(sym.clearWindowTilemap);
+  a.pop(0x01);
+  a.callRom(sym.removeWindow);
+
+  // Unpack data[15] (+0x26): lo=winTop, hi=savedLeftWinId
+  a.ldrhImm(6, 5, 0x26);
+  // Remove winTop
+  a.lslImm(0, 6, 24);
+  a.lsrImm(0, 0, 24);
+  a.push(0x01);
+  a.callRom(sym.clearWindowTilemap);
+  a.pop(0x01);
+  a.callRom(sym.removeWindow);
+
+  // Restore saved vanilla left-card name window (containing /SPECIES) if valid (< 32)
+  a.lsrImm(0, 6, 8);
+  a.cmpImm(0, 32);
+  a.bcs('ModalSkipSavedLeft');
+  a.push(0x01);
+  a.callRom(sym.putWindowTilemap);
+  a.pop(0x01);
+  a.movImm(1, 3); // COPYWIN_FULL
+  a.callRom(sym.copyWindowToVram);
+  a.label('ModalSkipSavedLeft');
+
+  // If on Page 0 (Egg), also restore prompt window 4 (A:CANCEL)
+  a.ldrLit(0, sym.sMonSummaryScreenPtr);
+  a.ldrImm(0, 0, 0);
+  a.ldrLit(1, 0x000040c0);
+  a.addReg(1, 0, 1);
+  a.ldrbImm(1, 1, 0);
+  a.cmpImm(1, 0);
+  a.bne('ModalRestorePageWins');
+  a.movImm(0, 4);
+  a.callRom(sym.putWindowTilemap);
+
   // Restore vanilla BG0 page windows: sMonSummaryScreen->windowIds[0..7] (+0x40CB)
+  a.label('ModalRestorePageWins');
   a.ldrLit(0, sym.sMonSummaryScreenPtr);
   a.ldrImm(0, 0, 0);
   a.ldrLit(1, 0x000040cb);
@@ -487,32 +660,59 @@ export function patchEmeraldRom(
   a.flushPool();
 
   // =========================================================================
-  // 3. HELPERS: DrawStr, FillRect, DivMod, AppendStr
+  // 3. EWRAM 4BPP PIXEL & 5x7 PROPORTIONAL FONT HELPERS (over gWindows[winId].tileData)
   // =========================================================================
 
-  // DrawStr(r0=winId, r1=(y<<8)|x, r2=colorPtr, r3=strPtr)
-  // Calls Emerald AddTextPrinterParameterized4(winId, FONT_SMALL=0, x, y, 0, 0, colorPtr, -1, strPtr)
-  a.label('DrawStr');
-  a.push(0x90, true); // push {r4, r7, lr} (12B)
-  a.subSp(0x14);      // +20B = 32B (8-byte aligned)
-  a.movImm(4, 0);
-  a.strSp(4, 0x00);   // letterSpacing = 0
-  a.strSp(4, 0x04);   // lineSpacing = 0
-  a.strSp(2, 0x08);   // colorPtr
-  a.movImm(4, 1);
-  a.negReg(4, 4);     // -1 = TEXT_SKIP_DRAW
-  a.strSp(4, 0x0c);   // speed = -1
-  a.strSp(3, 0x10);   // strPtr
-  a.lsrImm(3, 1, 8);  // r3 = y
-  a.lslImm(2, 1, 24);
-  a.lsrImm(2, 2, 24); // r2 = x
-  a.movImm(1, 0);     // r1 = FONT_SMALL (0)
-  a.callRom(sym.addTextPrinter4);
-  a.addSp(0x14);
-  a.pop(0x90, true);
+  // PutPixel(r0=winId, r1=px, r2=py, r3=color)
+  // Writes directly into gWindows[winId].tileData (EWRAM 4bpp tile buffer) — 100% safe!
+  a.label('PutPixel');
+  a.push(0xf0, false); // push {r4-r7}
+  // r4 = &gWindows[winId] = gWindows + winId * 12
+  a.lslImm(4, 0, 1);
+  a.addReg(4, 4, 0);
+  a.lslImm(4, 4, 2);
+  a.ldrLit(5, sym.gWindows);
+  a.addReg(4, 4, 5);
+  a.ldrbImm(5, 4, 3);  // r5 = width in tiles
+  a.ldrImm(4, 4, 8);   // r4 = tileData pointer (EWRAM)
+  // tileIdx = (py >> 3) * wTiles + (px >> 3)
+  a.lsrImm(6, 2, 3);
+  a.mulReg(6, 5);
+  a.lsrImm(7, 1, 3);
+  a.addReg(6, 6, 7);
+  // byteOff = (tileIdx << 5) + ((py & 7) << 2) + ((px & 7) >> 1)
+  a.lslImm(6, 6, 5);
+  a.movImm(7, 7);
+  a.andReg(7, 2);
+  a.lslImm(7, 7, 2);
+  a.addReg(6, 6, 7);
+  a.movImm(7, 7);
+  a.andReg(7, 1);
+  a.lsrImm(7, 7, 1);
+  a.addReg(6, 6, 7);
+  a.addReg(4, 4, 6);   // r4 = target byte ptr
+  a.ldrbImm(5, 4, 0);
+  a.movImm(6, 1);
+  a.andReg(6, 1);      // odd pixel?
+  a.cmpImm(6, 0);
+  a.bne('PpOdd');
+  a.movImm(6, 0x0f);
+  a.bicReg(5, 6);
+  a.andReg(3, 6);
+  a.orrReg(5, 3);
+  a.b('PpStore');
+  a.label('PpOdd');
+  a.movImm(6, 0xf0);
+  a.bicReg(5, 6);
+  a.lslImm(3, 3, 4);
+  a.orrReg(5, 3);
+  a.label('PpStore');
+  a.strbImm(5, 4, 0);
+  a.pop(0xf0, false);
+  a.bx(14);
 
   // FillRect(r0=winId, r1=fillColor, r2=(y<<8)|x, r3=(h<<8)|w)
-  // Calls FillWindowPixelRect(winId, fillColor, x, y, w, h)
+  // Calls native FillWindowPixelRect(winId, fillColor, x, y, w, h)
   a.label('FillRect');
   a.push(0x90, true); // push {r4, r7, lr} (12B)
   a.subSp(0x0c);      // +12B = 24B (8-byte aligned)
@@ -528,9 +728,290 @@ export function patchEmeraldRom(
   a.addSp(0x0c);
   a.pop(0x90, true);
 
+  // DrawRoundedBox(r0=winId, r1=color, r2=(y<<8)|x, r3=(h<<8)|w) -> 1px chamfered rounded rect
+  a.label('DrawRoundedBox');
+  a.push(0xf0, true);
+  a.movReg(4, 0);
+  a.movReg(5, 1);
+  a.movReg(6, 2);
+  a.movReg(7, 3);
+  // (x+1, y, w-2, h)
+  a.movReg(2, 6);
+  a.addImm8(2, 1);
+  a.movReg(3, 7);
+  a.subImm8(3, 2);
+  a.bl('FillRect');
+  // (x, y+1, w, h-2)
+  a.movReg(0, 4);
+  a.movReg(1, 5);
+  a.movImm(2, 1);
+  a.lslImm(2, 2, 8);
+  a.addReg(2, 6, 2);
+  a.movImm(3, 2);
+  a.lslImm(3, 3, 8);
+  a.subReg(3, 7, 3);
+  a.bl('FillRect');
+  a.pop(0xf0, true);
+
+  // DrawGoldTab(r0=winId, r1=(y<<8)|x, r2=(h<<8)|w) -> Golden-yellow tab with amber outer edges!
+  a.label('DrawGoldTab');
+  a.push(0x70, true); // push {r4-r6, lr}
+  a.movReg(4, 0);
+  a.movReg(5, 1);
+  a.movReg(6, 2);
+  // Amber outer edges (full width)
+  a.movImm(1, C_AMBER);
+  a.movReg(2, 5);
+  a.movReg(3, 6);
+  a.bl('FillRect');
+  // Bright gold center (x+2, y, w-4, h)
+  a.movReg(0, 4);
+  a.movImm(1, C_GOLD);
+  a.movReg(2, 5);
+  a.addImm8(2, 2);
+  a.movReg(3, 6);
+  a.subImm8(3, 4);
+  a.bl('FillRect');
+  a.pop(0x70, true);
+
+  a.flushPool();
+
+  // DrawGlyph(r0=winId, r1=(y<<8)|x, r2=(shadowCol<<8)|fgCol, r3=glyphIdx)
+  // Crisp 5x7 pixel-art glyph (pass 0 = shadow at +1,+1 if shadowCol!=0xFF, pass 1 = fg at +0,+0)
+  a.label('DrawGlyph');
+  a.push(0xf0, true); // push {r4-r7, lr} (20B)
+  a.subSp(0x14);      // +20B = 40B (8B aligned)
+  a.strSp(0, 0x00);   // winId
+  a.lslImm(4, 1, 24);
+  a.lsrImm(4, 4, 24);
+  a.strSp(4, 0x04);   // baseX
+  a.lsrImm(4, 1, 8);
+  a.strSp(4, 0x08);   // baseY
+  a.strSp(2, 0x0c);   // (shadow<<8)|fg
+  // glyphPtr = FontBitmaps + glyphIdx * 7
+  a.movImm(0, 7);
+  a.mulReg(3, 0);
+  a.ldrLabel(0, 'FontBitmaps');
+  a.addReg(0, 0, 3);
+  a.strSp(0, 0x10);   // glyphPtr
+
+  a.movImm(7, 0); // pass = 0 (shadow), 1 (fg)
+  a.label('DgPass');
+  a.ldrSp(2, 0x0c);
+  a.cmpImm(7, 0);
+  a.bne('DgUseFg');
+  a.lsrImm(2, 2, 8);
+  a.cmpImm(2, 0xff);
+  a.beq('DgNextPass');
+  a.b('DgHaveCol');
+  a.label('DgUseFg');
+  a.movImm(0, 0xff);
+  a.andReg(2, 0);
+  a.label('DgHaveCol');
+  a.movReg(6, 2); // r6 = drawColor
+  a.movImm(4, 0); // row = 0..6
+  a.label('DgRow');
+  a.ldrSp(0, 0x10);
+  a.ldrbReg(5, 0, 4); // rowBits
+  a.cmpImm(5, 0);
+  a.beq('DgNextRow');
+  a.movImm(3, 0); // col = 0..4
+  a.label('DgCol');
+  a.movImm(0, 4);
+  a.subReg(0, 0, 3);
+  a.movReg(1, 5);
+  a.lsrReg(1, 0);
+  a.movImm(0, 1);
+  a.andReg(1, 0);
+  a.cmpImm(1, 0);
+  a.beq('DgNextCol');
+  // Plot pixel at (baseX + col + (pass==0?1:0), baseY + row + (pass==0?1:0))
+  a.ldrSp(1, 0x04);
+  a.addReg(1, 1, 3);
+  a.ldrSp(2, 0x08);
+  a.addReg(2, 2, 4);
+  a.cmpImm(7, 0);
+  a.bne('DgNoShdOff');
+  a.addImm8(1, 1);
+  a.addImm8(2, 1);
+  a.label('DgNoShdOff');
+  a.ldrSp(0, 0x00); // winId
+  a.push(0x08);     // save col (r3)
+  a.movReg(3, 6);   // color
+  a.bl('PutPixel');
+  a.pop(0x08);
+  a.label('DgNextCol');
+  a.addImm8(3, 1);
+  a.cmpImm(3, 5);
+  a.bccLo('DgCol');
+  a.label('DgNextRow');
+  a.addImm8(4, 1);
+  a.cmpImm(4, 7);
+  a.bccLo('DgRow');
+  a.label('DgNextPass');
+  a.addImm8(7, 1);
+  a.cmpImm(7, 2);
+  a.bccLo('DgPass');
+  a.addSp(0x14);
+  a.pop(0xf0, true);
+
+  // DrawStr(r0=winId, r1=(y<<8)|x, r2=(shadowCol<<8)|fgCol, r3=gen3StrPtr) -> returns r0=finalX
+  a.label('DrawStr');
+  a.push(0xf0, true); // push {r4-r7, lr} (20B)
+  a.subSp(0x0c);      // +12B = 32B (8B aligned)
+  a.strSp(0, 0x00);   // winId
+  // Cache maxX = gWindows[winId].width * 8 - 6 for clip safety
+  a.lslImm(4, 0, 1);
+  a.addReg(4, 4, 0);
+  a.lslImm(4, 4, 2);
+  a.ldrLit(5, sym.gWindows);
+  a.addReg(4, 4, 5);
+  a.ldrbImm(4, 4, 3);
+  a.lslImm(4, 4, 3);
+  a.strSp(4, 0x04);   // maxPx = width * 8
+  a.movImm(4, 0xff);
+  a.andReg(4, 1);     // r4 = curX
+  a.lsrImm(5, 1, 8);  // r5 = y
+  a.movReg(6, 2);     // r6 = colors
+  a.movReg(7, 3);     // r7 = strPtr
+
+  a.label('DsLoop');
+  a.ldrbImm(0, 7, 0);
+  a.cmpImm(0, 0xff);
+  a.beq('DsDone');
+  a.addImm8(7, 1);
+  a.cmpImm(0, 0x00); // space
+  a.bne('DsNotSpace');
+  a.addImm8(4, 3);
+  a.b('DsLoop');
+  a.label('DsNotSpace');
+  // Safety clip: stop if curX + 6 > maxPx
+  a.ldrSp(1, 0x04);
+  a.movReg(2, 4);
+  a.addImm8(2, 6);
+  a.cmpReg(2, 1);
+  a.bcs('DsDone');
+  a.ldrLabel(1, 'Gen3ToGlyph');
+  a.ldrbReg(3, 1, 0); // glyphIdx
+  a.cmpImm(3, 0xff);
+  a.beq('DsLoop');
+  a.push(0x08); // save glyphIdx
+  a.ldrSp(0, 0x04); // winId (offset +4 due to push r3!)
+  a.lslImm(1, 5, 8);
+  a.orrReg(1, 4);
+  a.movReg(2, 6);
+  a.bl('DrawGlyph');
+  a.pop(0x08);
+  a.ldrLabel(1, 'GlyphAdvances');
+  a.ldrbReg(0, 1, 3);
+  a.addReg(4, 4, 0);
+  a.b('DsLoop');
+  a.label('DsDone');
+  a.movReg(0, 4);
+  a.addSp(0x0c);
+  a.pop(0xf0, true);
+
+  // DrawNumRight(r0=winId, r1=(y<<8)|rightX, r2=(shadowCol<<8)|fgCol, r3=value)
+  a.label('DrawNumRight');
+  a.push(0xf0, true); // push {r4-r7, lr} (20B)
+  a.subSp(0x14);      // 20B (0x00..0x0F = temp str buf, 0x10 = winId)
+  a.strSp(0, 0x10);
+  a.movImm(4, 0xff);
+  a.andReg(4, 1);     // r4 = rightX
+  a.lsrImm(5, 1, 8);  // r5 = y
+  a.movReg(6, 2);     // r6 = colors
+  // ConvertIntToDecimalStringN(sp+0, value, LEFT_ALIGN=0, 5)
+  a.addRegSp(0, 0x00);
+  a.movReg(1, 3);
+  a.movImm(2, 0);
+  a.movImm(3, 5);
+  a.callRom(sym.convertIntToDecimalString);
+  // Measure exact pixel width of converted decimal string
+  a.addRegSp(7, 0x00);
+  a.movImm(3, 0); // totalWidth
+  a.label('DnrWLoop');
+  a.ldrbImm(0, 7, 0);
+  a.cmpImm(0, 0xff);
+  a.beq('DnrWDone');
+  a.addImm8(7, 1);
+  a.ldrLabel(1, 'Gen3ToGlyph');
+  a.ldrbReg(0, 1, 0);
+  a.cmpImm(0, 0xff);
+  a.beq('DnrWLoop');
+  a.ldrLabel(1, 'GlyphAdvances');
+  a.ldrbReg(0, 1, 0);
+  a.addReg(3, 3, 0);
+  a.b('DnrWLoop');
+  a.label('DnrWDone');
+  a.subReg(4, 4, 3); // startX = rightX - width
+  a.ldrSp(0, 0x10);  // winId
+  a.lslImm(1, 5, 8);
+  a.orrReg(1, 4);
+  a.movReg(2, 6);
+  a.addRegSp(3, 0x00);
+  a.bl('DrawStr');
+  a.addSp(0x14);
+  a.pop(0xf0, true);
+
+  // DrawRedAButton(r0=winId, r1=x, r2=y) -> crisp 12x12 Red Circle with White 'A'
+  a.label('DrawRedAButton');
+  a.push(0x70, true); // push {r4-r6, lr}
+  a.movReg(4, 0);     // winId
+  a.movReg(5, 1);     // x
+  a.movReg(6, 2);     // y
+  // (x+4, y, 4, 12)
+  a.movReg(0, 4); a.movImm(1, C_RED);
+  a.lslImm(2, 6, 8); a.orrReg(2, 5); a.addImm8(2, 4);
+  a.ldrLit(3, (12 << 8) | 4); a.bl('FillRect');
+  // (x+2, y+1, 8, 10)
+  a.movReg(0, 4); a.movImm(1, C_RED);
+  a.movReg(2, 6); a.addImm8(2, 1); a.lslImm(2, 2, 8); a.orrReg(2, 5); a.addImm8(2, 2);
+  a.ldrLit(3, (10 << 8) | 8); a.bl('FillRect');
+  // (x+1, y+2, 10, 8)
+  a.movReg(0, 4); a.movImm(1, C_RED);
+  a.movReg(2, 6); a.addImm8(2, 2); a.lslImm(2, 2, 8); a.orrReg(2, 5); a.addImm8(2, 1);
+  a.ldrLit(3, (8 << 8) | 10); a.bl('FillRect');
+  // (x, y+4, 12, 4)
+  a.movReg(0, 4); a.movImm(1, C_RED);
+  a.movReg(2, 6); a.addImm8(2, 4); a.lslImm(2, 2, 8); a.orrReg(2, 5);
+  a.ldrLit(3, (4 << 8) | 12); a.bl('FillRect');
+  // White 'A' (glyph 10) at (x+4, y+3) with no shadow (0xFF)
+  a.movReg(0, 4);
+  a.movReg(1, 6); a.addImm8(1, 3); a.lslImm(1, 1, 8); a.orrReg(1, 5); a.addImm8(1, 4);
+  a.ldrLit(2, (0xff << 8) | C_WHITE);
+  a.movImm(3, 10);
+  a.bl('DrawGlyph');
+  a.pop(0x70, true);
+
+  // DrawRedBButton(r0=winId, r1=x, r2=y) -> crisp 9x9 Red Circle with White 'B' (matches top-right red A!)
+  a.label('DrawRedBButton');
+  a.push(0x70, true); // push {r4-r6, lr}
+  a.movReg(4, 0);     // winId
+  a.movReg(5, 1);     // x
+  a.movReg(6, 2);     // y
+  // (x+2, y, 5, 9)
+  a.movReg(0, 4); a.movImm(1, C_RED);
+  a.lslImm(2, 6, 8); a.orrReg(2, 5); a.addImm8(2, 2);
+  a.ldrLit(3, (9 << 8) | 5); a.bl('FillRect');
+  // (x+1, y+1, 7, 7)
+  a.movReg(0, 4); a.movImm(1, C_RED);
+  a.movReg(2, 6); a.addImm8(2, 1); a.lslImm(2, 2, 8); a.orrReg(2, 5); a.addImm8(2, 1);
+  a.ldrLit(3, (7 << 8) | 7); a.bl('FillRect');
+  // (x, y+2, 9, 5)
+  a.movReg(0, 4); a.movImm(1, C_RED);
+  a.movReg(2, 6); a.addImm8(2, 2); a.lslImm(2, 2, 8); a.orrReg(2, 5);
+  a.ldrLit(3, (5 << 8) | 9); a.bl('FillRect');
+  // White 'B' (glyph 11) at (x+3, y+1) with no shadow (0xFF)
+  a.movReg(0, 4);
+  a.movReg(1, 6); a.addImm8(1, 1); a.lslImm(1, 1, 8); a.orrReg(1, 5); a.addImm8(1, 3);
+  a.ldrLit(2, (0xff << 8) | C_WHITE);
+  a.movImm(3, 11);
+  a.bl('DrawGlyph');
+  a.pop(0x70, true);
+
   // DivMod(r0=u32 dividend, r1=u32 divisor) -> r0=quotient, r1=remainder
   a.label('DivMod');
-  a.push(0x30, true); // push {r4, r5, lr}
+  a.push(0x30, true);
   a.movImm(2, 0);
   a.movImm(3, 0);
   a.movImm(4, 32);
@@ -567,11 +1048,11 @@ export function patchEmeraldRom(
   a.flushPool();
 
   // =========================================================================
-  // 4. MAIN RENDERER: OpenEvIvOverlay(u8 taskId)
+  // 4. MAIN OVERLAY RENDERER: OpenEvIvOverlay(u8 taskId)
   // =========================================================================
   a.label('OpenEvIvOverlay');
   a.push(0xf0, true); // push {r4-r7, lr} (20B)
-  a.subSp(FRAME_SIZE); // +108B = 128B (8-byte aligned)
+  a.subSp(FRAME_SIZE); // +116B = 136B (8-byte aligned)
 
   a.lslImm(0, 0, 24);
   a.lsrImm(0, 0, 24);
@@ -581,142 +1062,115 @@ export function patchEmeraldRom(
   a.movImm(0, 5);
   a.callRom(sym.playSE);
 
+  // Locate & save the active vanilla left-card name window overlapping (tx=0..9, ty=14..15)
+  // so EvIvModalTask restores /SPECIES cleanly on close!
+  a.movImm(4, 0xff);
+  a.movImm(5, 0); // idx = 0..15
+  a.ldrLit(6, sym.gWindows);
+  a.label('FindLeftWinLoop');
+  a.ldrbImm(0, 6, 0); // bg
+  a.cmpImm(0, 0);
+  a.bne('FindLeftWinNext');
+  a.ldrbImm(1, 6, 1); // tilemapLeft
+  a.cmpImm(1, 10);
+  a.bcs('FindLeftWinNext');
+  a.ldrbImm(2, 6, 2); // tilemapTop
+  a.ldrbImm(3, 6, 4); // height
+  a.addReg(3, 2, 3);  // bottom = top + height
+  a.cmpImm(2, 16);
+  a.bcs('FindLeftWinNext');
+  a.cmpImm(3, 15);
+  a.bccLo('FindLeftWinNext');
+  a.movReg(4, 5);
+  a.b('FindLeftWinDone');
+  a.label('FindLeftWinNext');
+  a.addImm8(6, 12);
+  a.addImm8(5, 1);
+  a.cmpImm(5, 16);
+  a.bccLo('FindLeftWinLoop');
+  a.label('FindLeftWinDone');
+  a.strSp(4, SP_SAVLEFT);
+
   // r6 = &sMonSummaryScreen->currentMon (base + 0x0C)
   a.ldrLit(0, sym.sMonSummaryScreenPtr);
   a.ldrImm(6, 0, 0);
   a.addImm8(6, 0x0c);
+  a.strSp(6, SP_MONPTR);
 
-  // GetMonData(&currentMon, MON_DATA_IS_EGG=45, 0)
+  // Query isEgg = GetMonData(monPtr, MON_DATA_IS_EGG=45, 0)
   a.movReg(0, 6);
   a.movImm(1, 45);
   a.movImm(2, 0);
   a.callRom(sym.getMonData);
+  a.cmpImm(0, 0);
+  a.beq('OeiEgg0');
+  a.movImm(0, 1);
+  a.label('OeiEgg0');
   a.strSp(0, SP_ISEGG);
+  if (options.censorEggIv) {
+    a.strSp(0, SP_CENSOR);
+  } else {
+    a.movImm(1, 0);
+    a.strSp(1, SP_CENSOR);
+  }
 
-  // GetMonData(&currentMon, MON_DATA_FRIENDSHIP=36, 0) -> Egg Cycles
+  // Query Friendship / Egg Cycles = GetMonData(monPtr, MON_DATA_FRIENDSHIP=32, 0)
   a.movReg(0, 6);
-  a.movImm(1, 36);
+  a.movImm(1, 32);
   a.movImm(2, 0);
   a.callRom(sym.getMonData);
-  a.strSp(0, SP_CYCLES);
+  a.ldrSp(1, SP_ISEGG);
+  a.cmpImm(1, 0);
+  a.beq('OeiCalcFel');
+  // Egg: steps = cycles * 255
+  a.movImm(1, 255);
+  a.mulReg(0, 1);
+  a.b('OeiStoreFel');
+  a.label('OeiCalcFel');
+  // Normal Mon: percentage = (friendship * 100) / 255
+  a.movImm(1, 100);
+  a.mulReg(0, 1);
+  a.movImm(1, 255);
+  a.bl('DivMod');
+  a.label('OeiStoreFel');
+  a.strSp(0, SP_FELVAL);
 
-  // Nature = Personality % 25
+  // Query Species = GetMonData(monPtr, MON_DATA_SPECIES=11, 0)
   a.movReg(0, 6);
-  a.movImm(1, 0); // MON_DATA_PERSONALITY
+  a.movImm(1, 11);
+  a.movImm(2, 0);
+  a.callRom(sym.getMonData);
+  a.strSp(0, SP_SPECIES);
+
+  // Query Nature = Personality % 25
+  a.movReg(0, 6);
+  a.movImm(1, 0);
   a.movImm(2, 0);
   a.callRom(sym.getMonData);
   a.movImm(1, 25);
   a.bl('DivMod');
   a.strSp(1, SP_NATURE);
 
-  // Read 6 EVs, 6 IVs, 6 Stats in display order [HP, ATK, DEF, SpA, SpD, SPE]
-  a.movImm(4, 0); // i = 0..5
-  a.movImm(5, 0); // evTotal = 0
-
-  a.label('ReadStatsLoop');
-  // EV
-  a.ldrLabel(1, 'TblEvFields');
-  a.ldrbReg(1, 1, 4);
-  a.movReg(0, 6);
-  a.movImm(2, 0);
-  a.callRom(sym.getMonData);
-  a.addRegSp(2, SP_EVS);
-  a.strbReg(0, 2, 4);
-  a.addReg(5, 5, 0);
-
-  // IV
-  a.ldrLabel(1, 'TblIvFields');
-  a.ldrbReg(1, 1, 4);
-  a.movReg(0, 6);
-  a.movImm(2, 0);
-  a.callRom(sym.getMonData);
-  a.addRegSp(2, SP_IVS);
-  a.strbReg(0, 2, 4);
-
-  // Actual Stat (u16)
-  a.ldrLabel(1, 'TblStatFields');
-  a.ldrbReg(1, 1, 4);
-  a.movReg(0, 6);
-  a.movImm(2, 0);
-  a.callRom(sym.getMonData);
-  a.lslImm(3, 4, 1); // i * 2
-  a.addRegSp(2, SP_STATS);
-  a.addReg(2, 2, 3);
-  a.strhImm(0, 2, 0);
-
-  a.addImm8(4, 1);
-  a.cmpImm(4, 6);
-  a.bne('ReadStatsLoop');
-  a.strSp(5, SP_EVTOTAL);
-
-  // Compute Hidden Power Type & Power from 6 IVs
-  // Bit order: [0:HP, 1:ATK, 2:DEF, 3:SPE(idx5), 4:SpA(idx3), 5:SpD(idx4)]
-  a.movImm(4, 0); // typeBits
-  a.movImm(5, 0); // pwrBits
-  a.movImm(6, 0); // k = 0..5
-
-  a.label('HpLoop');
-  a.ldrLabel(0, 'TblHpIvOrder');
-  a.ldrbReg(1, 0, 6); // ivIndex
-  a.addRegSp(0, SP_IVS);
-  a.ldrbReg(2, 0, 1); // ivVal
-
-  // Bit 0 -> typeBits
-  a.movImm(3, 1);
-  a.andReg(3, 2);
-  a.lslImm(0, 3, 0); // shift by k via loop or multiply? Use small shift helper!
-  a.movReg(1, 6);
-  a.bl('ShiftLeft');
-  a.orrReg(4, 0);
-
-  // Bit 1 -> pwrBits
-  a.lsrImm(0, 2, 1);
-  a.movImm(3, 1);
-  a.andReg(0, 3);
-  a.movReg(1, 6);
-  a.bl('ShiftLeft');
-  a.orrReg(5, 0);
-
-  a.addImm8(6, 1);
-  a.cmpImm(6, 6);
-  a.bne('HpLoop');
-
-  // hpType = ((typeBits * 15) / 63) + 1; if >= 9 (TYPE_MYSTERY) hpType += 1
-  a.movImm(0, 15);
-  a.mulReg(0, 4);
-  a.movImm(1, 63);
-  a.bl('DivMod');
-  a.addImm8(0, 1);
-  a.cmpImm(0, 9);
-  a.blt('HpTypeStore');
-  a.addImm8(0, 1);
-  a.label('HpTypeStore');
+  // Zero totals & Hidden Power accumulators
+  a.movImm(0, 0);
+  a.strSp(0, SP_TOTBS);
+  a.strSp(0, SP_TOTEV);
+  a.strSp(0, SP_TOTIV);
   a.strSp(0, SP_HPTYPE);
-
-  // hpPower = ((pwrBits * 40) / 63) + 30
-  a.movImm(0, 40);
-  a.mulReg(0, 5);
-  a.movImm(1, 63);
-  a.bl('DivMod');
-  a.addImm8(0, 30);
   a.strSp(0, SP_HPPWR);
-  a.b('AfterPool1');
-  a.flushPool();
-  a.label('AfterPool1');
 
-  // Load Emerald Card Palette into BG Palette 14 (offset 0xE0, size 0x20)
+  // Load Emerald Page-2 Exact Palette into BG Palette 14 (offset 0xE0, size 0x20)
   a.ldrLabel(0, 'EmeraldCardPalette');
   a.movImm(1, 0xe0);
   a.movImm(2, 0x20);
   a.callRom(sym.loadPalette);
 
-  // Clear vanilla BG0 page windows (windowIds[0..7] at +0x40CB) so no Skills text peeks around card
+  // Clear vanilla BG0 page windows (windowIds[0..7] at +0x40CB)
   a.ldrLit(0, sym.sMonSummaryScreenPtr);
   a.ldrImm(0, 0, 0);
   a.ldrLit(1, 0x000040cb);
   a.addReg(5, 0, 1);
   a.movImm(4, 0);
-
   a.label('ClearVanillaWinLoop');
   a.ldrbReg(0, 5, 4);
   a.cmpImm(0, 32);
@@ -727,446 +1181,607 @@ export function patchEmeraldRom(
   a.cmpImm(4, 8);
   a.bne('ClearVanillaWinLoop');
 
-  // Create BG0 overlay window: {bg=0, left=11, top=2, w=19, h=17, pal=14, base=0x250} (152x136 px)
-  a.ldrLabel(0, 'EmeraldOverlayWinTemplate');
+  a.flushPool(true);
+
+  // =========================================================================
+  // 5. REGION A: TOP-RIGHT "(A) EV-IV" BADGE (WinTop: tx=23, ty=0, w=7, h=2 = 56x16 px)
+  // Transparent color 0 lets native Emerald lilac top bar show cleanly behind!
+  // =========================================================================
+  a.ldrLabel(0, 'WinTemplateTop');
   a.callRom(sym.addWindow);
   a.lslImm(0, 0, 24);
   a.lsrImm(0, 0, 24);
-  a.strSp(0, SP_WINID);
-  a.movReg(4, 0); // r4 = winId
+  a.strSp(0, SP_WINTOP);
+  a.movReg(4, 0);
 
-  // Fill background with Soft Mint (color 2 -> byte 0x22)
   a.movReg(0, 4);
-  a.movImm(1, 0x22);
+  a.movImm(1, 0x00); // transparent
   a.callRom(sym.fillWindowPixelBuffer);
 
-  // Outer 1px Deep Emerald border (color 15) around 152x136
-  // Top border: x=0, y=0, w=152, h=1
-  a.movReg(0, 4); a.movImm(1, 15); a.ldrLit(2, 0x0000); a.ldrLit(3, (1 << 8) | 152); a.bl('FillRect');
-  // Bottom border: x=0, y=135, w=152, h=1
-  a.movReg(0, 4); a.movImm(1, 15); a.ldrLit(2, (135 << 8) | 0); a.ldrLit(3, (1 << 8) | 152); a.bl('FillRect');
-  // Left border: x=0, y=0, w=1, h=136
-  a.movReg(0, 4); a.movImm(1, 15); a.ldrLit(2, 0x0000); a.ldrLit(3, (136 << 8) | 1); a.bl('FillRect');
-  // Right border: x=151, y=0, w=1, h=136
-  a.movReg(0, 4); a.movImm(1, 15); a.ldrLit(2, 151); a.ldrLit(3, (136 << 8) | 1); a.bl('FillRect');
+  // Red circle (A) at local (x=5, y=2) -> screen x=189..200, y=2..13
+  a.movReg(0, 4);
+  a.movImm(1, 5);
+  a.movImm(2, 2);
+  a.bl('DrawRedAButton');
 
-  // Header bar (x=1, y=1, w=150, h=15, color 1 Deep Emerald)
-  a.movReg(0, 4); a.movImm(1, 1); a.ldrLit(2, (1 << 8) | 1); a.ldrLit(3, (15 << 8) | 150); a.bl('FillRect');
-
-  // Header text labels
-  a.movReg(0, 4); a.ldrLit(1, (2 << 8) | 6);   a.ldrLabel(2, 'ColWhiteOnHdr'); a.ldrLabel(3, 'StrHdrStat'); a.bl('DrawStr');
-  a.movReg(0, 4); a.ldrLit(1, (2 << 8) | 56);  a.ldrLabel(2, 'ColWhiteOnHdr'); a.ldrLabel(3, 'StrHdrEv');   a.bl('DrawStr');
-  a.movReg(0, 4); a.ldrLit(1, (2 << 8) | 92);  a.ldrLabel(2, 'ColWhiteOnHdr'); a.ldrLabel(3, 'StrHdrIv');   a.bl('DrawStr');
-  a.movReg(0, 4); a.ldrLit(1, (2 << 8) | 121); a.ldrLabel(2, 'ColWhiteOnHdr'); a.ldrLabel(3, 'StrHdrTot');  a.bl('DrawStr');
-  a.b('AfterPool2');
-  a.flushPool();
-  a.label('AfterPool2');
-
-  // =========================================================================
-  // 5. DRAW 6 STAT ROWS (y = 18 + i*13, height = 13px each)
-  // =========================================================================
-  a.movImm(5, 0); // row i = 0..5
-
-  a.label('DrawRowLoop');
-  // r6 = rowY = 18 + i * 13
-  a.movImm(0, 13);
-  a.mulReg(0, 5);
-  a.addImm8(0, 18);
-  a.movReg(6, 0);
-
-  // Alternating stripe background on odd rows (i & 1): color 3 (#D3EDE0)
-  a.movImm(0, 1);
-  a.andReg(0, 5);
-  a.cmpImm(0, 0);
-  a.beq('RowSkipStripe');
-  a.ldrSp(0, SP_WINID);
-  a.movImm(1, 3);
-  a.lslImm(2, 6, 8);
-  a.addImm8(2, 1); // x=1, y=rowY
-  a.ldrLit(3, (13 << 8) | 150);
-  a.bl('FillRect');
-  a.label('RowSkipStripe');
-
-  // Determine Nature modifier for row i (row 0=HP always neutral; rows 1..5 use gNatureStatTable)
-  a.movImm(4, 0); // natureMod = 0 (neutral), +1 (boost), -1 (hinder)
-  a.cmpImm(5, 0);
-  a.beq('RowBadgeDraw');
-  a.ldrSp(0, SP_NATURE);
-  a.lslImm(1, 0, 2);
-  a.addReg(1, 1, 0); // nature * 5
-  a.ldrLabel(2, 'TblNatureCol');
-  a.ldrbReg(2, 2, 5); // col for row i (0,1,3,4,2)
-  a.addReg(1, 1, 2);
-  a.ldrLit(0, sym.gNatureStatTable);
-  a.ldrsbReg(4, 0, 1); // signed s8: -1, 0, or +1
-
-  a.label('RowBadgeDraw');
-  // Draw compact stat pill box (x=4, y=rowY+1, w=38, h=11)
-  // Color: 9 (Ruby Red) if +1, 10 (Sapphire Blue) if -1, 4 (Emerald Slate) if 0
-  a.movImm(1, 4);
-  a.cmpImm(4, 1);
-  a.bne('RowBadgeChkNeg');
-  a.movImm(1, 9);
-  a.b('RowBadgeFill');
-  a.label('RowBadgeChkNeg');
-  a.cmpImm(4, 0);
-  a.beq('RowBadgeFill');
-  a.movImm(1, 10);
-
-  a.label('RowBadgeFill');
-  a.ldrSp(0, SP_WINID);
-  a.movReg(2, 6);
-  a.addImm8(2, 1);
-  a.lslImm(2, 2, 8);
-  a.addImm8(2, 4);
-  a.ldrLit(3, (11 << 8) | 38);
-  a.bl('FillRect');
-
-  // Draw Stat Name inside pill (white text on badge)
-  a.ldrLabel(0, 'TblStatNames');
-  a.lslImm(1, 5, 2); // 4-byte fixed stride per name
-  a.addReg(3, 0, 1);
-  a.ldrSp(0, SP_WINID);
-  a.movReg(1, 6);
-  a.lslImm(1, 1, 8);
-  a.addImm8(1, 8);
-  a.ldrLabel(2, 'ColWhiteOnPill');
+  // "EV-IV" in crisp dark charcoal + light-gray shadow at local (x=21, y=5)
+  a.movReg(0, 4);
+  a.ldrLit(1, (5 << 8) | 21);
+  a.ldrLit(2, (C_LGRAY << 8) | C_DARK);
+  a.ldrLabel(3, 'StrEvIv');
   a.bl('DrawStr');
 
-  // Check if Egg + Censor enabled
+  // =========================================================================
+  // 6. REGION B: LEFT AQUA-GREEN INFO PATCH (WinLeft: tx=0, ty=14, w=10, h=2 = 80x16 px)
+  // Covers /SPECIES with NAT:<Nature> + FEL:<pct>% (or Egg PASOS:/STEPS:)
+  // Leaves x=0..2 and x=78..79 transparent so native #63B28C border is untouched!
+  // =========================================================================
+  a.ldrLabel(0, 'WinTemplateLeft');
+  a.callRom(sym.addWindow);
+  a.lslImm(0, 0, 24);
+  a.lsrImm(0, 0, 24);
+  a.strSp(0, SP_WINLEFT);
+  a.movReg(4, 0);
+
+  a.movReg(0, 4);
+  a.movImm(1, 0x00); // transparent edges
+  a.callRom(sym.fillWindowPixelBuffer);
+
+  // Fill exact interior x=3..77 (w=75, h=16) with native Emerald aqua-green (#9CDBA5)
+  a.movReg(0, 4);
+  a.movImm(1, C_AQUA);
+  a.ldrLit(2, (0 << 8) | 3);
+  a.ldrLit(3, (16 << 8) | 75);
+  a.bl('FillRect');
+
   a.ldrSp(0, SP_ISEGG);
   a.cmpImm(0, 0);
-  a.beq('RowNormalVals');
-  if (options.censorEggIv) {
-    // Egg censored: EV="0", IV="??", TOT="---"
-    a.ldrSp(0, SP_WINID);
-    a.movReg(1, 6); a.lslImm(1, 1, 8); a.addImm8(1, 62);
-    a.ldrLabel(2, 'ColDarkOnCard');
-    a.ldrLabel(3, 'StrZero');
-    a.bl('DrawStr');
+  a.bne('LeftEggInfo');
 
-    a.ldrSp(0, SP_WINID);
-    a.movReg(1, 6); a.lslImm(1, 1, 8); a.addImm8(1, 93);
-    a.ldrLabel(2, 'ColGoldOnCard');
-    a.ldrLabel(3, 'StrCensorIv');
-    a.bl('DrawStr');
-
-    a.ldrSp(0, SP_WINID);
-    a.movReg(1, 6); a.lslImm(1, 1, 8); a.addImm8(1, 122);
-    a.ldrLabel(2, 'ColDarkOnCard');
-    a.ldrLabel(3, 'StrCensorStat');
-    a.bl('DrawStr');
-    a.b('RowLoopNext');
-  }
-
-  a.label('RowNormalVals');
-  // 1) EV value (3 digits right-aligned, x=54)
-  a.addRegSp(0, SP_EVS);
-  a.ldrbReg(1, 0, 5); // evVal
-  a.movReg(4, 1);     // save evVal in r4
-  a.addRegSp(0, SP_STRBUF);
-  a.movImm(2, 1); // STR_CONV_MODE_RIGHT_ALIGN
-  a.movImm(3, 3);
-  a.callRom(sym.convertIntToDecimalString);
-
-  a.ldrSp(0, SP_WINID);
-  a.movReg(1, 6); a.lslImm(1, 1, 8); a.addImm8(1, 52);
-  a.ldrLabel(2, 'ColDarkOnCard');
-  a.cmpImm(4, 252);
-  a.bccLo('RowDrawEv');
-  a.ldrLabel(2, 'ColGreenOnCard'); // Maxed EV (>=252) in Emerald Green!
-  a.label('RowDrawEv');
-  a.addRegSp(3, SP_STRBUF);
-  a.bl('DrawStr');
-
-  // 2) IV value (2 digits right-aligned, x=91)
-  a.addRegSp(0, SP_IVS);
-  a.ldrbReg(1, 0, 5); // ivVal
-  a.movReg(4, 1);     // save ivVal in r4
-  a.addRegSp(0, SP_STRBUF);
-  a.movImm(2, 1);
-  a.movImm(3, 2);
-  a.callRom(sym.convertIntToDecimalString);
-
-  a.ldrSp(0, SP_WINID);
-  a.movReg(1, 6); a.lslImm(1, 1, 8); a.addImm8(1, 91);
-  a.ldrLabel(2, 'ColDarkOnCard');
-  a.cmpImm(4, 31);
-  a.bne('RowChkIvZero');
-  a.ldrLabel(2, 'ColGreenOnCard'); // Perfect 31 IV in Emerald Green!
-  a.b('RowDrawIv');
-  a.label('RowChkIvZero');
-  a.cmpImm(4, 0);
-  a.bne('RowDrawIv');
-  a.ldrLabel(2, 'ColRedOnCard'); // 0 IV in Ruby Red
-  a.label('RowDrawIv');
-  a.addRegSp(3, SP_STRBUF);
-  a.bl('DrawStr');
-
-  // 3) Actual Stat (3 digits right-aligned, x=122)
-  a.lslImm(1, 5, 1);
-  a.addRegSp(0, SP_STATS);
-  a.addReg(0, 0, 1);
-  a.ldrhImm(1, 0, 0);
-  a.addRegSp(0, SP_STRBUF);
-  a.movImm(2, 1);
-  a.movImm(3, 3);
-  a.callRom(sym.convertIntToDecimalString);
-
-  a.ldrSp(0, SP_WINID);
-  a.movReg(1, 6); a.lslImm(1, 1, 8); a.addImm8(1, 122);
-  a.ldrLabel(2, 'ColDarkOnCard');
-  a.addRegSp(3, SP_STRBUF);
-  a.bl('DrawStr');
-
-  a.label('RowLoopNext');
-  a.addImm8(5, 1);
-  a.cmpImm(5, 6);
-  a.beq('RowsDone');
-  a.b('DrawRowLoop');
-
-  a.flushPool();
-
-  a.label('RowsDone');
-
-  // =========================================================================
-  // 6. FOOTER: Divider, Nature + Total EVs/510, Hidden Power / Egg Cycles, Hint Bar
-  // =========================================================================
-  // 1px divider at y=97
-  a.ldrSp(0, SP_WINID); a.movImm(1, 13); a.ldrLit(2, (97 << 8) | 4); a.ldrLit(3, (1 << 8) | 144); a.bl('FillRect');
-
-  // Footer Line 1 (y=99): Nature name (left) + EV:xxx/510 (right)
+  // Normal Mon Row 1: "NAT:<Nature>" at (x=5, y=1)
   a.addRegSp(0, SP_STRBUF);
   a.ldrLabel(1, 'StrNatPrefix');
   a.bl('AppendStr');
-  // Append native nature name from gNatureNamePointers[nature] (or "???" if censored egg)
-  a.ldrSp(1, SP_ISEGG);
-  a.cmpImm(1, 0);
-  a.beq('FooterAppendNature');
-  if (options.censorEggIv) {
-    a.ldrLabel(1, 'StrCensorIv');
-    a.bl('AppendStr');
-    a.b('FooterDrawNature');
-  }
-  a.label('FooterAppendNature');
   a.ldrSp(2, SP_NATURE);
   a.lslImm(2, 2, 2);
   a.ldrLit(3, sym.gNatureNamePointers);
   a.ldrReg(1, 3, 2);
   a.bl('AppendStr');
-
-  a.label('FooterDrawNature');
-  a.ldrSp(0, SP_WINID);
-  a.ldrLit(1, (99 << 8) | 5);
-  a.ldrLabel(2, 'ColDarkOnCard');
+  a.ldrSp(0, SP_WINLEFT);
+  a.ldrLit(1, (1 << 8) | 5);
+  a.ldrLit(2, (C_SHD << 8) | C_WHITE);
   a.addRegSp(3, SP_STRBUF);
   a.bl('DrawStr');
 
-  // Right side of Line 1 (y=99, x=94): "EV:xxx/510"
+  // Normal Mon Row 2: "FEL:<pct>%" / "HAP:<pct>%" at (x=5, y=9)
   a.addRegSp(0, SP_STRBUF);
-  a.ldrLabel(1, 'StrEvTotPrefix');
+  a.ldrLabel(1, 'StrFelPrefix');
   a.bl('AppendStr');
-  a.ldrSp(1, SP_EVTOTAL);
-  a.movImm(2, 0); // left-align
+  a.ldrSp(1, SP_FELVAL);
+  a.movImm(2, 0); // LEFT_ALIGN
   a.movImm(3, 3);
   a.callRom(sym.convertIntToDecimalString);
-  a.ldrLabel(1, 'StrSlash510');
-  a.bl('AppendStr');
-
-  a.ldrSp(0, SP_WINID);
-  a.ldrLit(1, (99 << 8) | 93);
-  a.ldrLabel(2, 'ColDarkOnCard');
-  a.ldrSp(4, SP_EVTOTAL);
-  a.ldrLit(5, 510);
-  a.cmpReg(4, 5);
-  a.blt('FooterDrawEvTot');
-  a.ldrLabel(2, 'ColGreenOnCard');
-  a.label('FooterDrawEvTot');
+  a.movImm(1, 0x5b); // '%'
+  a.strbImm(1, 0, 0);
+  a.movImm(1, 0xff);
+  a.strbImm(1, 0, 1);
+  a.ldrSp(0, SP_WINLEFT);
+  a.ldrLit(1, (9 << 8) | 5);
+  a.ldrLit(2, (C_SHD << 8) | C_WHITE);
   a.addRegSp(3, SP_STRBUF);
   a.bl('DrawStr');
+  a.b('DrawRightPanel');
 
-  // Footer Line 2 (y=111): If Egg -> "HUEVO · CICLOS: xx", Else -> "PO: <TYPE> <PWR>"
-  a.ldrSp(0, SP_ISEGG);
-  a.cmpImm(0, 0);
-  a.beq('FooterDrawHp');
-
-  // Egg cycles line
+  // Egg Left Info: "PASOS:" / "STEPS:" + hatch steps
+  a.label('LeftEggInfo');
+  a.ldrSp(0, SP_WINLEFT);
+  a.ldrLit(1, (1 << 8) | 5);
+  a.ldrLit(2, (C_SHD << 8) | C_WHITE);
+  a.ldrLabel(3, 'StrStepsLbl');
+  a.bl('DrawStr');
   a.addRegSp(0, SP_STRBUF);
-  a.ldrLabel(1, 'StrEggCyclesPrefix');
-  a.bl('AppendStr');
-  a.ldrSp(1, SP_CYCLES);
+  a.ldrSp(1, SP_FELVAL);
   a.movImm(2, 0);
-  a.movImm(3, 3);
+  a.movImm(3, 5);
   a.callRom(sym.convertIntToDecimalString);
-
-  a.ldrSp(0, SP_WINID);
-  a.ldrLit(1, (111 << 8) | 5);
-  a.ldrLabel(2, 'ColGoldOnCard');
+  a.ldrSp(0, SP_WINLEFT);
+  a.ldrLit(1, (9 << 8) | 5);
+  a.ldrLit(2, (C_SHD << 8) | C_WHITE);
   a.addRegSp(3, SP_STRBUF);
   a.bl('DrawStr');
-  a.b('FooterDrawBottomBar');
 
-  a.label('FooterDrawHp');
-  a.addRegSp(0, SP_STRBUF);
-  a.ldrLabel(1, 'StrHpPrefix');
-  a.bl('AppendStr');
-  // Type name at gTypeNames + hpType * 7
+  a.flushPool(true);
+
+  // =========================================================================
+  // 7. REGION C: RIGHT EMERALD PURPLE / OLIVE / CREAM / GOLD PANEL
+  //    WinMain: tx=10, ty=2, w=20, h=18 (160x144 px, exact edge-to-edge fit!)
+  // =========================================================================
+  a.label('DrawRightPanel');
+  a.ldrLabel(0, 'WinTemplateMain');
+  a.callRom(sym.addWindow);
+  a.lslImm(0, 0, 24);
+  a.lsrImm(0, 0, 24);
+  a.strSp(0, SP_WINMAIN);
+  a.movReg(4, 0);
+
+  // Fill entire right panel with exact native Emerald Purple (#7359D6 -> byte 0x11)
+  a.movReg(0, 4);
+  a.movImm(1, (C_PURPLE << 4) | C_PURPLE);
+  a.callRom(sym.fillWindowPixelBuffer);
+
+  // Top 5px native dark teal frame (#006963) continuing the left card's header seam (y=0..4)
+  a.movReg(0, 4); a.movImm(1, C_TEAL);  a.ldrLit(2, (0 << 8) | 0); a.ldrLit(3, (5 << 8) | 160); a.bl('FillRect');
+  // 2px native dark brown inner bevel (#4A4139): top (y=5..6) & left (x=0..1, y=5..143)
+  a.movReg(0, 4); a.movImm(1, C_BROWN); a.ldrLit(2, (5 << 8) | 0); a.ldrLit(3, (2 << 8) | 160); a.bl('FillRect');
+  a.movReg(0, 4); a.movImm(1, C_BROWN); a.ldrLit(2, (5 << 8) | 0); a.ldrLit(3, (139 << 8) | 2); a.bl('FillRect');
+
+  // --- SECTION 1: TOP DUAL CARDS (P. OCULTO & POTENCIA) [y=8..29] ---
+  // Left gold tab: P. OCULTO / H. POWER
+  a.movReg(0, 4); a.ldrLit(1, (8 << 8) | 11); a.ldrLit(2, (9 << 8) | 59); a.bl('DrawGoldTab');
+  a.movReg(0, 4); a.ldrLit(1, (9 << 8) | 16); a.ldrLit(2, (C_SHD << 8) | C_WHITE); a.ldrLabel(3, 'StrHpTab'); a.bl('DrawStr');
+  // Left rounded cream box (olive outer border + cream fill)
+  a.movReg(0, 4); a.movImm(1, C_OLIVE); a.ldrLit(2, (17 << 8) | 6);  a.ldrLit(3, (13 << 8) | 73); a.bl('DrawRoundedBox');
+  a.movReg(0, 4); a.movImm(1, C_CREAM); a.ldrLit(2, (18 << 8) | 7);  a.ldrLit(3, (11 << 8) | 71); a.bl('DrawRoundedBox');
+
+  // Right gold tab: POTENCIA / POWER
+  a.movReg(0, 4); a.ldrLit(1, (8 << 8) | 91); a.ldrLit(2, (9 << 8) | 57); a.bl('DrawGoldTab');
+  a.movReg(0, 4); a.ldrLit(1, (9 << 8) | 99); a.ldrLit(2, (C_SHD << 8) | C_WHITE); a.ldrLabel(3, 'StrPwrTab'); a.bl('DrawStr');
+  // Right rounded cream box (olive outer border + cream fill)
+  a.movReg(0, 4); a.movImm(1, C_OLIVE); a.ldrLit(2, (17 << 8) | 83); a.ldrLit(3, (13 << 8) | 73); a.bl('DrawRoundedBox');
+  a.movReg(0, 4); a.movImm(1, C_CREAM); a.ldrLit(2, (18 << 8) | 84); a.ldrLit(3, (11 << 8) | 71); a.bl('DrawRoundedBox');
+
+  // --- SECTION 2: CENTRAL STATS TABLE (CARACTERIS. / STATS) [y=31..104] ---
+  a.movReg(0, 4); a.ldrLit(1, (31 << 8) | 11); a.ldrLit(2, (9 << 8) | 67); a.bl('DrawGoldTab');
+  a.movReg(0, 4); a.ldrLit(1, (32 << 8) | 16); a.ldrLit(2, (C_SHD << 8) | C_WHITE); a.ldrLabel(3, 'StrStatsTab'); a.bl('DrawStr');
+
+  // Olive rounded card container (x=6..155, y=40..104, w=150, h=65)
+  a.movReg(0, 4); a.movImm(1, C_OLIVE); a.ldrLit(2, (40 << 8) | 6);  a.ldrLit(3, (65 << 8) | 150); a.bl('DrawRoundedBox');
+  // Cream-white values interior (x=53..154, y=50..103, w=102, h=54)
+  a.movReg(0, 4); a.movImm(1, C_CREAM); a.ldrLit(2, (50 << 8) | 53); a.ldrLit(3, (54 << 8) | 102); a.bl('FillRect');
+  // Subtle darker-olive vertical dividers between BS | EV | IV (x=87, x=121)
+  a.movReg(0, 4); a.movImm(1, C_DOLIVE); a.ldrLit(2, (41 << 8) | 87);  a.ldrLit(3, (63 << 8) | 1); a.bl('FillRect');
+  a.movReg(0, 4); a.movImm(1, C_DOLIVE); a.ldrLit(2, (41 << 8) | 121); a.ldrLit(3, (63 << 8) | 1); a.bl('FillRect');
+
+  // Table Header Labels (ESTAD. | BS | EV | IV at y=41)
+  a.movReg(0, 4); a.ldrLit(1, (41 << 8) | 10);  a.ldrLit(2, (C_SHD << 8) | C_WHITE); a.ldrLabel(3, 'StrColStat'); a.bl('DrawStr');
+  a.movReg(0, 4); a.ldrLit(1, (41 << 8) | 66);  a.ldrLit(2, (C_SHD << 8) | C_WHITE); a.ldrLabel(3, 'StrHdrBs');   a.bl('DrawStr');
+  a.movReg(0, 4); a.ldrLit(1, (41 << 8) | 100); a.ldrLit(2, (C_SHD << 8) | C_WHITE); a.ldrLabel(3, 'StrHdrEv');   a.bl('DrawStr');
+  a.movReg(0, 4); a.ldrLit(1, (41 << 8) | 134); a.ldrLit(2, (C_SHD << 8) | C_WHITE); a.ldrLabel(3, 'StrHdrIv');   a.bl('DrawStr');
+
+  a.flushPool(true);
+
+  // =========================================================================
+  // 8. STAT LOOP (r4 = 0..5: HP, ATK, DEF, SPA, SPD, SPE)
+  // =========================================================================
+  a.movImm(4, 0);
+  a.label('StatLoop');
+
+  // Load baseOff (r5) & natIdx (r6) from StatRowTable
+  a.ldrLabel(0, 'StatRowTable');
+  a.lslImm(1, 4, 1);
+  a.addReg(0, 0, 1);
+  a.ldrbImm(5, 0, 0); // baseOff (0..5)
+  a.ldrbImm(6, 0, 1); // natIdx (0..4 or 0xFF)
+
+  // r7 = rowY = 51 + r4 * 9
+  a.movImm(7, 9);
+  a.mulReg(7, 4);
+  a.addImm8(7, 51);
+
+  // Horizontal 1px olive divider below rows 0..4 (y = rowY + 8)
+  a.cmpImm(4, 5);
+  a.bcs('SlNoSep');
+  a.ldrSp(0, SP_WINMAIN);
+  a.movImm(1, C_DOLIVE);
+  a.movReg(2, 7);
+  a.addImm8(2, 8);
+  a.lslImm(2, 2, 8);
+  a.addImm8(2, 7);
+  a.ldrLit(3, (1 << 8) | 148);
+  a.bl('FillRect');
+  a.label('SlNoSep');
+
+  // Compute Nature modifier (0=neutral, 1=+10%, 0xFF=-10%) into SP_NATMOD
+  a.movImm(1, 0);
+  a.ldrSp(0, SP_CENSOR);
+  a.cmpImm(0, 0);
+  a.bne('SlStoreNat');
+  a.cmpImm(6, 0xff); // HP always neutral
+  a.beq('SlStoreNat');
+  a.ldrSp(0, SP_NATURE);
+  a.movImm(2, 5);
+  a.mulReg(0, 2);
+  a.addReg(0, 0, 6);
+  a.ldrLit(2, sym.gNatureStatTable);
+  a.ldrbReg(1, 2, 0); // 0, 1, or 0xFF
+  a.label('SlStoreNat');
+  a.strSp(1, SP_NATMOD);
+
+  // Draw crisp WHITE stat label at (x=10, y=rowY) on olive background (exact match to reference!)
+  a.ldrLabel(0, 'TblStatNames');
+  a.lslImm(1, 4, 3); // 8-byte fixed stride per stat string (fits 'AT.E\xFF' cleanly)
+  a.addReg(3, 0, 1);
+  a.ldrSp(0, SP_WINMAIN);
+  a.lslImm(1, 7, 8);
+  a.addImm8(1, 10);
+  a.ldrLit(2, (C_SHD << 8) | C_WHITE);
+  a.bl('DrawStr'); // returns r0 = X right after stat label!
+  a.push(0x01);    // save postLabelX
+
+  // If censored Egg -> draw '?' in BS, EV, IV columns
+  a.ldrSp(0, SP_CENSOR + 4); // +4 due to pushed r0
+  a.cmpImm(0, 0);
+  a.beq('SlReal');
+  a.pop(0x01);
+  a.ldrSp(0, SP_WINMAIN); a.lslImm(1, 7, 8); a.addImm8(1, 69);  a.ldrLit(2, (C_LGRAY << 8) | C_DARK); a.ldrLabel(3, 'StrQmark'); a.bl('DrawStr');
+  a.ldrSp(0, SP_WINMAIN); a.lslImm(1, 7, 8); a.addImm8(1, 103); a.ldrLit(2, (C_LGRAY << 8) | C_DARK); a.ldrLabel(3, 'StrQmark'); a.bl('DrawStr');
+  a.ldrSp(0, SP_WINMAIN); a.lslImm(1, 7, 8); a.addImm8(1, 137); a.ldrLit(2, (C_LGRAY << 8) | C_DARK); a.ldrLabel(3, 'StrQmark'); a.bl('DrawStr');
+  a.b('SlNext');
+
+  a.label('SlReal');
+  a.pop(0x01); // r0 = postLabelX
+  // Draw crisp RED '+' or BLUE '-' right after stat label if Nature modifies this stat!
+  a.ldrSp(1, SP_NATMOD);
+  a.cmpImm(1, 1);
+  a.bne('SlChkMinus');
+  a.lslImm(1, 7, 8);
+  a.orrReg(1, 0); // (rowY << 8) | postLabelX
+  a.ldrSp(0, SP_WINMAIN);
+  a.ldrLit(2, (C_SHD << 8) | C_RED);
+  a.movImm(3, 45); // '+'
+  a.bl('DrawGlyph');
+  a.b('SlAfterSign');
+  a.label('SlChkMinus');
+  a.cmpImm(1, 0xff);
+  a.bne('SlAfterSign');
+  a.lslImm(1, 7, 8);
+  a.orrReg(1, 0);
+  a.ldrSp(0, SP_WINMAIN);
+  a.ldrLit(2, (C_SHD << 8) | C_BLUE);
+  a.movImm(3, 44); // '-'
+  a.bl('DrawGlyph');
+
+  a.label('SlAfterSign');
+  // 1) Base Stat -> accumulate SP_TOTBS & draw right-aligned at rightX=81
+  a.ldrSp(0, SP_SPECIES);
+  a.movImm(1, 28);
+  a.mulReg(0, 1);
+  a.ldrLit(1, sym.gBaseStats);
+  a.addReg(0, 0, 1);
+  a.ldrbReg(3, 0, 5); // baseStat
+  a.ldrSp(1, SP_TOTBS);
+  a.addReg(1, 1, 3);
+  a.strSp(1, SP_TOTBS);
+  a.ldrSp(0, SP_WINMAIN);
+  a.lslImm(1, 7, 8); a.addImm8(1, 81);
+  a.ldrLit(2, (C_LGRAY << 8) | C_DARK);
+  a.bl('DrawNumRight');
+
+  // 2) EV -> accumulate SP_TOTEV & draw right-aligned at rightX=115
+  a.ldrSp(0, SP_MONPTR);
+  a.movReg(1, 5);
+  a.addImm8(1, 26); // MON_DATA_HP_EV + baseOff
+  a.movImm(2, 0);
+  a.callRom(sym.getMonData);
+  a.movReg(3, 0);
+  a.ldrSp(1, SP_TOTEV);
+  a.addReg(1, 1, 3);
+  a.strSp(1, SP_TOTEV);
+  a.ldrSp(0, SP_WINMAIN);
+  a.lslImm(1, 7, 8); a.addImm8(1, 115);
+  a.ldrLit(2, (C_LGRAY << 8) | C_DARK);
+  a.bl('DrawNumRight');
+
+  // 3) IV -> accumulate SP_TOTIV + Hidden Power bits & draw right-aligned at rightX=149
+  //    COLORED BY NATURE: Red (+10%), Blue (-10%), Dark Charcoal (neutral)!
+  a.ldrSp(0, SP_MONPTR);
+  a.movReg(1, 5);
+  a.addImm8(1, 39); // MON_DATA_HP_IV + baseOff
+  a.movImm(2, 0);
+  a.callRom(sym.getMonData);
+  a.movReg(6, 0); // r6 = ivVal (0..31)
+  a.ldrSp(1, SP_TOTIV);
+  a.addReg(1, 1, 6);
+  a.strSp(1, SP_TOTIV);
+
+  // Hidden Power Type bit (bit 0 << baseOff)
+  a.movImm(1, 1);
+  a.andReg(1, 6);
+  a.lslReg(1, 5);
   a.ldrSp(2, SP_HPTYPE);
-  a.movImm(3, 7);
-  a.mulReg(2, 3);
+  a.orrReg(2, 1);
+  a.strSp(2, SP_HPTYPE);
+
+  // Hidden Power Power bit (bit 1 << baseOff)
+  a.lsrImm(1, 6, 1);
+  a.movImm(2, 1);
+  a.andReg(1, 2);
+  a.lslReg(1, 5);
+  a.ldrSp(2, SP_HPPWR);
+  a.orrReg(2, 1);
+  a.strSp(2, SP_HPPWR);
+
+  // Choose IV numeric text color from SP_NATMOD
+  a.ldrLit(2, (C_LGRAY << 8) | C_DARK);
+  a.ldrSp(0, SP_NATMOD);
+  a.cmpImm(0, 1);
+  a.bne('SlIvChkBlue');
+  a.ldrLit(2, (C_LGRAY << 8) | C_RED);
+  a.b('SlIvDraw');
+  a.label('SlIvChkBlue');
+  a.cmpImm(0, 0xff);
+  a.bne('SlIvDraw');
+  a.ldrLit(2, (C_LGRAY << 8) | C_BLUE);
+  a.label('SlIvDraw');
+  a.ldrSp(0, SP_WINMAIN);
+  a.lslImm(1, 7, 8); a.addImm8(1, 149);
+  a.movReg(3, 6);
+  a.bl('DrawNumRight');
+
+  a.label('SlNext');
+  a.addImm8(4, 1);
+  a.cmpImm(4, 6);
+  a.beq('StatLoopDone');
+  a.b('StatLoop');
+  a.label('StatLoopDone');
+
+  a.flushPool(true);
+
+  // =========================================================================
+  // 9. FILL TOP DUAL CARDS: P. OCULTO TYPE & POT: XX (y=20)
+  // =========================================================================
+  a.ldrSp(0, SP_CENSOR);
+  a.cmpImm(0, 0);
+  a.beq('HpReal');
+  a.ldrSp(0, SP_WINMAIN); a.ldrLit(1, (20 << 8) | 38); a.ldrLit(2, (C_LGRAY << 8) | C_DARK); a.ldrLabel(3, 'StrQmark'); a.bl('DrawStr');
+  a.addRegSp(0, SP_STRBUF);
+  a.ldrLabel(1, 'StrPwrPrefix');
+  a.bl('AppendStr');
+  a.ldrLabel(1, 'StrQmark');
+  a.bl('AppendStr');
+  a.ldrSp(0, SP_WINMAIN); a.ldrLit(1, (20 << 8) | 90); a.ldrLit(2, (C_LGRAY << 8) | C_DARK); a.addRegSp(3, SP_STRBUF); a.bl('DrawStr');
+  a.b('DrawTotalsSection');
+
+  a.label('HpReal');
+  // Type = ((typeBits * 15) / 63) + 1; if >= 9 (TYPE_MYSTERY) += 1
+  a.ldrSp(0, SP_HPTYPE);
+  a.movImm(1, 15);
+  a.mulReg(0, 1);
+  a.movImm(1, 63);
+  a.bl('DivMod');
+  a.addImm8(0, 1);
+  a.cmpImm(0, 9);
+  a.blt('HpTypeIdxOk');
+  a.addImm8(0, 1);
+  a.label('HpTypeIdxOk');
+  a.movImm(1, 7);
+  a.mulReg(0, 1);
   a.ldrLit(1, sym.gTypeNames);
-  a.addReg(1, 1, 2);
+  a.addReg(3, 0, 1);
+  a.ldrSp(0, SP_WINMAIN);
+  a.ldrLit(1, (20 << 8) | 12);
+  a.ldrLit(2, (C_LGRAY << 8) | C_DARK);
+  a.bl('DrawStr');
+
+  // Power = ((pwrBits * 40) / 63) + 30 -> "POT: XX" / "PWR: XX"
+  a.addRegSp(0, SP_STRBUF);
+  a.ldrLabel(1, 'StrPwrPrefix');
   a.bl('AppendStr');
-  a.ldrLabel(1, 'StrSpace');
-  a.bl('AppendStr');
-  a.ldrSp(1, SP_HPPWR);
+  a.movReg(5, 0);
+  a.ldrSp(0, SP_HPPWR);
+  a.movImm(1, 40);
+  a.mulReg(0, 1);
+  a.movImm(1, 63);
+  a.bl('DivMod');
+  a.addImm8(0, 30);
+  a.movReg(1, 0);
+  a.movReg(0, 5);
   a.movImm(2, 0);
   a.movImm(3, 2);
   a.callRom(sym.convertIntToDecimalString);
-
-  a.ldrSp(0, SP_WINID);
-  a.ldrLit(1, (111 << 8) | 5);
-  a.ldrLabel(2, 'ColGoldOnCard');
+  a.ldrSp(0, SP_WINMAIN);
+  a.ldrLit(1, (20 << 8) | 90);
+  a.ldrLit(2, (C_LGRAY << 8) | C_DARK);
   a.addRegSp(3, SP_STRBUF);
   a.bl('DrawStr');
 
-  a.label('FooterDrawBottomBar');
-  // Bottom Emerald Strip (x=1, y=123, w=150, h=12, color 1 Deep Emerald)
-  a.ldrSp(0, SP_WINID);
-  a.movImm(1, 1);
-  a.ldrLit(2, (123 << 8) | 1);
-  a.ldrLit(3, (12 << 8) | 150);
-  a.bl('FillRect');
+  // =========================================================================
+  // 10. SECTION 3: BOTTOM TOTALS CARD (TOTALES / TOTALS) [y=106..136]
+  //     Includes Red Circle (B) with white 'B' + SALIR / EXIT!
+  // =========================================================================
+  a.label('DrawTotalsSection');
+  a.ldrSp(4, SP_WINMAIN);
 
-  a.ldrSp(0, SP_WINID);
-  a.ldrLit(1, (123 << 8) | 22);
-  a.ldrLabel(2, 'ColWhiteOnHdr');
-  a.ldrLabel(3, 'StrFooterHint');
+  a.movReg(0, 4); a.ldrLit(1, (106 << 8) | 11); a.ldrLit(2, (9 << 8) | 51); a.bl('DrawGoldTab');
+  a.movReg(0, 4); a.ldrLit(1, (107 << 8) | 16); a.ldrLit(2, (C_SHD << 8) | C_WHITE); a.ldrLabel(3, 'StrTotalsTab'); a.bl('DrawStr');
+
+  // Olive rounded container (x=6..155, y=115..136, w=150, h=22)
+  a.movReg(0, 4); a.movImm(1, C_OLIVE); a.ldrLit(2, (115 << 8) | 6); a.ldrLit(3, (22 << 8) | 150); a.bl('DrawRoundedBox');
+  // Cream value cells:
+  // Row 1 BS cell (x=53..86, y=116..124, h=9)
+  a.movReg(0, 4); a.movImm(1, C_CREAM); a.ldrLit(2, (116 << 8) | 53);  a.ldrLit(3, (9 << 8) | 34); a.bl('FillRect');
+  // Row 1 IV cell (x=132..154, y=116..124, h=9)
+  a.movReg(0, 4); a.movImm(1, C_CREAM); a.ldrLit(2, (116 << 8) | 132); a.ldrLit(3, (9 << 8) | 23); a.bl('FillRect');
+  // Row 2 EV + (B) SALIR full cream bar (x=53..154, y=126..135, h=10)
+  a.movReg(0, 4); a.movImm(1, C_CREAM); a.ldrLit(2, (126 << 8) | 53);  a.ldrLit(3, (10 << 8) | 102); a.bl('FillRect');
+  // 1px olive horizontal divider (y=125)
+  a.movReg(0, 4); a.movImm(1, C_DOLIVE); a.ldrLit(2, (125 << 8) | 7);  a.ldrLit(3, (1 << 8) | 148); a.bl('FillRect');
+
+  // Olive-bar white labels: TOTAL BS | TOTAL IV: | TOTAL EV:
+  a.movReg(0, 4); a.ldrLit(1, (117 << 8) | 9);  a.ldrLit(2, (C_SHD << 8) | C_WHITE); a.ldrLabel(3, 'StrTotBs'); a.bl('DrawStr');
+  a.movReg(0, 4); a.ldrLit(1, (117 << 8) | 89); a.ldrLit(2, (C_SHD << 8) | C_WHITE); a.ldrLabel(3, 'StrTotIv'); a.bl('DrawStr');
+  a.movReg(0, 4); a.ldrLit(1, (127 << 8) | 9);  a.ldrLit(2, (C_SHD << 8) | C_WHITE); a.ldrLabel(3, 'StrTotEv'); a.bl('DrawStr');
+
+  // Totals values (or '?' if censored Egg)
+  a.ldrSp(0, SP_CENSOR);
+  a.cmpImm(0, 0);
+  a.beq('TotReal');
+  a.movReg(0, 4); a.ldrLit(1, (117 << 8) | 68);  a.ldrLit(2, (C_LGRAY << 8) | C_DARK); a.ldrLabel(3, 'StrQmark'); a.bl('DrawStr');
+  a.movReg(0, 4); a.ldrLit(1, (117 << 8) | 141); a.ldrLit(2, (C_LGRAY << 8) | C_DARK); a.ldrLabel(3, 'StrQmark'); a.bl('DrawStr');
+  a.movReg(0, 4); a.ldrLit(1, (127 << 8) | 68);  a.ldrLit(2, (C_LGRAY << 8) | C_DARK); a.ldrLabel(3, 'StrQmark'); a.bl('DrawStr');
+  a.b('DrawExitBtn');
+
+  a.label('TotReal');
+  a.movReg(0, 4); a.ldrLit(1, (117 << 8) | 82);  a.ldrLit(2, (C_LGRAY << 8) | C_DARK); a.ldrSp(3, SP_TOTBS); a.bl('DrawNumRight');
+  a.movReg(0, 4); a.ldrLit(1, (117 << 8) | 151); a.ldrLit(2, (C_LGRAY << 8) | C_DARK); a.ldrSp(3, SP_TOTIV); a.bl('DrawNumRight');
+  a.movReg(0, 4); a.ldrLit(1, (127 << 8) | 82);  a.ldrLit(2, (C_LGRAY << 8) | C_DARK); a.ldrSp(3, SP_TOTEV); a.bl('DrawNumRight');
+
+  // Bottom-right Red Circle (B) + SALIR / EXIT
+  a.label('DrawExitBtn');
+  a.movReg(0, 4);
+  a.movImm(1, isSpanish ? 108 : 113);
+  a.movImm(2, 126);
+  a.bl('DrawRedBButton');
+  a.movReg(0, 4);
+  a.ldrLit(1, (127 << 8) | (isSpanish ? 120 : 125));
+  a.ldrLit(2, (C_LGRAY << 8) | C_DARK);
+  a.ldrLabel(3, 'StrExitWord');
   a.bl('DrawStr');
 
-  // Commit overlay window to BG0 tilemap & VRAM
-  a.ldrSp(4, SP_WINID);
-  a.movReg(0, 4);
-  a.callRom(sym.putWindowTilemap);
-  a.movReg(0, 4);
-  a.movImm(1, 3); // COPYWIN_FULL
-  a.callRom(sym.copyWindowToVram);
+  // =========================================================================
+  // 11. COMMIT ALL 3 OVERLAY WINDOWS TO BG0 & INSTALL MODAL TASK
+  // =========================================================================
+  // WinMain
+  a.ldrSp(4, SP_WINMAIN);
+  a.movReg(0, 4); a.callRom(sym.putWindowTilemap);
+  a.movReg(0, 4); a.movImm(1, 3); a.callRom(sym.copyWindowToVram);
+  // WinLeft
+  a.ldrSp(5, SP_WINLEFT);
+  a.movReg(0, 5); a.callRom(sym.putWindowTilemap);
+  a.movReg(0, 5); a.movImm(1, 3); a.callRom(sym.copyWindowToVram);
+  // WinTop
+  a.ldrSp(6, SP_WINTOP);
+  a.movReg(0, 6); a.callRom(sym.putWindowTilemap);
+  a.movReg(0, 6); a.movImm(1, 3); a.callRom(sym.copyWindowToVram);
+
   a.movImm(0, 0);
   a.callRom(sym.scheduleBgCopyTilemapToVram);
 
-  // Store winId in gTasks[taskId].data[15] (+0x26) and switch task func to EvIvModalTask
-  a.ldrSp(5, SP_TASKID);
-  a.lslImm(0, 5, 2);
-  a.addReg(0, 0, 5);
-  a.lslImm(0, 0, 3);
-  a.ldrLit(1, sym.gTasks);
-  a.addReg(5, 0, 1);
-  a.strhImm(4, 5, 0x26);
+  // Pack window IDs into gTasks[taskId].data[14..15] & swap func -> EvIvModalTask | 1
+  a.ldrSp(0, SP_TASKID);
+  a.lslImm(1, 0, 2);
+  a.addReg(1, 1, 0);
+  a.lslImm(1, 1, 3);
+  a.ldrLit(2, sym.gTasks);
+  a.addReg(2, 2, 1); // r2 = &gTasks[taskId]
+
+  // data[14] = winMain | (winLeft << 8)
+  a.lslImm(5, 5, 8);
+  a.orrReg(4, 5);
+  a.strhImm(4, 2, 0x24);
+
+  // data[15] = winTop | (savedLeftWinId << 8)
+  a.ldrSp(3, SP_SAVLEFT);
+  a.lslImm(3, 3, 8);
+  a.orrReg(6, 3);
+  a.strhImm(6, 2, 0x26);
+
   a.ldrLabel(0, 'EvIvModalTask', true);
-  a.strImm(0, 5, 0);
+  a.strImm(0, 2, 0);
 
   a.addSp(FRAME_SIZE);
   a.pop(0xf0, true);
 
-  // Tiny helper: ShiftLeft(r0=val, r1=shiftCount) -> r0 = val << shiftCount
-  a.label('ShiftLeft');
-  a.cmpImm(1, 0);
-  a.beq('ShlDone');
-  a.label('ShlLoop');
-  a.lslImm(0, 0, 1);
-  a.subImm8(1, 1);
-  a.bne('ShlLoop');
-  a.label('ShlDone');
-  a.bx(14);
-
   a.flushPool();
 
   // =========================================================================
-  // 7. STATIC DATA TABLES, PALETTE 14, WINDOW TEMPLATE & STRINGS
+  // 12. STATIC DATA TABLES, PALETTE 14, WINDOW TEMPLATES, 5x7 FONT & STRINGS
   // =========================================================================
   a.align4Data();
 
-  // WindowTemplate: bg=0, left=11, top=2, width=19, height=17, pal=14, baseBlock=0x250
-  a.label('EmeraldOverlayWinTemplate');
-  a.emit8(0);    // bg
-  a.emit8(11);   // tilemapLeft
-  a.emit8(2);    // tilemapTop
-  a.emit8(19);   // width (152px)
-  a.emit8(17);   // height (136px)
-  a.emit8(14);   // paletteNum
-  a.emit16(0x250); // baseBlock (0x250 + 0x143 = 0x393 < 0x400)
+  // WinTemplateMain: bg=0, left=10, top=2, width=20, height=18, pal=14, baseBlock=0x240 (360 tiles: 0x240..0x3A7)
+  a.label('WinTemplateMain');
+  a.emitBytes([0, 10, 2, 20, 18, 14]);
+  a.emit16(0x0240);
 
-  // Emerald Card Palette 14 (16 BGR555 colors)
+  // WinTemplateLeft: bg=0, left=0, top=14, width=10, height=2, pal=14, baseBlock=0x3A8 (20 tiles: 0x3A8..0x3BB)
+  a.label('WinTemplateLeft');
+  a.emitBytes([0, 0, 14, 10, 2, 14]);
+  a.emit16(0x03a8);
+
+  // WinTemplateTop: bg=0, left=23, top=0, width=7, height=2, pal=14, baseBlock=0x3BC (14 tiles: 0x3BC..0x3C9)
+  a.label('WinTemplateTop');
+  a.emitBytes([0, 23, 0, 7, 2, 14]);
+  a.emit16(0x03bc);
+
+  // Exact Native Emerald Page 2 Palette 14 (16 x 15-bit BGR555 colors sampled from live BPES VRAM)
+  a.align4Data();
   a.label('EmeraldCardPalette');
   const palColors = [
-    rgbToBgr555(0, 0, 0),       // 0: Transparent
-    rgbToBgr555(24, 77, 61),    // 1: Deep Emerald Header/Footer (#184D3D)
-    rgbToBgr555(232, 247, 239), // 2: Soft Mint Card BG (#E8F7EF)
-    rgbToBgr555(211, 237, 224), // 3: Alternating Mint Stripe (#D3EDE0)
-    rgbToBgr555(43, 122, 98),   // 4: Emerald Pill Badge (#2B7A62)
-    rgbToBgr555(255, 255, 255), // 5: White Text
-    rgbToBgr555(28, 46, 40),    // 6: Deep Forest Charcoal Text (#1C2E28)
-    rgbToBgr555(168, 198, 184), // 7: Soft Sage Text Shadow
-    rgbToBgr555(15, 51, 40),    // 8: Deep Jade Text Shadow
-    rgbToBgr555(217, 56, 56),   // 9: Ruby Red (+10% Nature / 0 IV)
-    rgbToBgr555(37, 99, 235),   // 10: Sapphire Blue (-10% Nature)
-    rgbToBgr555(14, 124, 71),   // 11: Vivid Emerald Green (31 IV / Max EV)
-    rgbToBgr555(180, 83, 9),    // 12: Warm Amber Gold (Hidden Power / Egg)
-    rgbToBgr555(176, 212, 194), // 13: Subtle Divider (#B0D4C2)
-    rgbToBgr555(244, 251, 247), // 14: Bright Mint-Cream
-    rgbToBgr555(18, 58, 46),    // 15: Outer Border (#123A2E)
+    0x0000, // 0: transparent
+    0x696e, // 1: #7359D6 exact native Emerald Skills purple right-panel bg
+    0x1d09, // 2: #4A4139 exact native Emerald 2px dark brown frame bevel
+    0x02ff, // 3: #F8B800 golden-yellow section tab center
+    0x021a, // 4: #D08800 warm amber section tab edges
+    0x3f79, // 5: #CEDB7B exact native Emerald Skills olive-green rounded card
+    0x2ef5, // 6: #A8B858 subtle darker olive 1px table gridline divider
+    0x77fe, // 7: #F7FBEF exact native Emerald Skills cream-white value box
+    0x7fff, // 8: #FFFFFF crisp white text & (A)/(B) letters
+    0x14a5, // 9: #282828 crisp dark charcoal value text
+    0x6318, // 10: #C6C6C6 soft light-gray text shadow on cream/lilac
+    0x318c, // 11: #636163 exact native Emerald text shadow on olive/gold/aqua
+    0x14be, // 12: #F02828 crisp red for (A) circle, (B) circle, '+', boosted IV
+    0x7e24, // 13: #2088F8 crisp blue for '-', hindered IV
+    0x5373, // 14: #9CDBA5 exact native Emerald left-panel aqua-green fill
+    0x31a0, // 15: #006963 exact native Emerald top outer dark teal strip
   ];
   for (const c of palColors) a.emit16(c);
 
-  // Text Color Triplets: {bgColor, fgColor, shadowColor}
-  a.label('ColWhiteOnHdr');  a.emitBytes([0, 5, 8]);
-  a.label('ColWhiteOnPill'); a.emitBytes([0, 5, 8]);
-  a.label('ColDarkOnCard');  a.emitBytes([0, 6, 7]);
-  a.label('ColGreenOnCard'); a.emitBytes([0, 11, 7]);
-  a.label('ColRedOnCard');   a.emitBytes([0, 9, 7]);
-  a.label('ColGoldOnCard');  a.emitBytes([0, 12, 7]);
+  // Proportional 5x7 pixel font tables
+  const { gen3ToGlyph, glyphAdvances, fontBitmaps } = buildFontTables();
+  a.align4Data();
+  a.label('Gen3ToGlyph');
+  a.emitBytes(gen3ToGlyph);
+  a.align4Data();
+  a.label('GlyphAdvances');
+  a.emitBytes(glyphAdvances);
+  a.align4Data();
+  a.label('FontBitmaps');
+  a.emitBytes(fontBitmaps);
 
-  // Field lookup tables in display order [HP, ATK, DEF, SpA, SpD, SPE]
+  // [baseOff, natIdx] in display order: HP, ATK, DEF, SPA, SPD, SPE
   a.align4Data();
-  a.label('TblEvFields');    a.emitBytes([26, 27, 28, 30, 31, 29]);
-  a.align4Data();
-  a.label('TblIvFields');    a.emitBytes([39, 40, 41, 43, 44, 42]);
-  a.align4Data();
-  a.label('TblStatFields');  a.emitBytes([58, 59, 60, 62, 63, 61]);
-  a.align4Data();
-  a.label('TblNatureCol');   a.emitBytes([0, 0, 1, 3, 4, 2]);
-  a.align4Data();
-  a.label('TblHpIvOrder');   a.emitBytes([0, 1, 2, 5, 3, 4]);
+  a.label('StatRowTable');
+  a.emitBytes([
+    0, 0xff, // HP
+    1, 0,    // ATK
+    2, 1,    // DEF
+    4, 3,    // SPA
+    5, 4,    // SPD
+    3, 2,    // SPE
+  ]);
 
-  // Fixed 4-byte stride stat names
+  // Fixed 8-byte stride stat names
   a.align4Data();
   a.label('TblStatNames');
   const statLabels = isSpanish
-    ? ['PS ', 'ATQ', 'DEF', 'AtE', 'DfE', 'VEL']
-    : ['HP ', 'ATK', 'DEF', 'SpA', 'SpD', 'SPE'];
+    ? ['PS', 'ATQ', 'DEF', 'AT.E', 'DF.E', 'VEL']
+    : ['HP', 'ATK', 'DEF', 'SPA', 'SPD', 'SPE'];
   for (const lbl of statLabels) {
     const enc = encodeGen3Str(lbl);
-    while (enc.length < 4) enc.push(0xff);
-    a.emitBytes(enc.slice(0, 4));
+    while (enc.length < 8) enc.push(0xff);
+    a.emitBytes(enc.slice(0, 8));
   }
 
-  // Localized strings
-  a.label('StrHdrStat');        a.emitBytes(encodeGen3Str(isSpanish ? 'ESTAD.' : 'STAT'));
-  a.label('StrHdrEv');          a.emitBytes(encodeGen3Str('EV'));
-  a.label('StrHdrIv');          a.emitBytes(encodeGen3Str('IV'));
-  a.label('StrHdrTot');         a.emitBytes(encodeGen3Str(isSpanish ? 'TOT' : 'TOT'));
-  a.label('StrZero');           a.emitBytes(encodeGen3Str('0'));
-  a.label('StrCensorIv');       a.emitBytes(encodeGen3Str('??'));
-  a.label('StrCensorStat');     a.emitBytes(encodeGen3Str('---'));
-  a.label('StrNatPrefix');      a.emitBytes(encodeGen3Str('NAT: '));
-  a.label('StrEvTotPrefix');    a.emitBytes(encodeGen3Str('EV:'));
-  a.label('StrSlash510');       a.emitBytes(encodeGen3Str('/510'));
-  a.label('StrHpPrefix');       a.emitBytes(encodeGen3Str(isSpanish ? 'PO: ' : 'HP: '));
-  a.label('StrSpace');          a.emitBytes(encodeGen3Str(' '));
-  a.label('StrEggCyclesPrefix');
-  a.emitBytes(encodeGen3Str(isSpanish ? 'HUEVO  CICLOS: ' : 'EGG  CYCLES: '));
-  a.label('StrFooterHint');
-  a.emitBytes(encodeGen3Str(isSpanish ? '[A/B] VOLVER AL RESUMEN' : '[A/B] BACK TO SUMMARY'));
+  // Localized Gen 3 strings (ES / EN)
+  a.label('StrEvIv');      a.emitBytes(encodeGen3Str('EV-IV'));
+  a.label('StrNatPrefix'); a.emitBytes(encodeGen3Str('NAT:'));
+  a.label('StrFelPrefix'); a.emitBytes(encodeGen3Str(isSpanish ? 'FEL:' : 'HAP:'));
+  a.label('StrStepsLbl');  a.emitBytes(encodeGen3Str(isSpanish ? 'PASOS:' : 'STEPS:'));
+  a.label('StrHpTab');     a.emitBytes(encodeGen3Str(isSpanish ? 'P. OCULTO' : 'H. POWER'));
+  a.label('StrPwrTab');    a.emitBytes(encodeGen3Str(isSpanish ? 'POTENCIA' : 'POWER'));
+  a.label('StrPwrPrefix'); a.emitBytes(encodeGen3Str(isSpanish ? 'POT: ' : 'PWR: '));
+  a.label('StrStatsTab');  a.emitBytes(encodeGen3Str(isSpanish ? 'CARACTERIS.' : 'STATS'));
+  a.label('StrColStat');   a.emitBytes(encodeGen3Str(isSpanish ? 'ESTAD.' : 'STAT'));
+  a.label('StrHdrBs');     a.emitBytes(encodeGen3Str('BS'));
+  a.label('StrHdrEv');     a.emitBytes(encodeGen3Str('EV'));
+  a.label('StrHdrIv');     a.emitBytes(encodeGen3Str('IV'));
+  a.label('StrTotalsTab'); a.emitBytes(encodeGen3Str(isSpanish ? 'TOTALES' : 'TOTALS'));
+  a.label('StrTotBs');     a.emitBytes(encodeGen3Str('TOTAL BS'));
+  a.label('StrTotIv');     a.emitBytes(encodeGen3Str('TOTAL IV:'));
+  a.label('StrTotEv');     a.emitBytes(encodeGen3Str('TOTAL EV:'));
+  a.label('StrExitWord');  a.emitBytes(encodeGen3Str(isSpanish ? 'SALIR' : 'EXIT'));
+  a.label('StrQmark');     a.emitBytes(encodeGen3Str('?'));
 
   const evIvPayload = a.finalize();
 
@@ -1193,13 +1808,13 @@ export function patchEmeraldRom(
   patchedRom.set(hookBytes, hookOff);
 
   verificationLog.push(
-    `[OK] Emerald EV-IV payload (${evIvPayload.length} bytes) @ ${formatHex(baseAddr)}`
+    `[OK] Emerald Native Page-2 EV-IV payload (${evIvPayload.length} bytes) @ ${formatHex(baseAddr)}`
   );
   verificationLog.push(
     `[OK] Button A Hook (10 bytes) @ ${formatHex(sym.buttonAHookAddr)} -> ${formatHex(entryThumb)}`
   );
   verificationLog.push(
-    `[OK] Egg IV Censor: ${options.censorEggIv ? 'ON (?? + Egg Cycles)' : 'OFF (Full IVs)'}`
+    `[OK] Egg IV Censor: ${options.censorEggIv ? 'ON (? + Hatch Steps)' : 'OFF (Full IVs)'}`
   );
 
   // Optional Module 2: Reusable Repels (B2W2 prompt)

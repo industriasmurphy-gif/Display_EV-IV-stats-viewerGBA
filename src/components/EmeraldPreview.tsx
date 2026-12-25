@@ -30,100 +30,197 @@ function drawText(
   ctx.fillText(text, Math.round(x), Math.round(y));
 }
 
+function drawRoundedBox(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  color: string
+) {
+  ctx.fillStyle = color;
+  ctx.fillRect(x + 1, y, w - 2, h);
+  ctx.fillRect(x, y + 1, w, h - 2);
+}
+
+function drawGoldTab(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number
+) {
+  ctx.fillStyle = '#D08800';
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = '#F8B800';
+  ctx.fillRect(x + 2, y, w - 4, h);
+}
+
+function drawRedAButton(ctx: CanvasRenderingContext2D, x: number, y: number) {
+  ctx.fillStyle = '#F02828';
+  ctx.fillRect(x + 4, y, 4, 12);
+  ctx.fillRect(x + 2, y + 1, 8, 10);
+  ctx.fillRect(x + 1, y + 2, 10, 8);
+  ctx.fillRect(x, y + 4, 12, 4);
+  drawText(ctx, 'A', x + 6, y + 2, '#FFFFFF', undefined, 8, 'center');
+}
+
+function drawRedBButton(ctx: CanvasRenderingContext2D, x: number, y: number) {
+  ctx.fillStyle = '#F02828';
+  ctx.fillRect(x + 2, y, 5, 9);
+  ctx.fillRect(x + 1, y + 1, 7, 7);
+  ctx.fillRect(x, y + 2, 9, 5);
+  drawText(ctx, 'B', x + 4.5, y + 1, '#FFFFFF', undefined, 7, 'center');
+}
+
+function drawPokeballIcon(ctx: CanvasRenderingContext2D, x: number, y: number) {
+  ctx.fillStyle = '#202428';
+  ctx.fillRect(x + 2, y, 8, 12);
+  ctx.fillRect(x, y + 2, 12, 8);
+  ctx.fillStyle = '#D83838';
+  ctx.fillRect(x + 2, y + 1, 8, 4);
+  ctx.fillRect(x + 1, y + 2, 10, 3);
+  ctx.fillStyle = '#F8F8F8';
+  ctx.fillRect(x + 2, y + 7, 8, 4);
+  ctx.fillRect(x + 1, y + 7, 10, 3);
+  ctx.fillStyle = '#202428';
+  ctx.fillRect(x + 1, y + 5, 10, 2);
+  ctx.fillStyle = '#F8F8F8';
+  ctx.fillRect(x + 5, y + 5, 2, 2);
+}
+
 function drawTreeckoSprite(ctx: CanvasRenderingContext2D, cx: number, cy: number) {
-  // Tail (dark forest green)
-  ctx.fillStyle = '#1E6B47';
-  ctx.fillRect(cx - 20, cy + 4, 12, 8);
-  ctx.fillRect(cx - 24, cy + 1, 8, 7);
-  // Head & body (emerald leaf green)
-  ctx.fillStyle = '#48C070';
-  ctx.fillRect(cx - 9, cy - 16, 17, 13);
-  ctx.fillRect(cx - 7, cy - 3, 13, 15);
-  // Crimson belly
-  ctx.fillStyle = '#DC4C4C';
-  ctx.fillRect(cx - 4, cy + 1, 9, 10);
-  // Golden eye
-  ctx.fillStyle = '#FACC15';
-  ctx.fillRect(cx + 1, cy - 12, 5, 5);
-  ctx.fillStyle = '#1E293B';
-  ctx.fillRect(cx + 3, cy - 11, 2, 4);
-  // Limbs
-  ctx.fillStyle = '#38A85E';
-  ctx.fillRect(cx - 10, cy, 4, 6);
-  ctx.fillRect(cx + 6, cy, 4, 6);
-  ctx.fillRect(cx - 6, cy + 12, 4, 6);
-  ctx.fillRect(cx + 2, cy + 12, 4, 6);
+  // Tail
+  ctx.fillStyle = '#204838';
+  ctx.fillRect(cx - 22, cy + 8, 14, 7);
+  ctx.fillStyle = '#409068';
+  ctx.fillRect(cx - 21, cy + 9, 12, 5);
+  // Head & Body
+  ctx.fillStyle = '#204820';
+  ctx.fillRect(cx - 8, cy - 20, 16, 15);
+  ctx.fillRect(cx - 6, cy - 5, 12, 17);
+  ctx.fillStyle = '#70B840';
+  ctx.fillRect(cx - 7, cy - 19, 14, 13);
+  ctx.fillRect(cx - 5, cy - 4, 10, 15);
+  // Arms
+  ctx.fillStyle = '#70B840';
+  ctx.fillRect(cx - 15, cy - 5, 10, 4);
+  ctx.fillRect(cx + 5, cy - 5, 10, 4);
+  // Red belly
+  ctx.fillStyle = '#E85838';
+  ctx.fillRect(cx - 4, cy - 2, 8, 11);
+  // Yellow eye + slit pupil
+  ctx.fillStyle = '#F8D848';
+  ctx.fillRect(cx - 5, cy - 15, 4, 5);
+  ctx.fillRect(cx + 2, cy - 15, 4, 5);
+  ctx.fillStyle = '#182018';
+  ctx.fillRect(cx - 3, cy - 14, 1, 4);
+  ctx.fillRect(cx + 3, cy - 14, 1, 4);
+  // Legs
+  ctx.fillStyle = '#589830';
+  ctx.fillRect(cx - 6, cy + 12, 4, 7);
+  ctx.fillRect(cx + 2, cy + 12, 4, 7);
 }
 
 function drawEggSprite(ctx: CanvasRenderingContext2D, cx: number, cy: number) {
-  ctx.fillStyle = '#264638';
+  ctx.fillStyle = '#485040';
   ctx.fillRect(cx - 10, cy - 12, 20, 26);
   ctx.fillRect(cx - 8, cy - 15, 16, 32);
   ctx.fillRect(cx - 12, cy - 7, 24, 18);
-  ctx.fillStyle = '#F0EBD2';
+  ctx.fillStyle = '#F0E8C8';
   ctx.fillRect(cx - 9, cy - 11, 18, 24);
   ctx.fillRect(cx - 7, cy - 14, 14, 30);
   ctx.fillRect(cx - 11, cy - 6, 22, 16);
-  ctx.fillStyle = '#D8D0B0';
+  ctx.fillStyle = '#D8CEAA';
   ctx.fillRect(cx - 9, cy + 5, 18, 8);
-  ctx.fillStyle = '#4CA872';
+  ctx.fillStyle = '#88B858';
   ctx.fillRect(cx - 7, cy - 6, 5, 5);
   ctx.fillRect(cx + 3, cy - 1, 6, 5);
   ctx.fillRect(cx - 3, cy + 6, 5, 4);
 }
 
-function drawEmeraldSummaryBg(ctx: CanvasRenderingContext2D, isES: boolean, isEgg: boolean) {
-  // Emerald Hoenn Summary top bar (teal-emerald header, y=0..16)
-  ctx.fillStyle = '#1A6B5C';
+function drawEmeraldPage2Frame(ctx: CanvasRenderingContext2D, isES: boolean, isEgg: boolean) {
+  // =========================================================================
+  // 1. NATIVE EMERALD PAGE 2 PURPLE/LILAC HEADER BAR (y = 0..15)
+  // =========================================================================
+  ctx.fillStyle = '#F8E0F8';
   ctx.fillRect(0, 0, 240, 16);
-  ctx.fillStyle = '#28907C';
-  ctx.fillRect(0, 0, 118, 15);
-  drawText(ctx, isES ? 'DATOS POKÉMON' : 'POKEMON SKILLS', 4, 4, '#FFFFFF', '#0E3F35', 7);
+  ctx.fillStyle = '#E09CF0';
+  ctx.fillRect(0, 0, 150, 16);
+  ctx.fillStyle = '#BD69D6';
+  ctx.fillRect(0, 0, 118, 16);
+  // Curved right edge of purple/lilac header bands
+  ctx.fillStyle = '#F8E0F8';
+  ctx.fillRect(148, 0, 2, 2);
+  ctx.fillRect(148, 14, 2, 2);
 
-  // Page dots in top bar
-  ctx.fillStyle = '#10463C';
-  ctx.fillRect(114, 5, 6, 6);
-  ctx.fillStyle = '#FFFFFF';
-  ctx.fillRect(124, 5, 6, 6);
-  ctx.fillStyle = '#10463C';
-  ctx.fillRect(134, 5, 6, 6);
-
-  // Main background (Emerald aqua-teal patterned area)
-  ctx.fillStyle = '#207C6E';
-  ctx.fillRect(0, 16, 240, 144);
-  ctx.fillStyle = '#268C7D';
-  for (let y = 16; y < 160; y += 8) {
-    ctx.fillRect(0, y, 240, 4);
-  }
-
-  // Left Pokémon Portrait Card (x=4..84, y=20..148)
-  ctx.fillStyle = '#123A2E';
-  ctx.fillRect(4, 20, 80, 128);
-  ctx.fillStyle = '#E8F7EF';
-  ctx.fillRect(6, 22, 76, 124);
-  ctx.fillStyle = '#1D6B57';
-  ctx.fillRect(6, 22, 76, 16);
   drawText(
     ctx,
-    isEgg ? (isES ? 'HUEVO' : 'EGG') : 'TREECKO',
-    10,
-    26,
+    isES ? 'HABIL. POKéMON' : 'POKEMON SKILLS',
+    4,
+    4,
     '#FFFFFF',
-    '#0E3B2E',
+    '#636163',
     7
   );
-  if (!isEgg) {
-    drawText(ctx, isES ? 'Nv.50' : 'Lv.50', 10, 42, '#1C2E28', '#B8D4C6', 7);
-    drawText(ctx, '♂', 70, 42, '#2563EB', '#B8D4C6', 8);
+
+  // 4 native page indicator dots (1 purple, 2 active white, 3-4 dark brown)
+  const activeDot = isEgg ? 0 : 1;
+  [92, 106, 120, 134].forEach((dx, idx) => {
+    ctx.fillStyle =
+      idx === activeDot ? '#FFFFFF' : idx < activeDot ? '#8B2898' : '#4A3939';
+    ctx.fillRect(dx + 1, 5, 4, 6);
+    ctx.fillRect(dx, 6, 6, 4);
+  });
+
+  // Top-right crisp Red Circle (A) + EV-IV
+  drawRedAButton(ctx, 189, 2);
+  drawText(ctx, 'EV-IV', 205, 5, '#282828', '#D0C0D0', 7);
+
+  // =========================================================================
+  // 2. NATIVE EMERALD LEFT AQUA-GREEN PORTRAIT CARD (x = 0..79, y = 16..159)
+  // =========================================================================
+  ctx.fillStyle = '#006963';
+  ctx.fillRect(0, 16, 80, 144);
+  // Aqua-green card fill (#9CDBA5) with teal-green border (#63B28C)
+  ctx.fillStyle = '#63B28C';
+  ctx.fillRect(0, 16, 79, 130);
+  ctx.fillStyle = '#9CDBA5';
+  ctx.fillRect(3, 18, 74, 126);
+  // Rounded bottom-right corner of left aqua card
+  ctx.fillStyle = '#006963';
+  ctx.fillRect(77, 144, 2, 2);
+  ctx.fillRect(78, 143, 1, 3);
+
+  // Pokédex No + 4 lavender markings
+  drawText(ctx, isEgg ? 'Nº ???' : 'Nº 001', 6, 20, '#FFFFFF', '#636163', 8);
+  ctx.fillStyle = '#A888E0';
+  ctx.fillRect(46, 21, 5, 5); // circle
+  ctx.fillRect(53, 21, 5, 5); // square
+  ctx.fillRect(60, 21, 5, 5); // triangle
+  ctx.fillRect(67, 21, 5, 5); // heart
+
+  // White horizontal-striped sprite frame
+  ctx.fillStyle = '#F8F8F8';
+  ctx.fillRect(8, 32, 64, 62);
+  ctx.fillStyle = '#E8E8EC';
+  for (let sy = 34; sy < 94; sy += 4) {
+    ctx.fillRect(8, sy, 64, 2);
   }
-  ctx.fillStyle = '#FFFFFF';
-  ctx.fillRect(10, 54, 68, 62);
+
   if (isEgg) {
-    drawEggSprite(ctx, 44, 85);
-    drawText(ctx, isES ? 'CRÍA' : 'HATCH', 44, 124, '#1D6B57', '#D3EDE0', 7, 'center');
+    drawEggSprite(ctx, 40, 64);
+    drawText(ctx, isES ? 'HUEVO' : 'EGG', 7, 99, '#FFFFFF', '#636163', 8);
+    drawText(ctx, isES ? 'PASOS:' : 'STEPS:', 7, 113, '#FFFFFF', '#636163', 7);
+    drawText(ctx, '5355', 7, 121, '#FFFFFF', '#636163', 7);
   } else {
-    drawTreeckoSprite(ctx, 46, 86);
-    drawText(ctx, 'No.252', 44, 124, '#1C2E28', '#D3EDE0', 7, 'center');
+    drawTreeckoSprite(ctx, 40, 65);
+    drawText(ctx, 'TREECKO', 7, 99, '#FFFFFF', '#636163', 8);
+    drawText(ctx, isES ? 'NAT: GROSERA' : 'NAT: SASSY', 6, 113, '#FFFFFF', '#636163', 6.5);
+    drawText(ctx, isES ? 'FEL: 32%' : 'HAP: 32%', 6, 121, '#FFFFFF', '#636163', 6.5);
+    drawPokeballIcon(ctx, 3, 132);
+    drawText(ctx, isES ? 'Nv.7' : 'Lv.7', 24, 134, '#FFFFFF', '#636163', 8);
+    drawText(ctx, '♂', 56, 133, '#2088F8', '#185088', 9);
   }
 }
 
@@ -229,7 +326,6 @@ export const EmeraldPreview: React.FC<EmeraldPreviewProps> = ({
       ctx.fillStyle = '#2B7A62';
       for (let y = 0; y < 160; y += 8) ctx.fillRect(0, y, 240, 4);
 
-      // Clock Face (center 120, 72)
       ctx.fillStyle = '#123A2E';
       ctx.beginPath();
       ctx.arc(120, 70, 44, 0, Math.PI * 2);
@@ -239,7 +335,6 @@ export const EmeraldPreview: React.FC<EmeraldPreviewProps> = ({
       ctx.arc(120, 70, 39, 0, Math.PI * 2);
       ctx.fill();
 
-      // Clock ticks
       ctx.fillStyle = '#184D3D';
       for (let h = 0; h < 12; h++) {
         const ang = (h * Math.PI) / 6;
@@ -248,7 +343,6 @@ export const EmeraldPreview: React.FC<EmeraldPreviewProps> = ({
         ctx.fillRect(tx - 1, ty - 1, 3, 3);
       }
 
-      // Live system clock hands
       const now = new Date();
       const hrs = now.getHours() % 12;
       const mins = now.getMinutes();
@@ -273,12 +367,10 @@ export const EmeraldPreview: React.FC<EmeraldPreviewProps> = ({
       ctx.fillStyle = '#D93838';
       ctx.fillRect(118, 68, 4, 4);
 
-      // AM/PM Pill
       ctx.fillStyle = isPm ? '#1E40AF' : '#B45309';
       ctx.fillRect(104, 86, 32, 12);
       drawText(ctx, isPm ? 'PM' : 'AM', 120, 88, '#FFFFFF', '#0F172A', 7, 'center');
 
-      // Bottom Dialog Box
       ctx.fillStyle = '#123A2E';
       ctx.fillRect(8, 120, 224, 34);
       ctx.fillStyle = '#E8F7EF';
@@ -309,129 +401,145 @@ export const EmeraldPreview: React.FC<EmeraldPreviewProps> = ({
     }
 
     const isEgg = view === 'egg';
-    drawEmeraldSummaryBg(ctx, isES, isEgg);
+    drawEmeraldPage2Frame(ctx, isES, isEgg);
 
     // =========================================================================
-    // EMERALD BG0 OVERLAY WINDOW (left=11->88px, top=2->16px, w=152px, h=136px)
-    // Matches Palette 14 in emeraldPatcher.ts pixel-for-pixel!
+    // 3. RIGHT PURPLE PANEL (x = 80..239, y = 16..159) — AUTHENTIC EMERALD PALETTE
+    //    Matches emeraldPatcher.ts BG0 Palette 14 pixel-for-pixel!
     // =========================================================================
-    const ox = 88;
-    const oy = 16;
-    const ow = 152;
-    const oh = 136;
+    const rx = 80;
+    const ry = 16;
 
-    // Outer border (#123A2E) + Soft Mint Card BG (#E8F7EF)
-    ctx.fillStyle = '#123A2E';
-    ctx.fillRect(ox, oy, ow, oh);
-    ctx.fillStyle = '#E8F7EF';
-    ctx.fillRect(ox + 1, oy + 1, ow - 2, oh - 2);
+    // Outer dark teal top strip + 2px brown bevel + Emerald Page 2 purple (#7359D6)
+    ctx.fillStyle = '#7359D6';
+    ctx.fillRect(rx, ry, 160, 144);
+    ctx.fillStyle = '#006963';
+    ctx.fillRect(rx, ry, 160, 4);
+    ctx.fillStyle = '#4A4139';
+    ctx.fillRect(rx, ry + 4, 160, 2);
+    ctx.fillRect(rx, ry + 4, 2, 140);
 
-    // Header Bar (#184D3D)
-    ctx.fillStyle = '#184D3D';
-    ctx.fillRect(ox + 1, oy + 1, ow - 2, 15);
-    drawText(ctx, isES ? 'ESTAD.' : 'STAT', ox + 6, oy + 4, '#FFFFFF', '#0F3328', 7);
-    drawText(ctx, 'EV', ox + 58, oy + 4, '#FFFFFF', '#0F3328', 7);
-    drawText(ctx, 'IV', ox + 93, oy + 4, '#FFFFFF', '#0F3328', 7);
-    drawText(ctx, 'TOT', ox + 122, oy + 4, '#FFFFFF', '#0F3328', 7);
-
-    // 6 Stat Rows (Timid / Miedosa: +VEL Red, -ATQ Blue)
-    const rows = isES
-      ? [
-          { name: 'PS', ev: '4', iv: '31', tot: '116', mod: 0 },
-          { name: 'ATQ', ev: '0', iv: '0', tot: '45', mod: -1 },
-          { name: 'DEF', ev: '0', iv: '30', tot: '55', mod: 0 },
-          { name: 'AtE', ev: '252', iv: '31', tot: '117', mod: 0 },
-          { name: 'DfE', ev: '0', iv: '31', tot: '75', mod: 0 },
-          { name: 'VEL', ev: '252', iv: '31', tot: '134', mod: 1 },
-        ]
-      : [
-          { name: 'HP', ev: '4', iv: '31', tot: '116', mod: 0 },
-          { name: 'ATK', ev: '0', iv: '0', tot: '45', mod: -1 },
-          { name: 'DEF', ev: '0', iv: '30', tot: '55', mod: 0 },
-          { name: 'SpA', ev: '252', iv: '31', tot: '117', mod: 0 },
-          { name: 'SpD', ev: '0', iv: '31', tot: '75', mod: 0 },
-          { name: 'SPE', ev: '252', iv: '31', tot: '134', mod: 1 },
-        ];
-
-    rows.forEach((r, i) => {
-      const ry = oy + 18 + i * 13;
-      if (i % 2 === 1) {
-        ctx.fillStyle = '#D3EDE0';
-        ctx.fillRect(ox + 1, ry, ow - 2, 13);
-      }
-      const pillBg = r.mod > 0 ? '#D93838' : r.mod < 0 ? '#2563EB' : '#2B7A62';
-      ctx.fillStyle = pillBg;
-      ctx.fillRect(ox + 4, ry + 1, 38, 11);
-      drawText(ctx, r.name, ox + 23, ry + 3, '#FFFFFF', '#0F3328', 7, 'center');
-
-      if (isEgg) {
-        drawText(ctx, '0', ox + 70, ry + 3, '#1C2E28', '#A8C6B8', 7, 'right');
-        drawText(ctx, '??', ox + 104, ry + 3, '#B45309', '#A8C6B8', 7, 'right');
-        drawText(ctx, '---', ox + 142, ry + 3, '#1C2E28', '#A8C6B8', 7, 'right');
-      } else {
-        const evCol = Number(r.ev) >= 252 ? '#0E7C47' : '#1C2E28';
-        const ivCol = r.iv === '31' ? '#0E7C47' : r.iv === '0' ? '#D93838' : '#1C2E28';
-        drawText(ctx, r.ev, ox + 74, ry + 3, evCol, '#A8C6B8', 7, 'right');
-        drawText(ctx, r.iv, ox + 106, ry + 3, ivCol, '#A8C6B8', 7, 'right');
-        drawText(ctx, r.tot, ox + 144, ry + 3, '#1C2E28', '#A8C6B8', 7, 'right');
-      }
-    });
-
-    // Divider (y = 97)
-    ctx.fillStyle = '#B0D4C2';
-    ctx.fillRect(ox + 4, oy + 97, 144, 1);
-
-    // Footer Line 1: Nature + EV total
+    // --- SECTION 1: TOP GOLDEN TABS & CREAM VALUE BOXES (P. OCULTO / POTENCIA) ---
+    drawGoldTab(ctx, rx + 11, ry + 7, 59, 9);
+    drawText(ctx, isES ? 'P. OCULTO' : 'H. POWER', rx + 16, ry + 8, '#FFFFFF', '#636163', 7);
+    drawRoundedBox(ctx, rx + 6, ry + 16, 73, 14, '#CEDB7B');
+    drawRoundedBox(ctx, rx + 7, ry + 17, 71, 12, '#F7FBEF');
     drawText(
       ctx,
-      isEgg ? 'NAT: ??' : isES ? 'NAT: MIEDOSA' : 'NAT: TIMID',
-      ox + 5,
-      oy + 100,
-      '#1C2E28',
-      '#A8C6B8',
-      6.5
-    );
-    drawText(
-      ctx,
-      isEgg ? 'EV:0/510' : 'EV:508/510',
-      ox + 146,
-      oy + 100,
-      isEgg ? '#1C2E28' : '#0E7C47',
-      '#A8C6B8',
-      6.5,
-      'right'
-    );
-
-    // Footer Line 2: Hidden Power / Egg Cycles
-    drawText(
-      ctx,
-      isEgg
-        ? isES
-          ? 'HUEVO  CICLOS: 20'
-          : 'EGG  CYCLES: 20'
-        : isES
-          ? 'PO: HIELO 70'
-          : 'HP: ICE 70',
-      ox + 5,
-      oy + 111,
-      '#B45309',
-      '#A8C6B8',
+      isEgg ? '?' : isES ? 'VENENO' : 'POISON',
+      isEgg ? rx + 38 : rx + 12,
+      ry + 19,
+      '#282828',
+      '#D4D8CC',
       7
     );
 
-    // Bottom Strip
-    ctx.fillStyle = '#184D3D';
-    ctx.fillRect(ox + 1, oy + 123, ow - 2, 12);
+    drawGoldTab(ctx, rx + 91, ry + 7, 57, 9);
+    drawText(ctx, isES ? 'POTENCIA' : 'POWER', rx + 98, ry + 8, '#FFFFFF', '#636163', 7);
+    drawRoundedBox(ctx, rx + 83, ry + 16, 73, 14, '#CEDB7B');
+    drawRoundedBox(ctx, rx + 84, ry + 17, 71, 12, '#F7FBEF');
     drawText(
       ctx,
-      isES ? '[A/B] VOLVER AL RESUMEN' : '[A/B] BACK TO SUMMARY',
-      ox + 76,
-      oy + 125,
-      '#FFFFFF',
-      '#0F3328',
-      6.5,
-      'center'
+      isEgg ? (isES ? 'POT: ?' : 'PWR: ?') : isES ? 'POT: 70' : 'PWR: 70',
+      rx + 90,
+      ry + 19,
+      '#282828',
+      '#D4D8CC',
+      7
     );
+
+    // --- SECTION 2: STATS TABLE (CARACTERIS. / STATS) ---
+    drawGoldTab(ctx, rx + 11, ry + 31, 67, 9);
+    drawText(ctx, isES ? 'CARACTERIS.' : 'STATS', rx + 16, ry + 32, '#FFFFFF', '#636163', 7);
+
+    // Olive rounded card (#CEDB7B) + Cream data grid (#F7FBEF)
+    drawRoundedBox(ctx, rx + 6, ry + 40, 150, 72, '#CEDB7B');
+    ctx.fillStyle = '#F7FBEF';
+    ctx.fillRect(rx + 53, ry + 51, 102, 60);
+    ctx.fillStyle = '#A8B858';
+    ctx.fillRect(rx + 87, ry + 41, 1, 70);
+    ctx.fillRect(rx + 121, ry + 41, 1, 70);
+
+    // Column headers on olive header band
+    drawText(ctx, isES ? 'ESTAD.' : 'STAT', rx + 10, ry + 42, '#FFFFFF', '#636163', 7);
+    drawText(ctx, 'BS', rx + 65, ry + 42, '#FFFFFF', '#636163', 7);
+    drawText(ctx, 'EV', rx + 99, ry + 42, '#FFFFFF', '#636163', 7);
+    drawText(ctx, 'IV', rx + 134, ry + 42, '#FFFFFF', '#636163', 7);
+
+    // Exact Treecko Grosera/Sassy stats (+DF.E red 22, -VEL blue 3)
+    const rows = isES
+      ? [
+          { lbl: 'PS', bs: '40', ev: '1', iv: '22', mod: 0 },
+          { lbl: 'ATQ', bs: '45', ev: '1', iv: '7', mod: 0 },
+          { lbl: 'DEF', bs: '35', ev: '0', iv: '26', mod: 0 },
+          { lbl: 'AT.E', bs: '65', ev: '1', iv: '18', mod: 0 },
+          { lbl: 'DF.E', bs: '55', ev: '0', iv: '22', mod: 1 },
+          { lbl: 'VEL', bs: '70', ev: '1', iv: '3', mod: -1 },
+        ]
+      : [
+          { lbl: 'HP', bs: '40', ev: '1', iv: '22', mod: 0 },
+          { lbl: 'ATK', bs: '45', ev: '1', iv: '7', mod: 0 },
+          { lbl: 'DEF', bs: '35', ev: '0', iv: '26', mod: 0 },
+          { lbl: 'SPA', bs: '65', ev: '1', iv: '18', mod: 0 },
+          { lbl: 'SPD', bs: '55', ev: '0', iv: '22', mod: 1 },
+          { lbl: 'SPE', bs: '70', ev: '1', iv: '3', mod: -1 },
+        ];
+
+    rows.forEach((r, idx) => {
+      const rowY = ry + 52 + idx * 10;
+      if (idx < 5) {
+        ctx.fillStyle = '#A8B858';
+        ctx.fillRect(rx + 7, rowY + 8, 148, 1);
+      }
+      drawText(ctx, r.lbl, rx + 10, rowY, '#FFFFFF', '#636163', 7);
+      if (!isEgg && r.mod !== 0) {
+        const signX = rx + 10 + r.lbl.length * 4.7 + 1;
+        drawText(
+          ctx,
+          r.mod > 0 ? '+' : '-',
+          signX,
+          rowY,
+          r.mod > 0 ? '#F02828' : '#2088F8',
+          undefined,
+          7
+        );
+      }
+      if (isEgg) {
+        drawText(ctx, '?', rx + 81, rowY, '#282828', '#D4D8CC', 7, 'right');
+        drawText(ctx, '?', rx + 115, rowY, '#282828', '#D4D8CC', 7, 'right');
+        drawText(ctx, '?', rx + 149, rowY, '#282828', '#D4D8CC', 7, 'right');
+      } else {
+        drawText(ctx, r.bs, rx + 81, rowY, '#282828', '#D4D8CC', 7, 'right');
+        drawText(ctx, r.ev, rx + 115, rowY, '#282828', '#D4D8CC', 7, 'right');
+        const ivCol = r.mod > 0 ? '#F02828' : r.mod < 0 ? '#2088F8' : '#282828';
+        drawText(ctx, r.iv, rx + 149, rowY, ivCol, '#D4D8CC', 7, 'right');
+      }
+    });
+
+    // --- SECTION 3: BOTTOM TOTALS CARD (TOTALES / TOTALS) ---
+    drawGoldTab(ctx, rx + 11, ry + 113, 51, 9);
+    drawText(ctx, isES ? 'TOTALES' : 'TOTALS', rx + 16, ry + 114, '#FFFFFF', '#636163', 7);
+
+    drawRoundedBox(ctx, rx + 6, ry + 122, 150, 21, '#CEDB7B');
+    ctx.fillStyle = '#F7FBEF';
+    ctx.fillRect(rx + 53, ry + 123, 34, 9);
+    ctx.fillRect(rx + 132, ry + 123, 23, 9);
+    ctx.fillRect(rx + 53, ry + 133, 102, 9);
+    ctx.fillStyle = '#A8B858';
+    ctx.fillRect(rx + 7, ry + 132, 148, 1);
+
+    drawText(ctx, 'TOTAL BS', rx + 9, ry + 124, '#FFFFFF', '#636163', 6.5);
+    drawText(ctx, 'TOTAL IV:', rx + 89, ry + 124, '#FFFFFF', '#636163', 6.5);
+    drawText(ctx, 'TOTAL EV:', rx + 9, ry + 134, '#FFFFFF', '#636163', 6.5);
+
+    drawText(ctx, isEgg ? '?' : '310', rx + 82, ry + 124, '#282828', '#D4D8CC', 7, 'right');
+    drawText(ctx, isEgg ? '?' : '98', rx + 151, ry + 124, '#282828', '#D4D8CC', 7, 'right');
+    drawText(ctx, isEgg ? '?' : '4', rx + 82, ry + 134, '#282828', '#D4D8CC', 7, 'right');
+
+    // Bottom-right Red Circle (B) + SALIR / EXIT
+    const bx = isES ? rx + 108 : rx + 113;
+    drawRedBButton(ctx, bx, ry + 133);
+    drawText(ctx, isES ? 'SALIR' : 'EXIT', bx + 12, ry + 134, '#282828', '#D4D8CC', 7);
   }, [target, isES, view]);
 
   return (

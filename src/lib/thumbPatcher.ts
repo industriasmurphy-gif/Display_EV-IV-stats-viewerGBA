@@ -70,8 +70,8 @@ export const RUBY_REGION_PROFILES: Record<RubyTargetId, RubyRegionProfile> = {
     target: 'AXVE',
     regionName: 'English (AXVE)',
     titleBar: 'POKEMON EV-IV',
-    exitHint: '(B) BACK',
-    exitWord: 'BACK',
+    exitHint: '(B) EXIT',
+    exitWord: 'EXIT',
     eggLabel: 'EGG',
     stepsLabel: 'STEPS:',
     natPrefix: 'NAT:',
@@ -122,8 +122,8 @@ export const RUBY_REGION_PROFILES: Record<RubyTargetId, RubyRegionProfile> = {
     target: 'AXPE',
     regionName: 'English (AXPE)',
     titleBar: 'POKEMON EV-IV',
-    exitHint: '(B) BACK',
-    exitWord: 'BACK',
+    exitHint: '(B) EXIT',
+    exitWord: 'EXIT',
     eggLabel: 'EGG',
     stepsLabel: 'STEPS:',
     natPrefix: 'NAT:',
@@ -1486,32 +1486,25 @@ function buildPatchedRubyBinary(
     .bl('draw_glyph')
     .pop(R4 | R5 | R6 | R7, true);
 
-  // draw_mini_b_button(r0=x, r1=y) -> crisp 9x9 dark-outlined white (B) button next to SALIR/BACK
+  // draw_mini_b_button(r0=x, r1=y) -> crisp 9x9 red circle with white 'B' (matching top-right red (A) button)
   asm
     .label('draw_mini_b_button')
     .push(R4 | R5, true)
     .movLo(4, 0)
     .movLo(5, 1)
-    // Outer dark charcoal 9x9 rounded circle
+    // Solid red 9x9 rounded circle
     .lslImm(0, 5, 8).orrReg(0, 4).addImm8(0, 2)
-    .ldrLiteral(1, (9 << 8) | 5).movImm(2, C_DARK).bl('fill_rect')
+    .ldrLiteral(1, (9 << 8) | 5).movImm(2, C_RED).bl('fill_rect')
     .lslImm(0, 5, 8).orrReg(0, 4).addImm8(0, 1)
     .ldrLiteral(3, 1 << 8).addReg(0, 0, 3)
-    .ldrLiteral(1, (7 << 8) | 7).movImm(2, C_DARK).bl('fill_rect')
+    .ldrLiteral(1, (7 << 8) | 7).movImm(2, C_RED).bl('fill_rect')
     .lslImm(0, 5, 8).orrReg(0, 4)
     .ldrLiteral(3, 2 << 8).addReg(0, 0, 3)
-    .ldrLiteral(1, (5 << 8) | 9).movImm(2, C_DARK).bl('fill_rect')
-    // Inner white 7x7 fill
-    .lslImm(0, 5, 8).orrReg(0, 4).addImm8(0, 2)
-    .ldrLiteral(3, 1 << 8).addReg(0, 0, 3)
-    .ldrLiteral(1, (7 << 8) | 5).movImm(2, C_WHITE).bl('fill_rect')
-    .lslImm(0, 5, 8).orrReg(0, 4).addImm8(0, 1)
-    .ldrLiteral(3, 2 << 8).addReg(0, 0, 3)
-    .ldrLiteral(1, (5 << 8) | 7).movImm(2, C_WHITE).bl('fill_rect')
-    // Centered dark 'B' (glyph 11) at (x+3, y+1)
+    .ldrLiteral(1, (5 << 8) | 9).movImm(2, C_RED).bl('fill_rect')
+    // Centered white 'B' (glyph 11) at (x+3, y+1) with no shadow (0xFF)
     .movLo(0, 4).addImm8(0, 3)
     .movLo(1, 5).addImm8(1, 1)
-    .ldrLiteral(2, (0xff << 8) | C_DARK)
+    .ldrLiteral(2, (0xff << 8) | C_WHITE)
     .movImm(3, 11) // 'B'
     .bl('draw_glyph')
     .pop(R4 | R5, true)
@@ -2253,12 +2246,12 @@ function buildPatchedRubyBinary(
     .ldrLiteral(0, (115 << 8) | 151).ldrLiteral(1, (C_LGRAY << 8) | C_DARK).ldrSp(2, 0x78).bl('draw_num_right')
     .ldrLiteral(0, (125 << 8) | 82).ldrLiteral(1, (C_LGRAY << 8) | C_DARK).ldrSp(2, 0x74).bl('draw_num_right')
 
-    // Mini (B) button + SALIR / BACK in bottom-right corner
+    // Red circle (B) button + SALIR / EXIT in bottom-right corner
     .label('oei_exit_hint')
-    .movImm(0, 108)
+    .movImm(0, profile.exitWord === 'SALIR' ? 108 : 113)
     .movImm(1, 124)
     .bl('draw_mini_b_button')
-    .ldrLiteral(0, (125 << 8) | 120)
+    .ldrLiteral(0, (125 << 8) | (profile.exitWord === 'SALIR' ? 120 : 125))
     .ldrLiteral(1, (C_LGRAY << 8) | C_DARK)
     .ldrLabel(2, 'str_EXIT_WORD')
     .bl('draw_str')

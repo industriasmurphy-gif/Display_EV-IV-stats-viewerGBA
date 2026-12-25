@@ -477,20 +477,25 @@ export const LeafGreenPreview: React.FC<LeafGreenPreviewProps> = ({
     drawText(ctx, 'NAT', 151, 115, '#FFFBFF', '#63697B', 7, 'center');
     drawText(ctx, isES ? ':OSADA' : ':BOLD', 164, 115, '#424142', '#DEDBC6', 7);
 
-    // Window B Row 2: Full-width cream card ([PO]:ACERO 51 + (A/B) VOLVER) [x=6..235]
+    // Window B Row 2: Full-width cream card ([PO]:ACERO 51 + Red Circle (B) SALIR/EXIT) [x=6..235]
     drawRoundedBox(ctx, 6, 130, 230, 21, '#FFFBDE');
     drawPillBadge(ctx, 8, 135, 18, 11);
     drawText(ctx, isES ? 'PO' : 'HP', 17, 137, '#FFFBFF', '#63697B', 7, 'center');
     drawText(ctx, isES ? ':ACERO 51' : ':STEEL 51', 27, 137, '#424142', '#DEDBC6', 7);
+    const bCircleX = isES ? 185 : 191;
+    ctx.fillStyle = '#E70808';
+    ctx.fillRect(bCircleX + 3, 135, 5, 11);
+    ctx.fillRect(bCircleX + 1, 136, 9, 9);
+    ctx.fillRect(bCircleX, 138, 11, 5);
+    drawText(ctx, 'B', bCircleX + 5.5, 137, '#FFFBFF', undefined, 7, 'center');
     drawText(
       ctx,
-      isES ? '(A/B) VOLVER' : '(A/B) BACK',
-      228,
+      isES ? 'SALIR' : 'EXIT',
+      bCircleX + 14,
       137,
       '#424142',
       '#DEDBC6',
-      7,
-      'right'
+      7
     );
   }, [target, isES, view]);
 
