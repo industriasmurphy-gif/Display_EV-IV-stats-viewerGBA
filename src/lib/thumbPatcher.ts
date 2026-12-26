@@ -146,6 +146,7 @@ export const RUBY_REGION_PROFILES: Record<RubyTargetId, RubyRegionProfile> = {
 };
 
 export interface PatchOptions {
+  enableEvIvScreen?: boolean;
   enableEggCensor: boolean; // Censor Egg EV/IV/BS/HP with '?' while showing Hatch Steps
   enableReusableRepel?: boolean; // Optional BW2-style Yes/No warning prompt when any Repel wears off
   enableAutoRtcClock?: boolean; // Optional Auto-RTC bedroom wall clock pre-fill (Ruby & Sapphire)
@@ -2347,7 +2348,8 @@ function buildPatchedRubyBinary(
   const evIvPayloadBytes = asm.finalize();
 
   // Build the 3 core EV-IV hook trampolines pointing into our assembled free-space payload
-  const hooks: HookSiteRecord[] = [
+  const includeEvIvScreen = options.enableEvIvScreen !== false;
+  const hooks: HookSiteRecord[] = includeEvIvScreen ? [
     {
       name: 'SummaryScreen_HandleInput (Botón A + Huevos)',
       addr: ns.summaryHandleInput,
@@ -2366,10 +2368,10 @@ function buildPatchedRubyBinary(
       fileOffset: ns.summaryRedrawSkills - 0x08000000,
       bytes: buildTrampoline(ns.summaryRedrawSkills, asm.getLabelGbaAddr('hook_redraw_skills')),
     },
-  ];
+  ] : [];
 
   // Optional Module 1: Reusable Repels with [!] Yes/No prompt (same repel or next available in bag)
-  let injectedPayloadBytes = evIvPayloadBytes;
+  let injectedPayloadBytes = includeEvIvScreen ? evIvPayloadBytes : new Uint8Array(0);
   const appendAlignedModule = (modBytes: Uint8Array): number => {
     const padLen = (4 - (injectedPayloadBytes.length & 3)) & 3;
     const modAddr = (freeSpaceAddr + injectedPayloadBytes.length + padLen) >>> 0;
@@ -2445,13 +2447,13 @@ function buildPatchedRubyBinary(
   const hasRepelHook = hooks.some((h) => h.name.startsWith('UpdateRepelCounter'));
   const hasClockHook = hooks.some((h) => h.name.startsWith('CB2_StartWallClock'));
   const featureSuffix = [
-    'EV_IV',
+    includeEvIvScreen ? 'EV_IV' : null,
     hasRepelHook ? 'REPEL' : null,
     hasClockHook ? 'RTC' : null,
-    !hasRepelHook && !hasClockHook ? 'v2' : null,
+    includeEvIvScreen && !hasRepelHook && !hasClockHook ? 'v2' : null,
   ]
     .filter(Boolean)
-    .join('_');
+    .join('_') || 'PATCH';
   const outputFileName = `${cleanBaseName}_${featureSuffix}_${analysis.target}.gba`;
 
   return {
@@ -2460,8 +2462,8 @@ function buildPatchedRubyBinary(
     patchedCrc32,
     verifiedReadback: payloadOk && hooksOk,
     hooks,
-    hookSiteAddr: hooks[0].addr,
-    hookSiteBytes: hooks[0].bytes,
+    hookSiteAddr: hooks[0]?.addr ?? 0,
+    hookSiteBytes: hooks[0]?.bytes ?? new Uint8Array(0),
     injectedPayloadAddr: freeSpaceAddr,
     injectedPayloadBytes,
     warnings,

@@ -50,6 +50,7 @@ function generateIpsPatch(original: Uint8Array, patched: Uint8Array): Uint8Array
 export interface LeafGreenPatchOptions {
   target: LeafGreenTargetId;
   freeSpaceAddress: number;
+  enableEvIvScreen?: boolean;
   censorEggIv: boolean;
   enableReusableRepel?: boolean;
 }
@@ -402,6 +403,7 @@ export function buildLeafGreenPatch(
 
   const isES = options.target === 'BPGS' || options.target === 'BPRS';
   const isFireRed = options.target === 'BPRS' || options.target === 'BPRE';
+  const includeEvIvScreen = options.enableEvIvScreen !== false;
   const a = new ThumbAssembler(baseAddr);
 
   // Stack offsets inside OpenEvIvOverlay (80-byte frame)
@@ -1803,7 +1805,7 @@ export function buildLeafGreenPatch(
 
   // Clone ROM and apply payload + 10-byte Button-A hook veneer
   const patchedRom = new Uint8Array(rom);
-  patchedRom.set(payload, freeOff);
+  if (includeEvIvScreen) patchedRom.set(payload, freeOff);
 
   const hookOff = sym.buttonAHookAddr - 0x08000000;
   const entryThumb = (baseAddr | 1) >>> 0;
@@ -1828,10 +1830,10 @@ export function buildLeafGreenPatch(
     veneer[7] = (entryThumb >>> 24) & 0xff;
     veneer[8] = 0xc0; veneer[9] = 0x46; // nop
   }
-  patchedRom.set(veneer, hookOff);
+  if (includeEvIvScreen) patchedRom.set(veneer, hookOff);
 
   // Install 12-byte tail veneer at PrintControlsString (Page 2 "EV-IV (A)" visual pill badge)
-  if (sym.printControlsTailAddr >= 0x08000000) {
+  if (includeEvIvScreen && sym.printControlsTailAddr >= 0x08000000) {
     const ctrlOff = sym.printControlsTailAddr - 0x08000000;
     const ctrlVeneer = new Uint8Array(12);
     if ((sym.printControlsTailAddr & 2) === 0) {
@@ -1859,12 +1861,12 @@ export function buildLeafGreenPatch(
   }
 
   // Optional Module: Reusable Repels with [!] Yes/No prompt (same repel or next available in bag)
-  let totalPayloadSize = payload.length;
+  let totalPayloadSize = includeEvIvScreen ? payload.length : 0;
   let repelLogLine = 'Reusable Repels: OFF';
   if (options.enableReusableRepel) {
     if (analysis.repelSymbols?.ready) {
-      const padLen = (4 - (payload.length & 3)) & 3;
-      const repelBaseAddr = (baseAddr + payload.length + padLen) >>> 0;
+      const padLen = (4 - (totalPayloadSize & 3)) & 3;
+      const repelBaseAddr = (baseAddr + totalPayloadSize + padLen) >>> 0;
       const repelFileOff = repelBaseAddr - 0x08000000;
       const repelMod = buildReusableRepelModule(analysis.repelSymbols, repelBaseAddr, isES);
       if (repelFileOff + repelMod.payloadBytes.length > patchedRom.length) {
@@ -1875,7 +1877,7 @@ export function buildLeafGreenPatch(
       }
       patchedRom.set(repelMod.payloadBytes, repelFileOff);
       patchedRom.set(repelMod.hookBytes, repelMod.hookFileOffset);
-      totalPayloadSize = payload.length + padLen + repelMod.payloadBytes.length;
+      totalPayloadSize += padLen + repelMod.payloadBytes.length;
       repelLogLine = `Reusable Repels: ON (Hook ${formatHex(repelMod.hookAddr)} -> ${formatHex(repelBaseAddr)}, ${repelMod.payloadBytes.length} bytes)`;
     } else {
       repelLogLine = 'Reusable Repels: SKIPPED (UpdateRepelCounter not found)';
@@ -1888,10 +1890,14 @@ export function buildLeafGreenPatch(
 
   const verificationLog = [
     `Target: ${isFireRed ? 'FireRed' : 'LeafGreen'} (${options.target}) — pokefirered native BG0 Window API`,
-    `Hook Site: ${formatHex(sym.buttonAHookAddr)} (10-byte veneer -> ${formatHex(entryThumb)})`,
-    `Resume Vanilla: ${formatHex(sym.buttonAHookAddr + 10)} | Epilogue: ${formatHex(sym.taskHandleInputExitAddr)}`,
+    includeEvIvScreen
+      ? `Hook Site: ${formatHex(sym.buttonAHookAddr)} (10-byte veneer -> ${formatHex(entryThumb)})`
+      : 'EV-IV screen patch: OFF',
+    ...(includeEvIvScreen
+      ? [`Resume Vanilla: ${formatHex(sym.buttonAHookAddr + 10)} | Epilogue: ${formatHex(sym.taskHandleInputExitAddr)}`]
+      : []),
     `Payload: ${formatHex(baseAddr)} (${totalPayloadSize} bytes, 100% native assets)`,
-    `Egg Censor Mode: ${options.censorEggIv ? 'ON (IV/Nature/HP hidden as ?)' : 'OFF (Full Egg IV + Hatch Steps)'}`,
+    `Egg Censor Mode: ${includeEvIvScreen && options.censorEggIv ? 'ON (IV/Nature/HP hidden as ?)' : 'OFF (Full Egg IV + Hatch Steps)'}`,
     repelLogLine,
     `CRC32: ${originalCrc32} -> ${patchedCrc32} | IPS: ${ipsPatch.length} bytes`,
   ];
@@ -1901,7 +1907,7 @@ export function buildLeafGreenPatch(
     ipsPatch,
     payloadSize: totalPayloadSize,
     payloadAddress: baseAddr,
-    hookAddress: sym.buttonAHookAddr,
+    hookAddress: includeEvIvScreen ? sym.buttonAHookAddr : 0,
     originalCrc32,
     patchedCrc32,
     verificationLog,

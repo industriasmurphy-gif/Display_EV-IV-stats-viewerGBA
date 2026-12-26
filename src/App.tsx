@@ -91,6 +91,7 @@ interface RegionSlotState {
   isPatching: boolean;
   showDissection: boolean;
   showPatchAsm: boolean;
+  enableEvIvScreen: boolean;
   enableEggCensor: boolean;
   enableReusableRepel: boolean;
   enableAutoRtcClock: boolean;
@@ -104,6 +105,7 @@ const createInitialSlot = (): RegionSlotState => ({
   isPatching: false,
   showDissection: false,
   showPatchAsm: false,
+  enableEvIvScreen: true,
   enableEggCensor: true,
   enableReusableRepel: true,
   enableAutoRtcClock: true,
@@ -403,6 +405,7 @@ export default function App() {
     updateSlot(region, { errorMsg: null, isPatching: true });
     try {
       const opts = {
+        enableEvIvScreen: slot.enableEvIvScreen,
         enableEggCensor: slot.enableEggCensor,
         enableReusableRepel: slot.enableReusableRepel,
         enableAutoRtcClock: slot.enableAutoRtcClock,
@@ -465,10 +468,14 @@ export default function App() {
         fileOffset: h.fileOffset,
         data: h.bytes,
       })),
-      {
-        fileOffset: report.injectedPayloadAddr - 0x08000000,
-        data: report.injectedPayloadBytes,
-      },
+      ...(report.injectedPayloadBytes.length > 0
+        ? [
+            {
+              fileOffset: report.injectedPayloadAddr - 0x08000000,
+              data: report.injectedPayloadBytes,
+            },
+          ]
+        : []),
     ]);
     const base = report.outputFileName.replace(/\.gba$/i, '');
     downloadBinary(ips, `${base}.ips`);
@@ -1391,11 +1398,36 @@ export default function App() {
                               </div>
                             </div>
 
-                            {/* Optional Patch Toggles (Egg Censor & Reusable Repels; Colored Natures are always built-in) */}
+                            {/* Optional Patch Toggles */}
                             <div className="space-y-2.5">
                               <label className="flex items-start gap-3 p-3 rounded-lg bg-[#0D121A] border border-[#1E2736] text-xs text-[#DCE3F0] cursor-pointer select-none">
                                 <input
                                   type="checkbox"
+                                  checked={slot.enableEvIvScreen}
+                                  onChange={(e) =>
+                                    updateSlot(regionId, {
+                                      enableEvIvScreen: e.target.checked,
+                                      patchReport: null,
+                                    })
+                                  }
+                                  className={`mt-0.5 w-4 h-4 rounded shrink-0 ${
+                                    isSapphireMode ? 'accent-[#2563EB]' : 'accent-[#D92D4B]'
+                                  }`}
+                                />
+                                <span>
+                                  <span className="block font-medium leading-relaxed">
+                                    {t.evIvScreenLabel}
+                                  </span>
+                                  <span className="block text-[#8492A6] leading-relaxed">
+                                    {t.evIvScreenDesc}
+                                  </span>
+                                </span>
+                              </label>
+
+                              <label className="flex items-start gap-3 p-3 rounded-lg bg-[#0D121A] border border-[#1E2736] text-xs text-[#DCE3F0] cursor-pointer select-none">
+                                <input
+                                  type="checkbox"
+                                  disabled={!slot.enableEvIvScreen}
                                   checked={slot.enableEggCensor}
                                   onChange={(e) =>
                                     updateSlot(regionId, {
@@ -1407,8 +1439,17 @@ export default function App() {
                                     isSapphireMode ? 'accent-[#2563EB]' : 'accent-[#D92D4B]'
                                   }`}
                                 />
-                                <span className="font-medium leading-relaxed">
-                                  {t.eggCensorLabel}
+                                <span className={!slot.enableEvIvScreen ? 'opacity-50' : ''}>
+                                  <span className="block font-medium leading-relaxed">
+                                    {t.eggCensorLabel}
+                                  </span>
+                                  {!slot.enableEvIvScreen && (
+                                    <span className="block text-[#8492A6] leading-relaxed">
+                                      {uiLang === 'es'
+                                        ? 'Disponible cuando se incluye la pantalla EV-IV.'
+                                        : 'Available when the EV-IV screen is included.'}
+                                    </span>
+                                  )}
                                 </span>
                               </label>
 
@@ -1513,7 +1554,10 @@ export default function App() {
                                       {formatHex(slot.patchReport.injectedPayloadAddr)}
                                     </div>
                                     <div className="text-xs text-[#D1F5E5] pt-0.5">
-                                      {t.patchedModules.natures} ·{' '}
+                                      {slot.enableEvIvScreen
+                                        ? t.patchedModules.evIvOn
+                                        : t.patchedModules.evIvOff}{' '}
+                                      ·{' '}
                                       {slot.patchReport.hooks.some((h) =>
                                         h.name.startsWith('UpdateRepelCounter')
                                       )

@@ -91,8 +91,10 @@ const baseAnalysis = {
   rawRom: rom,
 };
 
+let count = 0;
 for (const target of ['BPGS', 'BPGE', 'BPRS', 'BPRE']) {
-  for (const censorEggIv of [false, true]) {
+  for (const enableEvIvScreen of [false, true]) {
+   for (const censorEggIv of [false, true]) {
     for (const enableReusableRepel of [false, true]) {
       // Test real alignment variants across LeafGreen & FireRed (2-byte and 4-byte aligned hooks)
       const hookAddr =
@@ -135,13 +137,28 @@ for (const target of ['BPGS', 'BPGE', 'BPRS', 'BPRE']) {
       };
       const res = buildLeafGreenPatch(
         analysis,
-        { target, freeSpaceAddress: 0x087104DC, censorEggIv, enableReusableRepel }
+        { target, freeSpaceAddress: 0x087104DC, enableEvIvScreen, censorEggIv, enableReusableRepel }
       );
 
       const ipsHead = new TextDecoder().decode(res.ipsPatch.slice(0, 5));
       const ipsTail = new TextDecoder().decode(res.ipsPatch.slice(-3));
       if (ipsHead !== 'PATCH' || ipsTail !== 'EOF') {
         throw new Error('IPS inválido para ' + target);
+      }
+
+      if (!enableEvIvScreen) {
+        if (res.hookAddress !== 0) {
+          throw new Error('Se instaló el hook EV-IV estando desactivada la pantalla en ' + target);
+        }
+        if (!enableReusableRepel && res.payloadSize !== 0) {
+          throw new Error('No se esperaba payload si todos los módulos están desactivados en ' + target);
+        }
+        if (enableReusableRepel && res.payloadSize === 0) {
+          throw new Error('El módulo de Repelentes no se inyectó sin la pantalla EV-IV en ' + target);
+        }
+        count++;
+        console.log('[OK]', target, 'EV-IV screen disabled', 'repel=' + enableReusableRepel);
+        continue;
       }
 
       // Static Thumb-1 CFG check: ensure zero invalid opcodes and zero fall-through into literal pools!
@@ -214,10 +231,12 @@ for (const target of ['BPGS', 'BPGE', 'BPRS', 'BPRE']) {
         '| cfg=' + visited.size + ' insns (0 pool collisions)',
         '| crc32=' + res.patchedCrc32
       );
+      count++;
     }
   }
+  }
 }
-console.log('\\n✔ Todas las 16 variantes de Kanto — Verde Hoja & Rojo Fuego (BPGS/BPGE/BPRS/BPRE · EV-IV + Naturalezas + Repelentes) pasaron la validación binaria y de flujo CFG.');
+console.log('\\n✔ Todas las ' + count + ' variantes de Kanto — Verde Hoja & Rojo Fuego (BPGS/BPGE/BPRS/BPRE · EV-IV opcional + Repelentes) pasaron la validación binaria y de flujo CFG.');
 `;
 
 const result = spawnSync('npx', ['tsx', '-e', verifierScript], {

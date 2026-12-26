@@ -56,6 +56,7 @@ export interface EmeraldNativeSymbols {
   addTextPrinter4: number;
   // Summary Screen hook
   summaryHandleInput: number;
+  inputGateHookAddr: number;
   promptHookAddr: number;
   buttonAHookAddr: number;
   taskHandleInputExitAddr: number;
@@ -491,6 +492,7 @@ export function analyzeEmeraldRom(
 
   // Exact Prompt hook site (Task_HandleInput + 0x20), Button A hook site, PlaySE, and exit epilogue
   let promptHookAddr = 0;
+  let inputGateHookAddr = 0;
   let buttonAHookAddr = 0;
   let taskHandleInputExitAddr = 0;
   let playSE = 0;
@@ -510,6 +512,26 @@ export function analyzeEmeraldRom(
       ) {
         promptHookAddr = (0x08000000 + cur - 2) >>> 0;
         break;
+      }
+    }
+
+    if (promptHookAddr >= 0x08000000) {
+      const gateOff = promptHookAddr - 0x08000000 - 0x16;
+      const ldrOff = gateOff + 8;
+      const ldr = readU16(bytes, ldrOff);
+      const literalOff = ((ldrOff + 4) & ~3) + ((ldr & 0xff) << 2);
+      if (
+        (gateOff & 3) === 2 &&
+        readU16(bytes, gateOff) === 0x0600 &&
+        readU16(bytes, gateOff + 2) === 0x0e00 &&
+        readU16(bytes, gateOff + 4) === 0x2801 &&
+        (readU16(bytes, gateOff + 6) & 0xff00) === 0xd000 &&
+        (ldr & 0xff00) === 0x4800 &&
+        readU16(bytes, gateOff + 10) === 0x79c1 &&
+        literalOff + 4 <= bytes.length &&
+        readU32(bytes, literalOff) === gPaletteFade
+      ) {
+        inputGateHookAddr = (0x08000000 + gateOff) >>> 0;
       }
     }
 
@@ -813,6 +835,7 @@ export function analyzeEmeraldRom(
     ['ScheduleBgCopyTilemapToVram', scheduleBgCopyTilemapToVram],
     ['AddTextPrinterParameterized4', addTextPrinter4],
     ['Task_HandleInput', summaryHandleInput],
+    ['InputGateHookAddr', inputGateHookAddr],
     ['PromptHookAddr', promptHookAddr],
     ['ButtonAHookAddr', buttonAHookAddr],
     ['Task_HandleInput_Exit', taskHandleInputExitAddr],
@@ -845,6 +868,7 @@ export function analyzeEmeraldRom(
     scheduleBgCopyTilemapToVram,
     addTextPrinter4,
     summaryHandleInput,
+    inputGateHookAddr,
     promptHookAddr,
     buttonAHookAddr,
     taskHandleInputExitAddr,
@@ -856,12 +880,12 @@ export function analyzeEmeraldRom(
   const lines = [
     '=== EMERALD CALIBRATED ROM ANALYSIS (pokeemerald) ===',
     `ROM: ${header.gameCode} | Target: ${target} | Rev: ${header.version} | CRC32: ${header.crc32}`,
-    `Status: ${patcherCalibrated ? 'PATCHER READY (26/26 verified)' : `INCOMPLETE (missing: ${missingPatchSymbols.join(', ')})`}`,
+    `Status: ${patcherCalibrated ? 'PATCHER READY (27/27 verified)' : `INCOMPLETE (missing: ${missingPatchSymbols.join(', ')})`}`,
     `Tables: gBaseStats=${formatHex(tables.gBaseStats)} gNatureStatTable=${formatHex(tables.gNatureStatTable)} gNatureNamePointers=${formatHex(tables.gNatureNamePointers)} gTypeNames=${formatHex(tables.gTypeNames)}`,
     `CoreRAM: sMonSummaryScreenPtr=${formatHex(sMonSummaryScreenPtr)} gMain=${formatHex(gMain)} gTasks=${formatHex(gTasks)} gPaletteFade=${formatHex(gPaletteFade)} gWindows=${formatHex(gWindows)}`,
     `CoreFuncs: GetMonData=${formatHex(getMonData)} ConvInt=${formatHex(convertIntToDecimalString)} PlaySE=${formatHex(playSE)} LoadPalette=${formatHex(loadPalette)} AddTextPrinter4=${formatHex(addTextPrinter4)}`,
     `WindowAPI: AddWin=${formatHex(addWindow)} RemWin=${formatHex(removeWindow)} CopyToVram=${formatHex(copyWindowToVram)} PutTilemap=${formatHex(putWindowTilemap)} ClearTilemap=${formatHex(clearWindowTilemap)} FillRect=${formatHex(fillWindowPixelRect)} FillBuf=${formatHex(fillWindowPixelBuffer)} SchedBg=${formatHex(scheduleBgCopyTilemapToVram)}`,
-    `SummaryHook: TaskInput=${formatHex(summaryHandleInput)} PromptHook=${formatHex(promptHookAddr)} ButtonAHook=${formatHex(buttonAHookAddr)} Exit=${formatHex(taskHandleInputExitAddr)} ChangeMon=${formatHex(summaryChangeMon)}`,
+    `SummaryHook: TaskInput=${formatHex(summaryHandleInput)} InputGate=${formatHex(inputGateHookAddr)} PromptHook=${formatHex(promptHookAddr)} ButtonAHook=${formatHex(buttonAHookAddr)} Exit=${formatHex(taskHandleInputExitAddr)} ChangeMon=${formatHex(summaryChangeMon)}`,
     `RepelEngine: ${repelSymbols.ready ? `READY (Update=${formatHex(repelSymbols.updateRepelCounterAddr)} VarGet=${formatHex(repelSymbols.varGetAddr)} VarSet=${formatHex(repelSymbols.varSetAddr)} Setup=${formatHex(repelSymbols.scriptContextSetupAddr)} Vanilla=${formatHex(repelSymbols.vanillaRepelScriptAddr)})` : `NOT READY (${repelSymbols.diagnosticNote})`}`,
     `WallClockRtc: ${wallClockSymbols.ready ? `READY (${wallClockSymbols.diagnosticNote})` : `NOT READY (${wallClockSymbols.diagnosticNote})`}`,
     `FreeSpace: ${freeSpaceBlocks.slice(0, 4).map((b) => `${formatHex(b.gbaAddress)}(${Math.round(b.sizeBytes / 1024)}KB)`).join(', ')}`,

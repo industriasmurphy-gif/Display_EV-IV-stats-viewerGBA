@@ -29,6 +29,7 @@ interface EmeraldSlotState {
   analysis: EmeraldAnalysisResult | null;
   patchResult: EmeraldPatchResult | null;
   selectedFreeSpace: number;
+  enableEvIvScreen: boolean;
   censorEggIv: boolean;
   enableReusableRepel: boolean;
   enableAutoRtcClock: boolean;
@@ -42,6 +43,7 @@ const createInitialEmeraldSlot = (): EmeraldSlotState => ({
   analysis: null,
   patchResult: null,
   selectedFreeSpace: 0,
+  enableEvIvScreen: true,
   censorEggIv: true,
   enableReusableRepel: true,
   enableAutoRtcClock: true,
@@ -98,6 +100,8 @@ const EMERALD_COPY = {
     patchReady: 'LISTO PARA PARCHAR',
     coreMissing: (n: number) => `Faltan ${n}`,
     freeSpace: 'Espacio libre (0xFF)',
+    evIvScreenLabel: 'Incluir pantalla nativa EV-IV',
+    evIvScreenDesc: 'Añade la pantalla EV-IV y sus colores de Naturaleza. Repelentes y reloj RTC siguen siendo independientes.',
     eggCensorLabel: 'Ocultar IVs y Naturaleza en Huevos como "??" (mostrar solo ciclos)',
     eggCensorDesc:
       'Si está desactivado, verás los IVs reales del Huevo además de los ciclos restantes para eclosionar.',
@@ -115,6 +119,8 @@ const EMERALD_COPY = {
     patchedControls:
       'En el emulador: entra a Datos del Pokémon y pulsa A en la página de Habilidades (o en un Huevo) para abrir EV-IV. Pulsa A o B para volver.',
     patchedModules: {
+      evIvOn: 'Pantalla EV-IV y Naturalezas: Incluidas',
+      evIvOff: 'Pantalla EV-IV y Naturalezas: Omitidas',
       natures: 'Naturalezas rojo/azul + Poder Oculto: Incluido',
       repelOn: 'Repelentes Sí/No: Activado',
       repelOff: 'Repelentes Sí/No: Desactivado',
@@ -180,6 +186,8 @@ const EMERALD_COPY = {
     patchReady: 'READY TO PATCH',
     coreMissing: (n: number) => `Missing ${n}`,
     freeSpace: 'Free space (0xFF)',
+    evIvScreenLabel: 'Include native EV-IV screen',
+    evIvScreenDesc: 'Adds the EV-IV screen and Nature colors. Repel and RTC remain independent modules.',
     eggCensorLabel: 'Censor Egg IVs & Nature as "??" (show egg cycles only)',
     eggCensorDesc:
       'When disabled, Eggs show full IVs alongside remaining hatch cycles.',
@@ -197,6 +205,8 @@ const EMERALD_COPY = {
     patchedControls:
       'In emulator: open Pokémon Summary → Skills page (or an Egg) and press A to open EV-IV. Press A or B to return.',
     patchedModules: {
+      evIvOn: 'EV-IV screen and Natures: Included',
+      evIvOff: 'EV-IV screen and Natures: Omitted',
       natures: 'Red/blue natures + Hidden Power: Built-in',
       repelOn: 'Yes/No Repels: Enabled',
       repelOff: 'Yes/No Repels: Disabled',
@@ -333,6 +343,7 @@ export const EmeraldPage: React.FC<EmeraldPageProps> = ({
       const result = patchEmeraldRom(slot.analysis, {
         target: region,
         freeSpaceAddress: slot.selectedFreeSpace || slot.analysis.freeSpaceBlocks[0]?.gbaAddress || 0,
+        enableEvIvScreen: slot.enableEvIvScreen,
         censorEggIv: slot.censorEggIv,
         enableReusableRepel:
           slot.enableReusableRepel && Boolean(slot.analysis.repelSymbols.ready),
@@ -703,11 +714,34 @@ export const EmeraldPage: React.FC<EmeraldPageProps> = ({
 
                             {slot.analysis.symbols.patcherCalibrated ? (
                               <div className="space-y-4">
-                                {/* 3 Optional Toggles */}
+                                {/* Patch module toggles */}
                                 <div className="space-y-2.5">
                                   <label className="flex items-start gap-3 p-3.5 rounded-lg border cursor-pointer select-none bg-[#0D1614] border-[#1E332B]">
                                     <input
                                       type="checkbox"
+                                      checked={slot.enableEvIvScreen}
+                                      onChange={(e) =>
+                                        updateSlot(regionId, {
+                                          enableEvIvScreen: e.target.checked,
+                                          patchResult: null,
+                                        })
+                                      }
+                                      className="mt-0.5 accent-[#10B981] w-4 h-4 cursor-pointer shrink-0"
+                                    />
+                                    <div className="space-y-0.5 text-xs">
+                                      <div className="font-semibold text-[#E6ECF5]">
+                                        {t.evIvScreenLabel}
+                                      </div>
+                                      <div className="text-[#8E9BB0] leading-relaxed">
+                                        {t.evIvScreenDesc}
+                                      </div>
+                                    </div>
+                                  </label>
+
+                                  <label className="flex items-start gap-3 p-3.5 rounded-lg border cursor-pointer select-none bg-[#0D1614] border-[#1E332B]">
+                                    <input
+                                      type="checkbox"
+                                      disabled={!slot.enableEvIvScreen}
                                       checked={slot.censorEggIv}
                                       onChange={(e) =>
                                         updateSlot(regionId, {
@@ -821,10 +855,17 @@ export const EmeraldPage: React.FC<EmeraldPageProps> = ({
                                         </span>
                                       </div>
                                       <p className="text-xs text-[#C7ECDD] leading-relaxed">
-                                        {t.patchedControls}
+                                        {slot.enableEvIvScreen
+                                          ? t.patchedControls
+                                          : uiLang === 'es'
+                                            ? 'La pantalla EV-IV no se incluyó. Repelentes y el reloj RTC se aplican según las casillas seleccionadas.'
+                                            : 'The EV-IV screen was not included. Repels and the RTC clock are applied according to the selected checkboxes.'}
                                       </p>
                                       <p className="text-xs text-[#86EFAC] font-medium">
-                                        {t.patchedModules.natures} ·{' '}
+                                        {slot.enableEvIvScreen
+                                          ? t.patchedModules.evIvOn
+                                          : t.patchedModules.evIvOff}{' '}
+                                        ·{' '}
                                         {slot.patchResult.verificationLog.some((l) =>
                                           l.includes('Reusable Repels')
                                         )

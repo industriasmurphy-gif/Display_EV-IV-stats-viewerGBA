@@ -157,7 +157,8 @@ const wallClockByTarget = {
 let totalPassed = 0;
 
 for (const target of ['AXVS', 'AXVE', 'AXPS', 'AXPE']) {
-  for (const enableEggCensor of [false, true]) {
+  for (const enableEvIvScreen of [false, true]) {
+   for (const enableEggCensor of [false, true]) {
     for (const enableReusableRepel of [false, true]) {
       for (const enableAutoRtcClock of [false, true]) {
         // Vary 4-byte vs 2-byte hook alignment across targets to test trampoline alignment paths
@@ -203,6 +204,7 @@ for (const target of ['AXVS', 'AXVE', 'AXPS', 'AXPE']) {
         };
 
         const res = patchRubyRomBinary(analysis, {
+          enableEvIvScreen,
           enableEggCensor,
           enableReusableRepel,
           enableAutoRtcClock,
@@ -211,9 +213,25 @@ for (const target of ['AXVS', 'AXVE', 'AXPS', 'AXPE']) {
           throw new Error('verifiedReadback=false para ' + target);
         }
 
-        const expectedHooks = 3 + (enableReusableRepel ? 1 : 0) + (enableAutoRtcClock ? 1 : 0);
+        const expectedHooks = (enableEvIvScreen ? 3 : 0) + (enableReusableRepel ? 1 : 0) + (enableAutoRtcClock ? 1 : 0);
         if (res.hooks.length !== expectedHooks) {
           throw new Error('Esperaba ' + expectedHooks + ' hooks para ' + target + ', obtuvo ' + res.hooks.length);
+        }
+
+        if (!enableEvIvScreen) {
+          if (res.hooks.some((h) => h.name.startsWith('SummaryScreen_'))) {
+            throw new Error('Se instalaron hooks de EV-IV estando desactivada la pantalla en ' + target);
+          }
+          if (!enableReusableRepel && !enableAutoRtcClock) {
+            if (res.injectedPayloadBytes.length !== 0 ||
+                res.patchedRom.some((byte, index) => byte !== rom[index])) {
+              throw new Error('La ROM debería quedar intacta con todos los módulos desactivados en ' + target);
+            }
+          } else if (res.injectedPayloadBytes.length === 0) {
+            throw new Error('Los módulos opcionales no se inyectaron sin la pantalla EV-IV en ' + target);
+          }
+          totalPassed++;
+          continue;
         }
 
         const hasRtcName = res.outputFileName.includes('_RTC_');
@@ -325,6 +343,7 @@ for (const target of ['AXVS', 'AXVE', 'AXPS', 'AXPE']) {
         );
       }
     }
+  }
   }
 }
 console.log('\\n✔ Todas las ' + totalPassed + ' variantes de Rubí/Zafiro (EV-IV + Naturalezas coloreadas + Repelentes + Reloj RTC) pasaron la validación binaria y de flujo CFG.');

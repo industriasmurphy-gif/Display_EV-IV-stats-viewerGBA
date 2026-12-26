@@ -59,6 +59,8 @@ export interface UiCopy {
   readyBadge: string;
   missingBadge: (count: number) => string;
   freeSpaceLabel: string;
+  evIvScreenLabel: string;
+  evIvScreenDesc: string;
   eggCensorLabel: string;
   reusableRepelLabel: string;
   reusableRepelDesc: string;
@@ -88,6 +90,8 @@ export interface UiCopy {
   copied: string;
   copyAnalysis: string;
   patchedModules: {
+    evIvOn: string;
+    evIvOff: string;
     natures: string;
     repelOn: string;
     repelOff: string;
@@ -180,6 +184,8 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
     readyBadge: '22/22 LISTO',
     missingBadge: (count) => `Faltan ${count}`,
     freeSpaceLabel: 'Espacio libre (0xFF)',
+    evIvScreenLabel: 'Incluir pantalla nativa EV-IV',
+    evIvScreenDesc: 'Añade la pantalla EV-IV y sus colores de Naturaleza. Los módulos de Repelentes y reloj RTC se pueden configurar por separado.',
     eggCensorLabel: "Censurar EV, IV y BS en Huevos con '?' (mostrar solo pasos de eclosión)",
     reusableRepelLabel: 'Repelentes reutilizables al acabarse (aviso [!] Sí / No)',
     reusableRepelDesc:
@@ -211,6 +217,8 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
     copied: 'Copiado',
     copyAnalysis: 'Copiar',
     patchedModules: {
+      evIvOn: 'Pantalla EV-IV y Naturalezas: Incluidas',
+      evIvOff: 'Pantalla EV-IV y Naturalezas: Omitidas',
       natures: 'Naturalezas rojo/azul: Incluido',
       repelOn: 'Repelentes Sí/No: Activado',
       repelOff: 'Repelentes Sí/No: Desactivado',
@@ -417,6 +425,8 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
     readyBadge: '22/22 READY',
     missingBadge: (count) => `Missing ${count}`,
     freeSpaceLabel: 'Free space (0xFF)',
+    evIvScreenLabel: 'Include native EV-IV screen',
+    evIvScreenDesc: 'Adds the EV-IV screen and Nature colors. Repel and RTC modules can be configured independently.',
     eggCensorLabel: "Censor Egg EV, IV & BS values with '?' (show Hatch Steps only)",
     reusableRepelLabel: 'Reusable Repels when worn off ([!] Yes / No prompt)',
     reusableRepelDesc:
@@ -448,6 +458,8 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
     copied: 'Copied',
     copyAnalysis: 'Copy',
     patchedModules: {
+      evIvOn: 'EV-IV screen and Natures: Included',
+      evIvOff: 'EV-IV screen and Natures: Omitted',
       natures: 'Red/blue natures: Built-in',
       repelOn: 'Yes/No Repels: Enabled',
       repelOff: 'Yes/No Repels: Disabled',

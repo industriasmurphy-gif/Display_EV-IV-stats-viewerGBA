@@ -26,6 +26,7 @@ import { buildWallClockRtcModule } from './wallClockEngine';
 export interface EmeraldPatchOptions {
   target: EmeraldTargetId;
   freeSpaceAddress: number;
+  enableEvIvScreen?: boolean;
   censorEggIv: boolean;
   enableReusableRepel?: boolean;
   enableAutoRtcClock?: boolean;
@@ -589,6 +590,65 @@ export function patchEmeraldRom(
   a.andReg(0, 1);
   a.ldrLit(3, ((sym.promptHookAddr + 8) | 1) >>> 0);
   a.bx(3);
+
+  // The native input handler can return before reaching PromptSyncHook during a mon transition.
+  // Check for the pending reopen immediately after its transition guard instead.
+  a.label('InputGateReopenHook');
+  a.push(0xf0, true); // Preserve taskId and callee-saved registers; also align the native call.
+  a.movReg(7, 0); // Keep the native transition-guard result.
+  a.lslImm(7, 7, 24);
+  a.lsrImm(7, 7, 24);
+  a.cmpImm(7, 1);
+  a.beq('InputGateVanilla');
+  a.lslImm(0, 4, 2);
+  a.addReg(0, 0, 4);
+  a.lslImm(0, 0, 3);
+  a.ldrLit(1, sym.gTasks);
+  a.addReg(0, 0, 1); // r0 = &gTasks[taskId]
+  a.ldrhImm(1, 0, 0x14); // data[10] = pending reopen marker
+  a.ldrLit(2, 0x454d); // 'EM'
+  a.cmpReg(1, 2);
+  a.bne('InputGateVanilla');
+  a.ldrLit(0, sym.gPaletteFade);
+  a.ldrbImm(1, 0, 7);
+  a.movImm(2, 0x80);
+  a.andReg(2, 1);
+  a.cmpImm(2, 0);
+  a.bne('InputGateVanilla');
+
+  a.lslImm(0, 4, 2);
+  a.addReg(0, 0, 4);
+  a.lslImm(0, 0, 3);
+  a.ldrLit(1, sym.gTasks);
+  a.addReg(0, 0, 1);
+  a.movImm(2, 0);
+  a.strhImm(2, 0, 0x14); // Clear data[10].
+  a.movImm(2, 2);
+  a.strhImm(2, 0, 0x12); // Refresh existing EV-IV windows silently.
+  a.movReg(0, 4);
+  a.bl('OpenEvIvOverlay');
+  a.pop(0xf0);
+  a.addSp(0x04); // Discard the saved LR; Task_HandleInput's epilogue restores its own LR.
+  a.ldrLit(0, (sym.taskHandleInputExitAddr | 1) >>> 0);
+  a.bx(0);
+
+  a.label('InputGateVanilla');
+  a.movReg(0, 7);
+  a.lslImm(0, 0, 24);
+  a.lsrImm(0, 0, 24);
+  a.cmpImm(0, 1);
+  a.beq('InputGateExit');
+  a.ldrLit(0, sym.gPaletteFade); // Recreate the overwritten native LDR.
+  a.pop(0xf0);
+  a.addSp(0x04);
+  a.ldrLit(3, ((sym.inputGateHookAddr + 10) | 1) >>> 0);
+  a.bx(3);
+
+  a.label('InputGateExit');
+  a.pop(0xf0);
+  a.addSp(0x04);
+  a.ldrLit(0, (sym.taskHandleInputExitAddr | 1) >>> 0);
+  a.bx(0);
 
   // SyncPage2EvIvPrompt(r0 = taskId)
   // Uses gTasks[taskId].data[11] (+0x1E) = winTop + 1 (0 = not allocated).
@@ -2164,55 +2224,79 @@ export function patchEmeraldRom(
 
   const evIvPayload = a.finalize();
   const promptSyncThumb = (a.getLabelAddr('PromptSyncHook') | 1) >>> 0;
+  const inputGateReopenThumb = (a.getLabelAddr('InputGateReopenHook') | 1) >>> 0;
+  const includeEvIvScreen = options.enableEvIvScreen !== false;
 
   // Copy original ROM cleanly
   const patchedRom = new Uint8Array(analysis.romBytes);
   const verificationLog: string[] = [];
 
   // Write EV-IV payload
-  patchedRom.set(evIvPayload, payloadFileOff);
-  let cursorAddr = ((baseAddr + evIvPayload.length + 15) & ~15) >>> 0;
+  if (includeEvIvScreen) patchedRom.set(evIvPayload, payloadFileOff);
+  let cursorAddr = includeEvIvScreen
+    ? ((baseAddr + evIvPayload.length + 15) & ~15) >>> 0
+    : baseAddr;
 
-  // Write 8-byte Page 2 "(A) EV-IV" PromptSync trampoline at promptHookAddr (4-byte aligned!)
-  const promptOff = sym.promptHookAddr - 0x08000000;
-  const promptHookBytes = new Uint8Array([
-    0x00, 0x48, // ldr r0, [pc, #0]
-    0x00, 0x47, // bx r0
-    promptSyncThumb & 0xff,
-    (promptSyncThumb >>> 8) & 0xff,
-    (promptSyncThumb >>> 16) & 0xff,
-    (promptSyncThumb >>> 24) & 0xff,
-  ]);
-  patchedRom.set(promptHookBytes, promptOff);
+  if (includeEvIvScreen) {
+    // inputGateHookAddr is 2-byte aligned; the veneer preserves alignment with a leading NOP.
+    const inputGateOff = sym.inputGateHookAddr - 0x08000000;
+    const inputGateHookBytes = new Uint8Array([
+      0xc0, 0x46, // nop
+      0x00, 0x48, // ldr r0, [pc, #0]
+      0x00, 0x47, // bx r0
+      inputGateReopenThumb & 0xff,
+      (inputGateReopenThumb >>> 8) & 0xff,
+      (inputGateReopenThumb >>> 16) & 0xff,
+      (inputGateReopenThumb >>> 24) & 0xff,
+    ]);
+    patchedRom.set(inputGateHookBytes, inputGateOff);
 
-  // Write 10-byte Button A trampoline at buttonAHookAddr (verified 4-byte aligned!)
-  const hookOff = sym.buttonAHookAddr - 0x08000000;
-  const entryThumb = (baseAddr | 1) >>> 0;
-  const hookBytes = new Uint8Array([
-    0x00, 0x48, // ldr r0, [pc, #0]
-    0x00, 0x47, // bx r0
-    entryThumb & 0xff,
-    (entryThumb >>> 8) & 0xff,
-    (entryThumb >>> 16) & 0xff,
-    (entryThumb >>> 24) & 0xff,
-    0xc0, 0x46, // nop
-  ]);
-  patchedRom.set(hookBytes, hookOff);
+    // Write 8-byte Page 2 "(A) EV-IV" PromptSync trampoline at promptHookAddr (4-byte aligned!)
+    const promptOff = sym.promptHookAddr - 0x08000000;
+    const promptHookBytes = new Uint8Array([
+      0x00, 0x48, // ldr r0, [pc, #0]
+      0x00, 0x47, // bx r0
+      promptSyncThumb & 0xff,
+      (promptSyncThumb >>> 8) & 0xff,
+      (promptSyncThumb >>> 16) & 0xff,
+      (promptSyncThumb >>> 24) & 0xff,
+    ]);
+    patchedRom.set(promptHookBytes, promptOff);
 
+    // Write 10-byte Button A trampoline at buttonAHookAddr (verified 4-byte aligned!)
+    const hookOff = sym.buttonAHookAddr - 0x08000000;
+    const entryThumb = (baseAddr | 1) >>> 0;
+    const hookBytes = new Uint8Array([
+      0x00, 0x48, // ldr r0, [pc, #0]
+      0x00, 0x47, // bx r0
+      entryThumb & 0xff,
+      (entryThumb >>> 8) & 0xff,
+      (entryThumb >>> 16) & 0xff,
+      (entryThumb >>> 24) & 0xff,
+      0xc0, 0x46, // nop
+    ]);
+    patchedRom.set(hookBytes, hookOff);
+
+    verificationLog.push(
+      `[OK] Emerald Native Page-2 EV-IV payload (${evIvPayload.length} bytes) @ ${formatHex(baseAddr)}`
+    );
+    verificationLog.push(
+      `[OK] Pending EV-IV reopen gate hook (10 bytes) @ ${formatHex(sym.inputGateHookAddr)} -> ${formatHex(inputGateReopenThumb)}`
+    );
+    verificationLog.push(
+      `[OK] Page 2 (A) EV-IV Prompt Hook (8 bytes) @ ${formatHex(sym.promptHookAddr)} -> ${formatHex(promptSyncThumb)}`
+    );
+    verificationLog.push(
+      `[OK] Button A Hook (10 bytes) @ ${formatHex(sym.buttonAHookAddr)} -> ${formatHex(entryThumb)}`
+    );
+    verificationLog.push(
+      `[OK] DPAD Up/Down Party Switch: ${sym.summaryChangeMon ? `ChangeMon=${formatHex(sym.summaryChangeMon)} (auto-reopen EV-IV)` : 'NOT FOUND (DPAD switch disabled)'}`
+    );
+  } else {
+    verificationLog.push('[OK] EV-IV screen patch: OFF');
+  }
   verificationLog.push(
-    `[OK] Emerald Native Page-2 EV-IV payload (${evIvPayload.length} bytes) @ ${formatHex(baseAddr)}`
-  );
-  verificationLog.push(
-    `[OK] Page 2 (A) EV-IV Prompt Hook (8 bytes) @ ${formatHex(sym.promptHookAddr)} -> ${formatHex(promptSyncThumb)}`
-  );
-  verificationLog.push(
-    `[OK] Button A Hook (10 bytes) @ ${formatHex(sym.buttonAHookAddr)} -> ${formatHex(entryThumb)}`
-  );
-  verificationLog.push(
-    `[OK] DPAD Up/Down Party Switch: ${sym.summaryChangeMon ? `ChangeMon=${formatHex(sym.summaryChangeMon)} (auto-reopen EV-IV)` : 'NOT FOUND (DPAD switch disabled)'}`
-  );
-  verificationLog.push(
-    `[OK] Egg IV Censor: ${options.censorEggIv ? 'ON (? + Hatch Steps)' : 'OFF (Full IVs)'}`
+    `[OK] Egg IV Censor: ${includeEvIvScreen && options.censorEggIv ? 'ON (? + Hatch Steps)' : 'OFF (Full IVs)'}`
   );
 
   // Optional Module 2: Reusable Repels (B2W2 prompt)
@@ -2247,14 +2331,14 @@ export function patchEmeraldRom(
   const ipsPatch = generateIpsPatch(analysis.romBytes, patchedRom);
 
   const cleanBase = analysis.header.fileName.replace(/\.(gba|bin)$/i, '');
-  const outputFileName = `${cleanBase}_EV-IV_${options.target}.gba`;
+  const outputFileName = `${cleanBase}_${includeEvIvScreen ? 'EV-IV_' : ''}${options.target}.gba`;
 
   return {
     patchedRom,
     ipsPatch,
     payloadSize: totalPayloadSize,
     payloadAddress: baseAddr,
-    hookAddress: sym.buttonAHookAddr,
+    hookAddress: includeEvIvScreen ? sym.buttonAHookAddr : 0,
     originalCrc32,
     patchedCrc32,
     outputFileName,

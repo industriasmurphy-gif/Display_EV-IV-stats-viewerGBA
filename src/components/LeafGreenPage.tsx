@@ -33,6 +33,7 @@ interface LeafGreenSlotState {
   analysis: LeafGreenAnalysisResult | null;
   patchResult: LeafGreenPatchResult | null;
   selectedFreeSpace: number;
+  enableEvIvScreen: boolean;
   censorEggIv: boolean;
   enableReusableRepel: boolean;
   errorMsg: string | null;
@@ -45,6 +46,7 @@ const createInitialLgSlot = (): LeafGreenSlotState => ({
   analysis: null,
   patchResult: null,
   selectedFreeSpace: 0,
+  enableEvIvScreen: true,
   censorEggIv: false,
   enableReusableRepel: true,
   errorMsg: null,
@@ -149,6 +151,8 @@ const LG_COPY = {
     patchReady: 'LISTO PARA PARCHAR',
     coreMissing: (n: number) => `Faltan ${n}`,
     freeSpace: 'Espacio libre (0xFF)',
+    evIvScreenLabel: 'Incluir pantalla nativa EV-IV',
+    evIvScreenDesc: 'Añade la pantalla EV-IV y sus colores de Naturaleza. Repelentes sigue siendo independiente.',
     eggCensorLabel: 'Ocultar IVs y Naturaleza en Huevos como "?" (mostrar solo pasos)',
     eggCensorDesc: 'Si está desactivado, verás los IVs reales del Huevo además de los pasos y ciclos para eclosionar.',
     reusableRepelLabel: 'Repelentes reutilizables al acabarse (aviso [!] Sí / No)',
@@ -161,6 +165,8 @@ const LG_COPY = {
     patchedControls:
       'En el emulador: entra a Datos → página de Habilidades (o en un Huevo) y pulsa A para abrir EV-IV. Pulsa A o B para volver.',
     patchedModules: {
+      evIvOn: 'Pantalla EV-IV y Naturalezas: Incluidas',
+      evIvOff: 'Pantalla EV-IV y Naturalezas: Omitidas',
       natures: 'Naturalezas rojo/azul: Incluido',
       repelOn: 'Repelentes Sí/No: Activado',
       repelOff: 'Repelentes Sí/No: Desactivado',
@@ -262,6 +268,8 @@ const LG_COPY = {
     patchReady: 'READY TO PATCH',
     coreMissing: (n: number) => `Missing ${n}`,
     freeSpace: 'Free space (0xFF)',
+    evIvScreenLabel: 'Include native EV-IV screen',
+    evIvScreenDesc: 'Adds the EV-IV screen and Nature colors. Repel remains an independent module.',
     eggCensorLabel: 'Censor Egg IVs & Nature as "?" (show hatch steps only)',
     eggCensorDesc: 'When disabled, Eggs show full IVs alongside remaining hatch steps and cycles.',
     reusableRepelLabel: 'Reusable Repels when worn off ([!] Yes / No prompt)',
@@ -274,6 +282,8 @@ const LG_COPY = {
     patchedControls:
       'In emulator: open Summary → Skills page (or an Egg) and press A to open EV-IV. Press A or B to return.',
     patchedModules: {
+      evIvOn: 'EV-IV screen and Natures: Included',
+      evIvOff: 'EV-IV screen and Natures: Omitted',
       natures: 'Red/blue natures: Built-in',
       repelOn: 'Yes/No Repels: Enabled',
       repelOff: 'Yes/No Repels: Disabled',
@@ -469,6 +479,7 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
       const result = buildLeafGreenPatch(slot.analysis, {
         target: region,
         freeSpaceAddress: slot.selectedFreeSpace || slot.analysis.selectedFreeSpace,
+        enableEvIvScreen: slot.enableEvIvScreen,
         censorEggIv: slot.censorEggIv,
         enableReusableRepel:
           slot.enableReusableRepel && Boolean(slot.analysis.repelSymbols?.ready),
@@ -489,7 +500,13 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
     const hasRepel = slot.patchResult.verificationLog.some((l) =>
       l.startsWith('Reusable Repels: ON')
     );
-    const suffix = hasRepel ? `_EV-IV_REPEL_${region}` : `_EV-IV_v2_${region}`;
+    const suffix = slot.enableEvIvScreen
+      ? hasRepel
+        ? `_EV-IV_REPEL_${region}`
+        : `_EV-IV_v2_${region}`
+      : hasRepel
+        ? `_REPEL_${region}`
+        : `_${region}`;
     downloadBlob(slot.patchResult.patchedRom, `${base}${suffix}.gba`);
   };
 
@@ -500,7 +517,13 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
     const hasRepel = slot.patchResult.verificationLog.some((l) =>
       l.startsWith('Reusable Repels: ON')
     );
-    const suffix = hasRepel ? `_EV-IV_REPEL_${region}` : `_EV-IV_v2_${region}`;
+    const suffix = slot.enableEvIvScreen
+      ? hasRepel
+        ? `_EV-IV_REPEL_${region}`
+        : `_EV-IV_v2_${region}`
+      : hasRepel
+        ? `_REPEL_${region}`
+        : `_${region}`;
     downloadBlob(slot.patchResult.ipsPatch, `${base}${suffix}.ips`);
   };
 
@@ -962,11 +985,34 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
 
                             {slot.analysis.symbols.patcherCalibrated ? (
                               <div className="space-y-4">
-                                {/* Optional Patch Toggles (Egg Censor & Reusable Repels; Colored Natures are always built-in) */}
+                                {/* Patch module toggles */}
                                 <div className="space-y-2.5">
                                   <label className={`flex items-start gap-3 p-3.5 rounded-lg border cursor-pointer select-none ${theme.toggleCard}`}>
                                     <input
                                       type="checkbox"
+                                      checked={slot.enableEvIvScreen}
+                                      onChange={(e) =>
+                                        updateSlot(regionId, {
+                                          enableEvIvScreen: e.target.checked,
+                                          patchResult: null,
+                                        })
+                                      }
+                                      className={`mt-0.5 ${theme.checkboxAccent} w-4 h-4 cursor-pointer shrink-0`}
+                                    />
+                                    <div className="space-y-0.5 text-xs">
+                                      <div className="font-semibold text-[#E6ECF5]">
+                                        {t.evIvScreenLabel}
+                                      </div>
+                                      <div className="text-[#8E9BB0] leading-relaxed">
+                                        {t.evIvScreenDesc}
+                                      </div>
+                                    </div>
+                                  </label>
+
+                                  <label className={`flex items-start gap-3 p-3.5 rounded-lg border select-none ${theme.toggleCard} ${!slot.enableEvIvScreen ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}>
+                                    <input
+                                      type="checkbox"
+                                      disabled={!slot.enableEvIvScreen}
                                       checked={slot.censorEggIv}
                                       onChange={(e) =>
                                         updateSlot(regionId, {
@@ -1046,10 +1092,17 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
                                         </span>
                                       </div>
                                       <p className="text-xs text-[#C7ECDD] leading-relaxed">
-                                        {t.patchedControls}
+                                        {slot.enableEvIvScreen
+                                          ? t.patchedControls
+                                          : uiLang === 'es'
+                                            ? 'La pantalla EV-IV no se incluyó. Los módulos opcionales se aplican según las casillas seleccionadas.'
+                                            : 'The EV-IV screen was not included. Optional modules are applied according to the selected checkboxes.'}
                                       </p>
                                       <p className="text-xs text-[#86EFAC] font-medium">
-                                        {t.patchedModules.natures} ·{' '}
+                                        {slot.enableEvIvScreen
+                                          ? t.patchedModules.evIvOn
+                                          : t.patchedModules.evIvOff}{' '}
+                                        ·{' '}
                                         {slot.patchResult.verificationLog.some((l) =>
                                           l.startsWith('Reusable Repels: ON')
                                         )

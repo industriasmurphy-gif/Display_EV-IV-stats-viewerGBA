@@ -7,7 +7,7 @@
  *
  * Comprueba que todas las 16 variantes de Esmeralda (BPES / BPEE × Censura Huevo × Repelentes × Reloj Auto-RTC)
  * ensamblen sin desbordes de rama ni literal pools, valida todos los hooks (Button A, Repel y WallClock)
- * y recorre el grafo CFG completo asegurando 0 opcodes inválidos y 0 colisiones con literal pools.
+ * valida los hooks de reapertura y recorre el CFG asegurando 0 opcodes inválidos ni colisiones.
  */
 
 import { spawnSync } from 'node:child_process';
@@ -31,6 +31,7 @@ const PROFILES = {
     scheduleBgCopyTilemapToVram: 0x081995c0,
     addTextPrinter4: 0x08199af0,
     summaryHandleInput: 0x081c0130,
+    inputGateHookAddr: 0x081c013a,
     promptHookAddr: 0x081c0150,
     buttonAHookAddr: 0x081c01cc,
     taskHandleInputExitAddr: 0x081c021e,
@@ -59,6 +60,7 @@ const PROFILES = {
     scheduleBgCopyTilemapToVram: 0x081999bc,
     addTextPrinter4: 0x08199eec,
     summaryHandleInput: 0x081c0510,
+    inputGateHookAddr: 0x081c051a,
     promptHookAddr: 0x081c0530,
     buttonAHookAddr: 0x081c05ac,
     taskHandleInputExitAddr: 0x081c05fe,
@@ -122,6 +124,7 @@ for (const target of ['BPES', 'BPEE']) {
       scheduleBgCopyTilemapToVram: p.scheduleBgCopyTilemapToVram,
       addTextPrinter4: p.addTextPrinter4,
       summaryHandleInput: p.summaryHandleInput,
+      inputGateHookAddr: p.inputGateHookAddr,
       promptHookAddr: p.promptHookAddr,
       buttonAHookAddr: p.buttonAHookAddr,
       taskHandleInputExitAddr: p.taskHandleInputExitAddr,
@@ -144,12 +147,14 @@ for (const target of ['BPES', 'BPEE']) {
     diagnosticSummary: '',
   };
 
-  for (const censorEggIv of [false, true]) {
+  for (const enableEvIvScreen of [false, true]) {
+   for (const censorEggIv of [false, true]) {
     for (const enableReusableRepel of [false, true]) {
       for (const enableAutoRtcClock of [false, true]) {
         const res = patchEmeraldRom(analysis, {
           target,
           freeSpaceAddress: 0x08e3cf70,
+          enableEvIvScreen,
           censorEggIv,
           enableReusableRepel,
           enableAutoRtcClock,
@@ -159,6 +164,21 @@ for (const target of ['BPES', 'BPEE']) {
         const ipsTail = new TextDecoder().decode(res.ipsPatch.slice(-3));
         if (ipsHead !== 'PATCH' || ipsTail !== 'EOF') {
           throw new Error('IPS inválido para ' + target);
+        }
+
+        if (!enableEvIvScreen) {
+          if (res.hookAddress !== 0 || res.outputFileName.includes('_EV-IV_')) {
+            throw new Error('El parche EV-IV sigue activo aunque esté desmarcado en ' + target);
+          }
+          if (!enableReusableRepel && !enableAutoRtcClock &&
+              res.patchedRom.some((byte, index) => byte !== analysis.romBytes[index])) {
+            throw new Error('La ROM se modificó sin módulos activos en ' + target);
+          }
+          if ((enableReusableRepel || enableAutoRtcClock) && res.payloadSize === 0) {
+            throw new Error('Los módulos opcionales no se inyectaron sin la pantalla EV-IV en ' + target);
+          }
+          count++;
+          continue;
         }
 
         const base = res.payloadAddress;
@@ -183,12 +203,24 @@ for (const target of ['BPES', 'BPEE']) {
           throw new Error('PromptSync hook inválido en ' + target);
         }
 
-        // Queue ButtonAHook, PromptSyncHook, and EvIvModalTask (second push {r4-r7, lr} after SyncPage2EvIvPrompt)
+        const gateTarget = u32(p.inputGateHookAddr + 6);
+        if (
+          u16(p.inputGateHookAddr) !== 0x46c0 ||
+          u16(p.inputGateHookAddr + 2) !== 0x4800 ||
+          u16(p.inputGateHookAddr + 4) !== 0x4700 ||
+          (gateTarget & 1) !== 1 ||
+          (gateTarget & ~1) < base ||
+          (gateTarget & ~1) >= end
+        ) {
+          throw new Error('InputGate reopen hook inválido en ' + target);
+        }
+
+        // Queue ButtonAHook, PromptSyncHook, InputGateReopenHook, and modal task entries.
         const b5f0Entries = [];
         for (let a = base; a < base + 0x260; a += 2) {
           if (u16(a) === 0xb5f0) b5f0Entries.push(a);
         }
-        const queue = [base, promptTarget & ~1, ...b5f0Entries].filter(Boolean);
+        const queue = [base, promptTarget & ~1, gateTarget & ~1, ...b5f0Entries].filter(Boolean);
 
         if (enableReusableRepel) {
           const rAddr = p.repel.updateRepelCounterAddr;
@@ -255,6 +287,7 @@ for (const target of ['BPES', 'BPEE']) {
           '| crc32=' + res.patchedCrc32
         );
       }
+    }
     }
   }
 }

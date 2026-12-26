@@ -49,8 +49,8 @@ Parcheador web **100 % local (en el navegador)** organizado por **Regiones (Hoen
 
 | Módulo | Disponibilidad | Modo | Qué hace dentro del juego |
 | :--- | :---: | :---: | :--- |
-| **Pantalla nativa EV-IV** | Las 10 ROMs activas | Siempre incluido | Añade `(A) EV-IV` en Página 2 (`HABIL. POKÉMON` / `POKéMON SKILLS`) con EVs, IVs, Totales, Naturaleza, Poder Oculto (tipo + potencia) y Pasos/Ciclos de eclosión en Huevos. |
-| **Naturalezas coloreadas** | Las 10 ROMs activas | Siempre incluido | Resalta automáticamente en **rojo (`+10 %`)** y **azul (`-10 %`)** las estadísticas afectadas por la Naturaleza únicamente dentro del panel EV-IV. |
+| **Pantalla nativa EV-IV** | Las 10 ROMs activas | Casilla opcional (activada por defecto) | Añade `(A) EV-IV` en Página 2 (`HABIL. POKÉMON` / `POKéMON SKILLS`) con EVs, IVs, Totales, Naturaleza, Poder Oculto (tipo + potencia) y Pasos/Ciclos de eclosión en Huevos. |
+| **Naturalezas coloreadas** | Las 10 ROMs activas | Incluidas al activar EV-IV | Resalta automáticamente en **rojo (`+10 %`)** y **azul (`-10 %`)** las estadísticas afectadas por la Naturaleza únicamente dentro del panel EV-IV. |
 | **Censura de Huevos (`?` / `??`)** | Las 10 ROMs activas | Casilla opcional | Oculta los IVs y la Naturaleza en Huevos dejando visibles únicamente los pasos/ciclos restantes para eclosionar. |
 | **Repelentes reutilizables** | Las 10 ROMs activas | Casilla opcional | Al acabarse un Repelente, Superrepel o Maxirrepel muestra un aviso compacto `[!] Sí / No` para reaplicar otro del mismo tipo o el siguiente disponible en tu mochila. |
 | **Hora automática del reloj (RTC)** | Hoenn completo (`AXVS/AXVE/AXPS/AXPE/BPES/BPEE`) | Casilla opcional | Al abrir el reloj del cuarto en Villa Raíz al iniciar partida, preajusta las manecillas y AM/PM a la hora real exacta del emulador o consola lista para confirmar con **`A`**. Si el RTC está apagado o sin pila, cae con seguridad a `10:00 AM`. |
@@ -86,7 +86,7 @@ Parcheador web **100 % local (en el navegador)** organizado por **Regiones (Hoen
 1. Abre la web y elige tu idioma (**Español / English**) en la barra superior (puedes abrir **Vista previa** o **Guía** antes de subir tu ROM).
 2. Elige tu **Región** (**Hoenn** o **Kanto**), selecciona tu edición y despliega el acordeón de tu idioma.
 3. Carga tu **ROM base limpia sin modificación (`.gba`)** y verifica que los símbolos salgan en verde.
-4. Activa o desactiva las casillas independientes que desees y pulsa **Parchear** para descargar tu `.gba` o `.ips`:
+4. Elige si incluir la pantalla EV-IV; los módulos de Repelentes y reloj RTC se pueden configurar independientemente. Pulsa **Parchear** para descargar tu `.gba` o `.ips`:
 
 | Sufijo del archivo descargado | Módulos incluidos |
 | :--- | :--- |
@@ -94,11 +94,13 @@ Parcheador web **100 % local (en el navegador)** organizado por **Regiones (Hoen
 | `_EV_IV_REPEL_<CÓDIGO>.gba` / `_EV-IV_REPEL_<CÓDIGO>.gba` | EV-IV + Naturalezas + Repelentes reutilizables |
 | `_EV_IV_RTC_<CÓDIGO>.gba` | EV-IV + Naturalezas + Reloj automático RTC *(Rubí/Zafiro)* |
 | `_EV_IV_REPEL_RTC_<CÓDIGO>.gba` | EV-IV + Naturalezas + Repelentes + Reloj automático RTC *(Rubí/Zafiro)* |
+| `_REPEL_RTC_<CÓDIGO>.gba` | Repelentes + Reloj automático RTC, sin pantalla EV-IV *(Rubí/Zafiro)* |
+| `_PATCH_<CÓDIGO>.gba` | Sin módulos seleccionados; la ROM queda sin cambios |
 
 #### Controles dentro del juego
 - **Página 2 (`HABIL. POKÉMON` / `POKéMON SKILLS`) + `A`:** abre el visor nativo **EV-IV**.
 - **Huevo (Página 1) + `A`:** muestra los pasos exactos restantes para eclosionar.
-- **Cruceta `Arriba / Abajo`:** cambia al Pokémon o Huevo anterior/siguiente del equipo o PC sin salir.
+- **Cruceta `Arriba / Abajo` (Rubí/Zafiro y Esmeralda):** cambia al Pokémon o Huevo anterior/siguiente del equipo o PC sin salir. Kanto aún no tiene cambio con cruceta dentro de EV-IV.
 - **`A` o `B`:** vuelve al resumen normal en 1 frame sin alterar sprites ni colores.
 - **Reloj del cuarto (Rubí/Zafiro con RTC activo):** aparece ya en la hora actual; pulsa **`A`** para confirmar o ajústalo manualmente.
 
@@ -112,7 +114,7 @@ Las 5 ediciones oficiales de tercera generación en español e inglés cuentan a
 
 ### 🤖 Desarrollo con IA + 👀 Supervisión Humana
 
-- **🤖 IA (Google AI Studio):** Ingeniería inversa asistida (`pokeruby`, `pokefirered` y `pokeemerald`), ensamblador ARM7TDMI Thumb-1 en TypeScript, escáneres dinámicos de símbolos, módulos de Repelentes y Reloj RTC, interfaz bilingüe por regiones y verificadores automáticos CFG de **64 variantes**.
+- **🤖 IA (Google AI Studio):** Ingeniería inversa asistida (`pokeruby`, `pokefirered` y `pokeemerald`), ensamblador ARM7TDMI Thumb-1 en TypeScript, escáneres dinámicos de símbolos, módulos de Repelentes y Reloj RTC, interfaz bilingüe por regiones y verificadores automáticos CFG de **128 variantes**.
 - **👀 Supervisión Humana:** Dirección del proyecto, pruebas reales en emulador sobre ROMs base limpias sin modificación (`AXVS`, `AXVE`, `AXPS`, `AXPE`, `BPES`, `BPEE`, `BPGS`, `BPGE`, `BPRS`, `BPRE`), recolección de disecciones `.txt`, detección de fallos visuales en hardware real y diseño del flujo por regiones.
 - **🎨 Créditos de diseño (UI/UX):** Diseño y conceptos de interfaz de la pantalla EV/IV realizados en colaboración con Gemini.
 
@@ -120,7 +122,7 @@ Las 5 ediciones oficiales de tercera generación en español e inglés cuentan a
 
 ---
 
-### 💻 Ejecución local y verificación (64 variantes)
+### 💻 Ejecución local y verificación (128 variantes)
 
 ```bash
 git clone https://github.com/industriasmurphy-gif/Display_EV-IV-stats-viewerGBA.git
@@ -134,9 +136,9 @@ npm run dev
 | `npm run dev` | Inicia el servidor local en `http://localhost:3000`. |
 | `npm run lint` | Verifica los tipos de TypeScript (`tsc --noEmit`). |
 | `npm run build` | Genera la compilación de producción en `dist/`. |
-| `node rom-research/tools/verify-ruby-patch-build.mjs` | Valida las **32 variantes** de Rubí/Zafiro (EV-IV + Naturalezas + Huevos + Repelentes + Reloj RTC) y su grafo CFG con 0 colisiones. |
-| `node rom-research/tools/verify-emerald-patch-build.mjs` | Valida las **16 variantes** de Pokémon Esmeralda (`BPES`/`BPEE` · EV-IV + Naturalezas + Poder Oculto + Huevos + Repelentes + Reloj RTC), CFG y `.ips`. |
-| `node rom-research/tools/verify-patch-build.mjs` | Valida las **16 variantes** de Kanto — Verde Hoja y Rojo Fuego (`BPGS`/`BPGE`/`BPRS`/`BPRE`), CFG y exportación `.ips`. |
+| `node rom-research/tools/verify-ruby-patch-build.mjs` | Valida las **64 variantes** de Rubí/Zafiro con y sin pantalla EV-IV, Naturalezas, Huevos, Repelentes y Reloj RTC, además del grafo CFG. |
+| `node rom-research/tools/verify-emerald-patch-build.mjs` | Valida las **32 variantes** de Esmeralda (`BPES`/`BPEE`) con y sin pantalla EV-IV, Repelentes, reloj RTC y exportación `.ips`. |
+| `node rom-research/tools/verify-patch-build.mjs` | Valida las **32 variantes** de Kanto — Verde Hoja y Rojo Fuego (`BPGS`/`BPGE`/`BPRS`/`BPRE`) con y sin pantalla EV-IV, Repelentes y exportación `.ips`. |
 
 📘 **Documentación técnica detallada (ES + EN):** [`rom-research/README.md`](./rom-research/README.md) · [`rom-research/01-rom-signatures.md`](./rom-research/01-rom-signatures.md) · [`rom-research/02-thumb1-patching-guide.md`](./rom-research/02-thumb1-patching-guide.md)
 
@@ -181,8 +183,8 @@ A **100% client-side (in-browser)** GBA ROM patcher organized by **Region (Hoenn
 
 | Module | Coverage | Toggle Mode | In-Game Behavior |
 | :--- | :---: | :---: | :--- |
-| **Native EV-IV Screen** | All 10 active ROMs | Always built-in | Adds `(A) EV-IV` on Page 2 (`POKéMON SKILLS` / `HABIL. POKÉMON`) showing EVs, IVs, Totals, Nature, Hidden Power (type & base power), and exact Egg Hatch Steps/Cycles. |
-| **Nature-Colored Stats** | All 10 active ROMs | Always built-in | Highlights boosted (**red `+10%`**) and lowered (**blue `-10%`**) stats strictly inside the EV-IV screen. |
+| **Native EV-IV Screen** | All 10 active ROMs | Optional checkbox (enabled by default) | Adds `(A) EV-IV` on Page 2 (`POKéMON SKILLS` / `HABIL. POKÉMON`) showing EVs, IVs, Totals, Nature, Hidden Power (type & base power), and exact Egg Hatch Steps/Cycles. |
+| **Nature-Colored Stats** | All 10 active ROMs | Included when EV-IV is enabled | Highlights boosted (**red `+10%`**) and lowered (**blue `-10%`**) stats strictly inside the EV-IV screen. |
 | **Egg Stat Censor (`?` / `??`)** | All 10 active ROMs | Optional checkbox | Masks Egg IVs/Nature while keeping remaining Hatch Steps/Cycles visible. |
 | **Reusable Repels** | All 10 active ROMs | Optional checkbox | When any Repel, Super Repel, or Max Repel wears off, shows a compact `[!] Yes / No` prompt to immediately reuse the same kind or the next available in your Bag. |
 | **Auto-RTC Bedroom Wall Clock** | All Hoenn ROMs (`AXVS/AXVE/AXPS/AXPE/BPES/BPEE`) | Optional checkbox | Opens the starting bedroom wall clock pre-set to your emulator/console real time (hands + AM/PM ready to confirm with **`A`**). Safely falls back to `10:00 AM` if RTC is disabled or the cartridge battery is dry. |
@@ -214,7 +216,7 @@ Requirements: **uncompressed `16 MB` (`16,777,216 bytes`) clean unmodified base 
 
 1. Open the web app and choose your **Region** (**Hoenn** or **Kanto**), **Edition**, and **Language** accordion.
 2. Drop your **clean unmodified base `.gba` ROM** and confirm all native checks pass.
-3. Choose any independent optional toggles and click **Patch** to download `.gba` or `.ips`:
+3. Choose whether to include the EV-IV screen; Repels and Auto-RTC remain independently selectable. Click **Patch** to download `.gba` or `.ips`:
 
 | Output Filename Suffix | Included Modules |
 | :--- | :--- |
@@ -222,26 +224,27 @@ Requirements: **uncompressed `16 MB` (`16,777,216 bytes`) clean unmodified base 
 | `_EV_IV_REPEL_<CODE>.gba` / `_EV-IV_REPEL_<CODE>.gba` | EV-IV + Natures + Reusable Repels |
 | `_EV_IV_RTC_<CODE>.gba` | EV-IV + Natures + Auto-RTC Wall Clock *(Ruby/Sapphire)* |
 | `_EV_IV_REPEL_RTC_<CODE>.gba` | EV-IV + Natures + Reusable Repels + Auto-RTC Wall Clock *(Ruby/Sapphire)* |
+| `_REPEL_RTC_<CODE>.gba` | Reusable Repels + Auto-RTC, without EV-IV *(Ruby/Sapphire)* |
 
 #### In-Game Controls
 - **Page 2 (`POKéMON SKILLS` / `HABIL. POKÉMON`) + `A`:** Opens the native **EV-IV** overlay.
 - **Egg (Page 1) + `A`:** Shows exact remaining Hatch Steps.
-- **D-Pad `Up / Down`:** Switches directly between party/PC Pokémon and Eggs inside EV-IV.
+- **D-Pad `Up / Down` (Ruby/Sapphire and Emerald):** Switches directly between party/PC Pokémon and Eggs inside EV-IV. Kanto games do not currently bind D-Pad switching in the EV-IV overlay.
 - **`A` or `B`:** Restores the standard Summary Screen in 1 frame with zero visual artifacts.
 - **Bedroom Wall Clock (Ruby/Sapphire with RTC enabled):** Pre-filled to current RTC time; press **`A`** to confirm or adjust manually.
 
 ---
 
-### 💻 Local Development & Binary Verification (64 Variants)
+### 💻 Local Development & Binary Verification (128 Variants)
 
 ```bash
 npm install
 npm run dev          # Local dev server on http://localhost:3000
 npm run lint         # TypeScript type-check (tsc --noEmit)
 npm run build        # Production bundle into dist/
-node rom-research/tools/verify-ruby-patch-build.mjs     # Verifies all 32 Ruby/Sapphire combinations + CFG
-node rom-research/tools/verify-emerald-patch-build.mjs  # Verifies all 16 Emerald combinations + CFG + IPS
-node rom-research/tools/verify-patch-build.mjs          # Verifies all 16 LeafGreen/FireRed combinations + CFG + IPS
+node rom-research/tools/verify-ruby-patch-build.mjs     # Verifies 64 Ruby/Sapphire combinations + CFG
+node rom-research/tools/verify-emerald-patch-build.mjs  # Verifies 32 Emerald combinations + CFG + IPS
+node rom-research/tools/verify-patch-build.mjs          # Verifies 32 LeafGreen/FireRed combinations + CFG + IPS
 ```
 
 📘 **Full Bilingual Technical Guides:** [`rom-research/README.md`](./rom-research/README.md) · [`rom-research/01-rom-signatures.md`](./rom-research/01-rom-signatures.md) · [`rom-research/02-thumb1-patching-guide.md`](./rom-research/02-thumb1-patching-guide.md)
