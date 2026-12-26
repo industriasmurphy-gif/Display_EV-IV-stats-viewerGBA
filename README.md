@@ -99,7 +99,7 @@ Parcheador web **100 % local (en el navegador)** organizado por **Regiones (Hoen
 
 #### Controles dentro del juego
 - **Página 2 (`HABIL. POKÉMON` / `POKéMON SKILLS`) + `A`:** abre el visor nativo **EV-IV**.
-- **Huevo (Página 1) + `A`:** muestra los pasos exactos restantes para eclosionar.
+- **Huevo (Página 1) + `A`:** muestra los pasos exactos restantes para eclosionar. En Esmeralda aparece el aviso rojo **(A) EV-IV** en esa ficha.
 - **Cruceta `Arriba / Abajo` (Rubí/Zafiro y Esmeralda):** cambia al Pokémon o Huevo anterior/siguiente del equipo o PC sin salir. Kanto aún no tiene cambio con cruceta dentro de EV-IV.
 - **`A` o `B`:** vuelve al resumen normal en 1 frame sin alterar sprites ni colores.
 - **Reloj del cuarto (Rubí/Zafiro con RTC activo):** aparece ya en la hora actual; pulsa **`A`** para confirmar o ajústalo manualmente.
@@ -228,7 +228,7 @@ Requirements: **uncompressed `16 MB` (`16,777,216 bytes`) clean unmodified base 
 
 #### In-Game Controls
 - **Page 2 (`POKéMON SKILLS` / `HABIL. POKÉMON`) + `A`:** Opens the native **EV-IV** overlay.
-- **Egg (Page 1) + `A`:** Shows exact remaining Hatch Steps.
+- **Egg (Page 1) + `A`:** Shows exact remaining Hatch Steps. Emerald also displays the red **(A) EV-IV** prompt on that page.
 - **D-Pad `Up / Down` (Ruby/Sapphire and Emerald):** Switches directly between party/PC Pokémon and Eggs inside EV-IV. Kanto games do not currently bind D-Pad switching in the EV-IV overlay.
 - **`A` or `B`:** Restores the standard Summary Screen in 1 frame with zero visual artifacts.
 - **Bedroom Wall Clock (Ruby/Sapphire with RTC enabled):** Pre-filled to current RTC time; press **`A`** to confirm or adjust manually.

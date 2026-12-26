@@ -191,6 +191,17 @@ for (const target of ['BPES', 'BPEE']) {
             (pr[addr - 0x08000000 + 2] << 16) |
             (pr[addr - 0x08000000 + 3] << 24)) >>> 0;
 
+        let eggPagePromptCheck = false;
+        for (let addr = base; addr < end - 4; addr += 2) {
+          if (u16(addr) === 0x3070 && u16(addr + 2) === 0x7900) {
+            eggPagePromptCheck = true;
+            break;
+          }
+        }
+        if (!eggPagePromptCheck) {
+          throw new Error('No se detecta summary.isEgg para el aviso EV-IV en ' + target);
+        }
+
         // Verify Button A hook jumps to base|1
         const hookTarget = u32(p.buttonAHookAddr + 4);
         if (hookTarget !== ((base | 1) >>> 0)) {

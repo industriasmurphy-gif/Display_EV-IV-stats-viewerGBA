@@ -3,7 +3,7 @@
  *
  * Authentic Emerald Page 2 Visual Architecture:
  *  - Preserves native Emerald purple/lilac header bar ("HABIL. POKéMON" / "POKÉMON SKILLS" + page dots)
- *    and adds the crisp top-right red circle "(A) EV-IV" on BG0 (WinTop, transparent bg).
+ *    and shows the crisp top-right red circle "(A) EV-IV" on Page 2 and the Egg-only info page.
  *  - Preserves native Emerald aqua-green left portrait card (Nº, markings, live Pokémon sprite,
  *    Name, Poké Ball, Lv, gender) and seamlessly replaces "/SPECIES" with "NAT:<Nature>" + "FEL:<pct>%"
  *    (or Egg Hatch Steps) using exact native aqua fill (#9CDBA5) on WinLeft.
@@ -555,9 +555,8 @@ export function patchEmeraldRom(
   a.flushPool();
 
   // =========================================================================
-  // 1B. PAGE 2 PROMPT HOOK: PromptSyncHook (8-byte veneer at promptHookAddr)
-  // Ensures red circle "(A) EV-IV" appears on Page 2 (HABIL. POKéMON / POKÉMON SKILLS)
-  // BEFORE pressing A, and cleanly frees it when switching to any other page.
+  // 1B. PROMPT HOOK: PromptSyncHook (8-byte veneer at promptHookAddr)
+  // Keeps red circle "(A) EV-IV" visible on Page 2 and the Egg-only info page.
   // Preserves exact vanilla Task_HandleInput registers (r4=taskId, r5=gMain, r2=0x80,
   // r1=gMain.newKeys, r0=newKeys&0x40) before jumping back to promptHookAddr + 8.
   // =========================================================================
@@ -650,7 +649,7 @@ export function patchEmeraldRom(
   a.ldrLit(0, (sym.taskHandleInputExitAddr | 1) >>> 0);
   a.bx(0);
 
-  // SyncPage2EvIvPrompt(r0 = taskId)
+  // Sync EV-IV prompt on Page 2 or the Egg-only info page (r0 = taskId).
   // Uses gTasks[taskId].data[11] (+0x1E) = winTop + 1 (0 = not allocated).
   a.label('SyncPage2EvIvPrompt');
   a.push(0xf0, true); // push {r4-r7, lr} (20B)
@@ -678,15 +677,24 @@ export function patchEmeraldRom(
   a.lslImm(6, 6, 22);
   a.lsrImm(6, 6, 22); // r6 = entry & 0x03FF
 
-  // Check currPageIndex == 1 (PSS_PAGE_SKILLS)
+  // Show the EV-IV prompt on Page 2 and on the Egg-only info page.
   a.ldrLit(0, sym.sMonSummaryScreenPtr);
   a.ldrImm(0, 0, 0);
   a.ldrLit(1, 0x000040c0);
   a.addReg(0, 0, 1);
   a.ldrbImm(0, 0, 0);
   a.cmpImm(0, 1);
-  a.bne('SyncNotPage2');
+  a.beq('SyncPageWithEvIvPrompt');
+  a.cmpImm(0, 0);
+  a.bne('SyncNoEvIvPrompt');
+  a.ldrLit(0, sym.sMonSummaryScreenPtr);
+  a.ldrImm(0, 0, 0);
+  a.addImm8(0, 0x70);
+  a.ldrbImm(0, 0, 4); // summary.isEgg
+  a.cmpImm(0, 0);
+  a.beq('SyncNoEvIvPrompt');
 
+  a.label('SyncPageWithEvIvPrompt');
   // On Page 2: fast-path exit if already allocated and visible (tile == 0x03BC)
   a.ldrhImm(0, 5, 0x1e); // data[11]
   a.cmpImm(0, 0);
@@ -740,7 +748,7 @@ export function patchEmeraldRom(
   a.callRom(sym.scheduleBgCopyTilemapToVram);
   a.b('SyncDone');
 
-  a.label('SyncNotPage2');
+  a.label('SyncNoEvIvPrompt');
   a.ldrhImm(0, 5, 0x1e);
   a.cmpImm(0, 0);
   a.beq('SyncDone');
