@@ -10,6 +10,7 @@ import { computeCrc32, formatHex } from './gbaRomEngine';
 import { LeafGreenAnalysisResult, LeafGreenTargetId } from './leafGreenRomEngine';
 import { buildReusableRepelModule } from './reusableRepelEngine';
 import { buildTrainerCardSidModule } from './trainerCardSidEngine';
+import { scanDaycareStepCounter } from './daycareStepScanner';
 
 function generateIpsPatch(original: Uint8Array, patched: Uint8Array): Uint8Array {
   const chunks: number[] = [0x50, 0x41, 0x54, 0x43, 0x48]; // "PATCH"
@@ -406,6 +407,14 @@ export function buildLeafGreenPatch(
   const isES = options.target === 'BPGS' || options.target === 'BPRS';
   const isFireRed = options.target === 'BPRS' || options.target === 'BPRE';
   const includeEvIvScreen = options.enableEvIvScreen !== false;
+  const daycareStep = sym.daycareStepCounter?.ready
+    ? sym.daycareStepCounter
+    : scanDaycareStepCounter(
+        rom,
+        'pokefirered',
+        sym.getMonData,
+        analysis.trainerCardSidSymbols?.saveBlock2Addr
+      );
   const a = new ThumbAssembler(baseAddr);
 
   // Stack offsets inside OpenEvIvOverlay (88-byte frame, 8-byte aligned)
@@ -1040,6 +1049,28 @@ export function buildLeafGreenPatch(
   a.b('AppLoop');
   a.label('AppDone');
   a.bx(14);
+
+  // CalcEggSteps(r1=eggCycles) -> r1=exact remaining hatch steps
+  // Formula: ((cycles + 1) * 256) - ((gSaveBlock1Ptr->daycare.stepCounter + 1) & 0xFF)
+  // Preserves r0, r4..r7, lr. Clobbers r2, r3.
+  a.label('CalcEggSteps');
+  a.addImm8(1, 1);
+  a.lslImm(1, 1, 8);
+  if (daycareStep.ready && daycareStep.saveBlock1Addr) {
+    a.ldrLit(2, daycareStep.saveBlock1Addr);
+    a.ldrImm(2, 2, 0); // *gSaveBlock1Ptr
+    a.cmpImm(2, 0);
+    a.beq('CalcEggStepsDone');
+    a.ldrLit(3, daycareStep.stepCounterOffset); // 0x309A
+    a.ldrbReg(2, 2, 3);
+    a.addImm8(2, 1);
+    a.lslImm(2, 2, 24);
+    a.lsrImm(2, 2, 24);
+    a.subReg(1, 1, 2);
+    a.label('CalcEggStepsDone');
+  }
+  a.bx(14);
+  a.flushPool(false);
 
   // SetBarsVisibility(r0 = hideBool: 1=hide, 0=show)
   // Hides/restores the 11 HP bar & 9 EXP bar OAM sprites via sprite->invisible (+0x3E bit 2)
@@ -1700,7 +1731,7 @@ export function buildLeafGreenPatch(
 
   a.addRegSp(0, SP_STRBUF);
   a.ldrSp(1, SP_CYCLES);
-  a.lslImm(1, 1, 8); // cycles * 256
+  a.bl('CalcEggSteps'); // exact remaining hatch steps
   a.movImm(2, 0);    // LEFT_ALIGN
   a.movImm(3, 5);
   a.callRom(sym.convertIntToDecimalString);
@@ -1812,7 +1843,7 @@ export function buildLeafGreenPatch(
   a.ldrLabel(1, 'StrColon');
   a.bl('AppendStr');
   a.ldrSp(1, SP_CYCLES);
-  a.lslImm(1, 1, 8);
+  a.bl('CalcEggSteps');
   a.movImm(2, 0);
   a.movImm(3, 5);
   a.callRom(sym.convertIntToDecimalString);

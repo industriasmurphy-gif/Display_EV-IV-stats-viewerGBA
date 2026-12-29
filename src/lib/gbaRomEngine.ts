@@ -7,6 +7,7 @@ import { disassembleThumb } from './thumbDisassembler';
 import { RepelEngineSymbols, scanRepelEngineSymbols } from './reusableRepelEngine';
 import { scanWallClockDissection, WallClockSymbols } from './wallClockEngine';
 import { scanTrainerCardSidSymbols, TrainerCardSidSymbols } from './trainerCardSidEngine';
+import { DaycareStepCounterSymbol, scanDaycareStepCounter } from './daycareStepScanner';
 
 export type GameEditionId = 'RUBY' | 'SAPPHIRE';
 export type RubyTargetId = 'AXVE' | 'AXVS' | 'AXPE' | 'AXPS';
@@ -89,6 +90,7 @@ export interface NativeWindowSymbols {
   menuBlankWindowRect: number;
   playSE: number;
   summaryChangeMon: number;
+  daycareStepCounter?: DaycareStepCounterSymbol;
 }
 
 export interface RomAnalysisResult {
@@ -1349,6 +1351,12 @@ export function analyzeGbaRom(
     getMonDataAddr: nativeMap.getMonData,
     menuPrintTextAddr: menuPrintText,
   });
+  nativeSymbols.daycareStepCounter = scanDaycareStepCounter(
+    bytes,
+    'pokeruby',
+    nativeMap.getMonData,
+    trainerCardSidSymbols.saveBlock2Addr
+  );
 
   diagnosticLines.splice(
     2,

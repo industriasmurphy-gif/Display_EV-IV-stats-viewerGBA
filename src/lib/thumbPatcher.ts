@@ -12,6 +12,7 @@ import { computeCrc32, formatHex, RomAnalysisResult, RubyTargetId } from './gbaR
 import { buildReusableRepelModule } from './reusableRepelEngine';
 import { buildWallClockRtcModule } from './wallClockEngine';
 import { buildTrainerCardSidModule } from './trainerCardSidEngine';
+import { scanDaycareStepCounter } from './daycareStepScanner';
 
 export interface RubyRegionProfile {
   readonly target: RubyTargetId;
@@ -835,6 +836,14 @@ function buildPatchedRubyBinary(
       `No se pudieron verificar todos los símbolos nativos (${ns.missing.join(', ')}). Comparte el análisis profundo para ajustarlo sin riesgo.`
     );
   }
+  const daycareStep = ns.daycareStepCounter?.ready
+    ? ns.daycareStepCounter
+    : scanDaycareStepCounter(
+        analysis.rawRom,
+        'pokeruby',
+        ns.getMonData,
+        analysis.trainerCardSidSymbols?.saveBlock2Addr
+      );
 
   const warnings: string[] = [];
   if (!analysis.header.isRuby && !analysis.header.isSapphire) {
@@ -2058,7 +2067,9 @@ function buildPatchedRubyBinary(
   }
 
   asm
-    // Query MON_DATA_FRIENDSHIP (32): Egg -> cycles * 255 steps; Mon -> (val * 100) / 255 %
+    // Query MON_DATA_FRIENDSHIP (32):
+    // Egg -> exact remaining hatch steps = ((cycles + 1) * 256) - ((eggCycleStepsRemaining + 1) & 0xFF)
+    // Mon -> (val * 100) / 255 %
     .movHi(0, 13)
     .movImm(1, 32)
     .movImm(2, 0)
@@ -2066,8 +2077,18 @@ function buildPatchedRubyBinary(
     .ldrSp(1, 0x84)
     .cmpImm(1, 0)
     .beq('oei_calc_fel')
-    .movImm(1, 255)
-    .mul(0, 1)
+    .addImm8(0, 1)
+    .lslImm(0, 0, 8);
+  if (daycareStep.ready && daycareStep.saveBlock1Addr) {
+    asm
+      .ldrLiteral(1, daycareStep.saveBlock1Addr)
+      .ldrbImm(1, 1, 0)
+      .addImm8(1, 1)
+      .lslImm(1, 1, 24)
+      .lsrImm(1, 1, 24)
+      .subReg(0, 0, 1);
+  }
+  asm
     .b('oei_store_fel')
     .label('oei_calc_fel')
     .movImm(1, 100)

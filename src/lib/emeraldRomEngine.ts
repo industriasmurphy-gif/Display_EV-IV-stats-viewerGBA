@@ -11,6 +11,7 @@ import { computeCrc32, formatHex, FreeSpaceBlock } from './gbaRomEngine';
 import { RepelEngineSymbols, scanRepelEngineSymbols } from './reusableRepelEngine';
 import { scanWallClockSymbols, WallClockSymbols } from './wallClockEngine';
 import { scanTrainerCardSidSymbols, TrainerCardSidSymbols } from './trainerCardSidEngine';
+import { DaycareStepCounterSymbol, scanDaycareStepCounter } from './daycareStepScanner';
 
 export type EmeraldTargetId = 'BPES' | 'BPEE';
 
@@ -61,6 +62,7 @@ export interface EmeraldNativeSymbols {
   changeSummaryPokemon: number;
   buttonAHookAddr: number;
   taskHandleInputExitAddr: number;
+  daycareStepCounter?: DaycareStepCounterSymbol;
   // Verification flags
   patcherCalibrated: boolean;
   missingPatchSymbols: string[];
@@ -811,6 +813,12 @@ export function analyzeEmeraldRom(
     getMonDataAddr: getMonData,
     addTextPrinter3Addr: addTextPrinter3 || undefined,
   });
+  const daycareStepCounter = scanDaycareStepCounter(
+    bytes,
+    'pokeemerald',
+    getMonData,
+    trainerCardSidSymbols.saveBlock2Addr
+  );
 
   const requiredMap: Array<[string, number]> = [
     ['gBaseStats', tables.gBaseStats],
@@ -873,6 +881,7 @@ export function analyzeEmeraldRom(
     changeSummaryPokemon,
     buttonAHookAddr,
     taskHandleInputExitAddr,
+    daycareStepCounter,
     patcherCalibrated,
     missingPatchSymbols,
   };

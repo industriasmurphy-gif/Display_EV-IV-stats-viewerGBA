@@ -7,6 +7,7 @@ import { computeCrc32, formatHex, FreeSpaceBlock } from './gbaRomEngine';
 import { disassembleThumb } from './thumbDisassembler';
 import { RepelEngineSymbols, scanRepelEngineSymbols } from './reusableRepelEngine';
 import { scanTrainerCardSidSymbols, TrainerCardSidSymbols } from './trainerCardSidEngine';
+import { DaycareStepCounterSymbol, scanDaycareStepCounter } from './daycareStepScanner';
 
 export type LeafGreenTargetId = 'BPGS' | 'BPGE' | 'BPRS' | 'BPRE';
 export type PokefireredEdition = 'LEAFGREEN' | 'FIRERED';
@@ -66,6 +67,7 @@ export interface LeafGreenSymbols {
   printControlsTailAddr: number;
   taskFlipPageAddr?: number;
   taskSwitchMonAddr?: number;
+  daycareStepCounter?: DaycareStepCounterSymbol;
 }
 
 export interface LeafGreenAnalysisResult {
@@ -1328,6 +1330,12 @@ export function analyzeLeafGreenRom(
     getMonDataAddr: summary.getMonData,
     addTextPrinter3Addr: summary.addTextPrinter3Addr,
   });
+  symbols.daycareStepCounter = scanDaycareStepCounter(
+    bytes,
+    'pokefirered',
+    summary.getMonData,
+    trainerCardSidSymbols.saveBlock2Addr
+  );
   lines.push(
     `RAM: gMain=${formatHex(summary.gMain)} gTasks=${formatHex(summary.gTasks)} gPaletteFade=${formatHex(summary.gPaletteFade)} sMonSummaryScreenPtr=${formatHex(summary.sMonSummaryScreenPtr)} sHpBarSpritesPtr=${formatHex(summary.sHpBarSpritesPtr)} sExpBarSpritesPtr=${formatHex(summary.sExpBarSpritesPtr)}`
   );

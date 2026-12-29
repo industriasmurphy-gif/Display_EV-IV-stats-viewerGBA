@@ -23,6 +23,7 @@ import { EmeraldAnalysisResult, EmeraldTargetId } from './emeraldRomEngine';
 import { buildReusableRepelModule } from './reusableRepelEngine';
 import { buildWallClockRtcModule } from './wallClockEngine';
 import { buildTrainerCardSidModule } from './trainerCardSidEngine';
+import { scanDaycareStepCounter } from './daycareStepScanner';
 
 export interface EmeraldPatchOptions {
   target: EmeraldTargetId;
@@ -472,6 +473,14 @@ export function patchEmeraldRom(
   }
 
   const isSpanish = options.target === 'BPES';
+  const daycareStep = sym.daycareStepCounter?.ready
+    ? sym.daycareStepCounter
+    : scanDaycareStepCounter(
+        analysis.romBytes,
+        'pokeemerald',
+        sym.getMonData,
+        analysis.trainerCardSidSymbols?.saveBlock2Addr
+      );
   const a = new EmeraldThumbAssembler(baseAddr);
 
   // Palette 14 Color Indices — sampled bit-exact from live Pokémon Emerald Page 2 VRAM!
@@ -1637,9 +1646,21 @@ export function patchEmeraldRom(
   a.ldrSp(1, SP_ISEGG);
   a.cmpImm(1, 0);
   a.beq('OeiCalcFel');
-  // Egg: steps = cycles * 255
-  a.movImm(1, 255);
-  a.mulReg(0, 1);
+  // Egg: exact remaining hatch steps = ((cycles + 1) * 256) - ((gSaveBlock1Ptr->daycare.stepCounter + 1) & 0xFF)
+  a.addImm8(0, 1);
+  a.lslImm(0, 0, 8);
+  if (daycareStep.ready && daycareStep.saveBlock1Addr) {
+    a.ldrLit(1, daycareStep.saveBlock1Addr);
+    a.ldrImm(1, 1, 0); // *gSaveBlock1Ptr
+    a.cmpImm(1, 0);
+    a.beq('OeiStoreFel');
+    a.ldrLit(2, daycareStep.stepCounterOffset); // 0x314C
+    a.ldrbReg(1, 1, 2);
+    a.addImm8(1, 1);
+    a.lslImm(1, 1, 24);
+    a.lsrImm(1, 1, 24);
+    a.subReg(0, 0, 1);
+  }
   a.b('OeiStoreFel');
   a.label('OeiCalcFel');
   // Normal Mon: percentage = (friendship * 100) / 255

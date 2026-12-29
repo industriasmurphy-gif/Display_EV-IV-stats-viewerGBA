@@ -16,6 +16,7 @@ const verifierScript = `
 import { patchEmeraldRom } from './src/lib/emeraldPatcher.ts';
 import { disassembleThumb } from './src/lib/thumbDisassembler.ts';
 import { scanTrainerCardSidSymbols } from './src/lib/trainerCardSidEngine.ts';
+import { scanDaycareStepCounter } from './src/lib/daycareStepScanner.ts';
 
 const rom = new Uint8Array(16 * 1024 * 1024);
 rom.fill(0xff, 0x00e3cf70, 0x01000000);
@@ -108,6 +109,37 @@ if (
   throw new Error('scanTrainerCardSidSymbols (pokeemerald) falló: ' + JSON.stringify(scannedSid));
 }
 console.log('[OK] scanTrainerCardSidSymbols (pokeemerald):', scannedSid.diagnosticNote);
+
+// Seed pokeemerald TryProduceOrHatchEgg (@ 0x08071200) + ShouldEggHatch (@ 0x08071260) referencing gSaveBlock1Ptr (0x03005CF4)
+const dcOff = 0x071200;
+writeU16(dcOff + 0, 0xb5f0); // push {r4-r7, lr}
+writeU16(dcOff + 2, 0x28ff); // cmp r0, #255
+writeU16(dcOff + 4, 0xd110);
+writeU16(dcOff + 6, 0x212d); // mov r1, #45 (MON_DATA_IS_EGG)
+writeU16(dcOff + 8, 0x2200);
+writeBl(dcOff + 10, 0x0806a518); // bl GetMonData
+writeU16(dcOff + 14, 0x2120); // mov r1, #32 (MON_DATA_FRIENDSHIP)
+writeU16(dcOff + 16, 0x2200);
+writeBl(dcOff + 18, 0x0806a518); // bl GetMonData
+writeU16(dcOff + 22, 0xbdf0);
+const sehOff = 0x071260;
+writeU16(sehOff + 0, 0xb500);
+writeU16(sehOff + 2, 0x4803); // ldr r0, [pc, #0x0C] -> 0x071270
+writeU16(sehOff + 4, 0x6800); // ldr r0, [r0, #0]
+writeBl(sehOff + 6, 0x08071200); // bl TryProduceOrHatchEgg
+writeU16(sehOff + 10, 0xbd00);
+writeU32(sehOff + 0x10, 0x03005cf4); // gSaveBlock1Ptr
+const scannedDaycare = scanDaycareStepCounter(rom, 'pokeemerald', 0x0806a518, scannedSid.saveBlock2Addr);
+if (
+  !scannedDaycare.ready ||
+  scannedDaycare.source !== 'daycare-scan' ||
+  scannedDaycare.saveBlock1Addr !== 0x03005cf4 ||
+  !scannedDaycare.isPointer ||
+  scannedDaycare.stepCounterOffset !== 0x314c
+) {
+  throw new Error('scanDaycareStepCounter (pokeemerald) falló: ' + JSON.stringify(scannedDaycare));
+}
+console.log('[OK] scanDaycareStepCounter (pokeemerald):', JSON.stringify(scannedDaycare));
 
 const PROFILES = {
   BPES: {

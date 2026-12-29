@@ -17,6 +17,7 @@ import { patchRubyRomBinary } from './src/lib/thumbPatcher.ts';
 import { disassembleThumb } from './src/lib/thumbDisassembler.ts';
 import { scanWallClockSymbols } from './src/lib/wallClockEngine.ts';
 import { scanTrainerCardSidSymbols } from './src/lib/trainerCardSidEngine.ts';
+import { scanDaycareStepCounter } from './src/lib/daycareStepScanner.ts';
 
 const rom = new Uint8Array(16 * 1024 * 1024);
 rom.fill(0xff, 0x710000, 0x720000);
@@ -124,6 +125,37 @@ if (
   throw new Error('scanTrainerCardSidSymbols (pokeruby) falló: ' + JSON.stringify(scannedSid));
 }
 console.log('[OK] scanTrainerCardSidSymbols (pokeruby):', scannedSid.diagnosticNote);
+
+// Seed pokeruby _ShouldEggHatch (@ 0x08042400) + ShouldEggHatch (@ 0x08042460) loading &gSaveBlock1.daycare (0x020286D0)
+const dcOff = 0x042400;
+writeU16(dcOff + 0, 0xb5f0); // push {r4-r7, lr}
+writeU16(dcOff + 2, 0x28ff); // cmp r0, #255
+writeU16(dcOff + 4, 0xd110);
+writeU16(dcOff + 6, 0x212d); // mov r1, #45 (MON_DATA_IS_EGG)
+writeU16(dcOff + 8, 0x2200);
+writeBl(dcOff + 10, 0x0803be04); // bl GetMonData
+writeU16(dcOff + 14, 0x2120); // mov r1, #32 (MON_DATA_FRIENDSHIP)
+writeU16(dcOff + 16, 0x2200);
+writeBl(dcOff + 18, 0x0803be04); // bl GetMonData
+writeU16(dcOff + 22, 0xbdf0);
+const sehOff = 0x042460;
+writeU16(sehOff + 0, 0xb500);
+writeU16(sehOff + 2, 0x4802); // ldr r0, [pc, #0x08] -> 0x04246C
+writeBl(sehOff + 4, 0x08042400); // bl _ShouldEggHatch
+writeU16(sehOff + 8, 0xbd00);
+writeU16(sehOff + 10, 0x0000);
+writeU32(sehOff + 0x0c, 0x020286d0); // &gSaveBlock1.daycare (0x02025734 + 0x2F9C)
+const scannedDaycare = scanDaycareStepCounter(rom, 'pokeruby', 0x0803be04, scannedSid.saveBlock2Addr);
+if (
+  !scannedDaycare.ready ||
+  scannedDaycare.source !== 'daycare-scan' ||
+  scannedDaycare.saveBlock1Addr !== 0x020287ea ||
+  scannedDaycare.isPointer ||
+  scannedDaycare.stepCounterOffset !== 0
+) {
+  throw new Error('scanDaycareStepCounter (pokeruby) falló: ' + JSON.stringify(scannedDaycare));
+}
+console.log('[OK] scanDaycareStepCounter (pokeruby):', JSON.stringify(scannedDaycare));
 
 const baseNative = {
   ready: true,
