@@ -880,6 +880,7 @@ function buildPatchedRubyBinary(
   const STAY_FLIP_UP = 0x5255425b;   // Page 1->0 (DPAD_LEFT), then ChangeMon(-1), then reopen
   const STAY_SW_DOWN = 0x5255425c;   // Page 0 ready -> ChangeMon(+1), then reopen
   const STAY_SW_UP = 0x5255425d;     // Page 0 ready -> ChangeMon(-1), then reopen
+  const STAY_REOPEN_NOW = 0x5255425e; // One-shot reopen after Egg->Normal DPAD_RIGHT flip
 
   const REG_BG0CNT = 0x04000008;
   const GBA_VRAM = 0x06000000;
@@ -1589,13 +1590,45 @@ function buildPatchedRubyBinary(
     .ldrbImm(0, 0, 7)
     .movImm(1, 0x80)
     .tst(0, 1)
-    .bne('hi_vanilla')
+    .beq('hi_not_fading')
+    .b('hi_vanilla')
+    .label('hi_not_fading')
     // Auto-reopen / Egg-safe Page-0 relay after Up/Down switch inside EV-IV!
     .ldrLiteral(0, EWRAM_STAY_MAGIC)
     .ldrImm(1, 0, 0)
+    .ldrLiteral(2, STAY_REOPEN_NOW)
+    .cmpReg(1, 2)
+    .beq('hi_do_reopen')
     .ldrLiteral(2, STAY_MAGIC_VAL)
     .cmpReg(1, 2)
     .bne('hi_chk_flip_down')
+    // If we landed on a Normal Pokémon while on Page 0 (came from an Egg), flip back to Page 1 (SKILLS) once!
+    .ldrLiteral(2, ns.eSummaryScreenData)
+    .ldrbImm(2, 2, 0x0b)
+    .cmpImm(2, 0)
+    .bne('hi_do_reopen')
+    .subSp(0x68)
+    .movHi(0, 13)
+    .blxLong(ns.summaryGetCurrentMon)
+    .movHi(0, 13)
+    .movImm(1, 45) // MON_DATA_IS_EGG
+    .movImm(2, 0)
+    .blxLong(ns.getMonData)
+    .addSp(0x68)
+    .cmpImm(0, 0)
+    .bne('hi_do_reopen') // Still an Egg -> stay on Page 0!
+    // Egg -> Normal Pokémon: arm one-shot STAY_REOPEN_NOW & inject DPAD_RIGHT (0x10) to restore Page 2!
+    .ldrLiteral(0, EWRAM_STAY_MAGIC)
+    .ldrLiteral(1, STAY_REOPEN_NOW)
+    .strImm(1, 0, 0)
+    .ldrLiteral(0, ns.gMain)
+    .movImm(1, 0x10) // DPAD_RIGHT
+    .strhImm(1, 0, 0x2e)
+    .strhImm(1, 0, 0x30)
+    .b('hi_vanilla')
+
+    .label('hi_do_reopen')
+    .ldrLiteral(0, EWRAM_STAY_MAGIC)
     .movImm(1, 0)
     .strImm(1, 0, 0)
     .ldrLiteral(0, EWRAM_SILENT_OPEN)
@@ -1802,12 +1835,17 @@ function buildPatchedRubyBinary(
       .addReg(0, 0, 1)
       .ldrLiteral(1, (ns.summaryHandleInput | 1) >>> 0)
       .strImm(1, 0, 0)
-      // Check currentPage: on Page 0 (Egg / already flipped) switch immediately;
-      // on Page 1 (SKILLS) arm Page 1->0 flip first so vanilla SummaryScreen_ChangeMon NEVER skips Eggs!
+      // Check currentPage:
+      // - On Page 0 (Egg) OR on Page 1 when next slot is a Normal Pokémon: switch directly on current page!
+      // - On Page 1 ONLY when next slot is an Egg: arm Page 1->0 flip first so ChangeMon NEVER skips Eggs!
       .ldrLiteral(0, ns.eSummaryScreenData)
       .ldrbImm(0, 0, 0x0b)
       .cmpImm(0, 0)
-      .beq('tw_direct_p0')
+      .beq('tw_direct_switch')
+      .movLo(0, 5) // 1=Down, 0xFF=Up
+      .bl('is_next_slot_egg')
+      .cmpImm(0, 0)
+      .beq('tw_direct_switch')
       .ldrLiteral(0, EWRAM_STAY_MAGIC)
       .ldrLiteral(1, STAY_FLIP_DOWN)
       .cmpImm(5, 1)
@@ -1816,8 +1854,8 @@ function buildPatchedRubyBinary(
       .label('tw_arm_flip')
       .strImm(1, 0, 0)
       .b('tw_done')
-      .label('tw_direct_p0')
-      // Arm auto-reopen flag & switch immediately on Page 0
+      .label('tw_direct_switch')
+      // Arm auto-reopen flag & switch directly on current page (Page 2 for Normal->Normal, Page 1 for Egg->Any)
       .ldrLiteral(0, EWRAM_STAY_MAGIC)
       .ldrLiteral(1, STAY_MAGIC_VAL)
       .strImm(1, 0, 0)
@@ -1834,6 +1872,131 @@ function buildPatchedRubyBinary(
     .label('tw_done')
     .pop(R4 | R5, true)
     .flushLiteralPool();
+
+  if (ns.summaryChangeMon) {
+    // Helper: is_next_slot_egg(r0 = delta: 1=Down, 0xFF=Up) -> r0 = 1 if next non-empty slot is Egg, else 0
+    // In pokeruby, gPlayerParty/gEnemyParty live in IWRAM (0x03xxxxxx, stride=100, 0..5, no wrap) and
+    // gPokemonStorage boxes live in EWRAM (0x02xxxxxx, stride=80, 0..29, wraps 0..29).
+    asm
+      .label('is_next_slot_egg')
+      .push(R4 | R5 | R6 | R7, true) // 20B
+      .subSp(0x7c)                   // +124B => 144B (8-byte aligned)
+      .movImm(4, 1)
+      .cmpImm(0, 1)
+      .beq('rs_egg_delta_ok')
+      .negReg(4, 4) // r4 = -1
+      .label('rs_egg_delta_ok')
+      .ldrLiteral(0, ns.eSummaryScreenData)
+      .ldrImm(5, 0, 0) // r5 = monList (+0x00)
+      .lsrImm(1, 5, 24)
+      .cmpImm(1, 3) // IWRAM -> Party
+      .beq('rs_egg_party')
+      .cmpImm(1, 2) // EWRAM -> PC Box
+      .bne('rs_egg_no')
+      .movImm(6, 80)
+      .movImm(1, 29)
+      .strSp(1, 0x6c) // maxIdx = 29
+      .movImm(1, 1)
+      .strSp(1, 0x70) // isBox = 1
+      .b('rs_egg_getcur')
+      .label('rs_egg_party')
+      .movImm(6, 100)
+      .movImm(1, 5)
+      .strSp(1, 0x6c) // maxIdx = 5
+      .movImm(1, 0)
+      .strSp(1, 0x70) // isBox = 0
+      .label('rs_egg_getcur')
+      .movHi(0, 13)   // sp+0x00 = struct Pokemon curMon (100B)
+      .blxLong(ns.summaryGetCurrentMon)
+      .movHi(7, 13)   // r7 = &curMon
+      // Fast candidate: eSummary + 0x09 verified against (pid, otId), else scan 0..maxIdx
+      .ldrLiteral(0, ns.eSummaryScreenData)
+      .ldrbImm(0, 0, 0x09)
+      .ldrSp(1, 0x6c)
+      .cmpReg(0, 1)
+      .bCond(0xc, 'rs_egg_scan_init') // bgt
+      .movLo(1, 0)
+      .mul(1, 6)
+      .addReg(1, 5, 1)
+      .ldrImm(2, 1, 0)
+      .ldrImm(3, 7, 0)
+      .cmpReg(2, 3)
+      .bne('rs_egg_scan_init')
+      .ldrImm(2, 1, 4)
+      .ldrImm(3, 7, 4)
+      .cmpReg(2, 3)
+      .beq('rs_egg_have_cur')
+      .label('rs_egg_scan_init')
+      .movImm(0, 0)
+      .label('rs_egg_scan_loop')
+      .ldrSp(1, 0x6c)
+      .cmpReg(0, 1)
+      .bCond(0xc, 'rs_egg_no') // bgt
+      .movLo(1, 0)
+      .mul(1, 6)
+      .addReg(1, 5, 1)
+      .ldrImm(2, 1, 0)
+      .ldrImm(3, 7, 0)
+      .cmpReg(2, 3)
+      .bne('rs_egg_scan_next')
+      .ldrImm(2, 1, 4)
+      .ldrImm(3, 7, 4)
+      .cmpReg(2, 3)
+      .beq('rs_egg_have_cur')
+      .label('rs_egg_scan_next')
+      .addImm8(0, 1)
+      .b('rs_egg_scan_loop')
+
+      .label('rs_egg_have_cur')
+      .strSp(0, 0x68) // curIdx
+      .strSp(0, 0x74) // idx
+      .label('rs_egg_step_loop')
+      .ldrSp(0, 0x74)
+      .addReg(0, 0, 4) // idx += delta
+      .ldrSp(1, 0x6c)  // maxIdx
+      .ldrSp(2, 0x70)  // isBox
+      .cmpImm(0, 0)
+      .blt('rs_egg_under')
+      .cmpReg(0, 1)
+      .bCond(0xc, 'rs_egg_over') // bgt
+      .b('rs_egg_in_range')
+      .label('rs_egg_under')
+      .cmpImm(2, 0)
+      .beq('rs_egg_no') // Party: no wrap
+      .movLo(0, 1)      // Box: wrap to maxIdx
+      .b('rs_egg_in_range')
+      .label('rs_egg_over')
+      .cmpImm(2, 0)
+      .beq('rs_egg_no') // Party: no wrap
+      .movImm(0, 0)     // Box: wrap to 0
+      .label('rs_egg_in_range')
+      .ldrSp(1, 0x68)   // curIdx
+      .cmpReg(0, 1)
+      .beq('rs_egg_no')
+      .strSp(0, 0x74)
+      .mul(0, 6)
+      .addReg(0, 5, 0)
+      .strSp(0, 0x78)   // elemPtr
+      .movImm(1, 11)    // MON_DATA_SPECIES
+      .movImm(2, 0)
+      .blxLong(ns.getMonData)
+      .cmpImm(0, 0)
+      .beq('rs_egg_step_loop')
+      .ldrSp(0, 0x78)
+      .movImm(1, 45)    // MON_DATA_IS_EGG
+      .movImm(2, 0)
+      .blxLong(ns.getMonData)
+      .cmpImm(0, 0)
+      .beq('rs_egg_no')
+      .movImm(0, 1)
+      .b('rs_egg_ret')
+      .label('rs_egg_no')
+      .movImm(0, 0)
+      .label('rs_egg_ret')
+      .addSp(0x7c)
+      .pop(R4 | R5 | R6 | R7, true)
+      .flushLiteralPool();
+  }
 
   // =========================================================================
   // 7. RENDERER: open_ev_iv_window(u8 taskId)

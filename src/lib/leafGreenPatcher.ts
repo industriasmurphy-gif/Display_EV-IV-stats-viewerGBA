@@ -408,7 +408,7 @@ export function buildLeafGreenPatch(
   const includeEvIvScreen = options.enableEvIvScreen !== false;
   const a = new ThumbAssembler(baseAddr);
 
-  // Stack offsets inside OpenEvIvOverlay (80-byte frame)
+  // Stack offsets inside OpenEvIvOverlay (88-byte frame, 8-byte aligned)
   const SP_ARG0 = 0x00;
   const SP_ARG1 = 0x04;
   const SP_STRBUF = 0x08; // 32 bytes (0x08..0x27)
@@ -422,6 +422,7 @@ export function buildLeafGreenPatch(
   const SP_ISEGG = 0x44;
   const SP_HPBITS = 0x48; // low byte = typeBits, high byte = powBits
   const SP_CYCLES = 0x4c;
+  const SP_WINC = 0x50;
 
   // =========================================================================
   // 1. ENTRY HOOK: ButtonAHook (called from 10-byte veneer at buttonAHookAddr)
@@ -539,6 +540,13 @@ export function buildLeafGreenPatch(
   a.ldrLit(1, sym.gTasks);
   a.addReg(5, 0, 1);
 
+  // Remove winC (data[13] at +0x22 — portrait bottom seam mask)
+  a.ldrhImm(6, 5, 0x22);
+  a.movReg(0, 6);
+  a.callRom(sym.clearWindowTilemap);
+  a.movReg(0, 6);
+  a.callRom(sym.removeWindow);
+
   // Remove winA (data[14] at +0x24)
   a.ldrhImm(6, 5, 0x24);
   a.movReg(0, 6);
@@ -617,16 +625,21 @@ export function buildLeafGreenPatch(
   a.addReg(0, 7, 1);
   a.ldrbImm(0, 0, 0); // curPageIndex
   a.cmpImm(0, 0);
-  a.beq('ModalRelayP0');
-  // Page 1 (SKILLS): flip Page 1 -> Page 0 first so ChangeMon NEVER skips Eggs!
-  a.ldrLit(0, 0x5257); // STATE_FLIP_DOWN
+  a.beq('ModalRelayDirect');
+  // Page 1 (SKILLS): stay on Page 2 when next slot is a normal Pokémon!
+  // Only flip Page 1 -> Page 0 when the next slot is actually an Egg!
+  a.movReg(0, 6); // switchDelta (1=Down, 0xFF=Up)
+  a.bl('IsNextSlotEgg');
+  a.cmpImm(0, 0);
+  a.beq('ModalRelayDirect');
+  a.ldrLit(0, 0x5257); // STATE_FLIP_DOWN (Normal -> Egg)
   a.cmpImm(6, 1);
   a.beq('ModalRelayStore');
-  a.ldrLit(0, 0x5258); // STATE_FLIP_UP
+  a.ldrLit(0, 0x5258); // STATE_FLIP_UP (Normal -> Egg)
   a.b('ModalRelayStore');
 
-  a.label('ModalRelayP0');
-  // Already Page 0 (Egg / flipped): switch directly without flipping!
+  a.label('ModalRelayDirect');
+  // Stay on current page (Page 2 for Normal->Normal, Page 1 for Egg->Any)
   a.ldrLit(0, 0x5259); // STATE_SWITCH_DOWN
   a.cmpImm(6, 1);
   a.beq('ModalRelayStore');
@@ -702,10 +715,38 @@ export function buildLeafGreenPatch(
   // Idle: advance relay state machine in data[10] (+0x1C)
   a.ldrhImm(0, 5, 0x1c);
 
-  // Case 0x5256: STATE_REOPEN -> clear flag & silently reopen EV-IV!
+  // Case 0x525B: STATE_REOPEN_NOW (after one-shot Egg->Normal DPAD_RIGHT flip) -> open unconditionally!
+  a.ldrLit(1, 0x525b);
+  a.cmpReg(0, 1);
+  a.beq('RelayDoReopen');
+
+  // Case 0x5256: STATE_REOPEN
+  // If we landed on a Normal Pokémon while on Page 0 (came from an Egg), flip back to Page 1 (SKILLS) once!
   a.ldrLit(1, 0x5256);
   a.cmpReg(0, 1);
   a.bne('RelayChkFlipDown');
+  a.ldrLit(1, 0x00003214);
+  a.addReg(0, 6, 1);
+  a.ldrbImm(0, 0, 0); // curPageIndex
+  a.cmpImm(0, 0);
+  a.bne('RelayDoReopen');
+  a.ldrLit(1, 0x00003290);
+  a.addReg(0, 6, 1); // &currentMon
+  a.movImm(1, 45);   // MON_DATA_IS_EGG
+  a.movImm(2, 0);
+  a.callRom(sym.getMonData);
+  a.cmpImm(0, 0);
+  a.bne('RelayDoReopen'); // Still an Egg -> stay on Page 0!
+  // Egg -> Normal Pokémon: arm one-shot 0x525B & inject DPAD_RIGHT (0x10) to restore Page 2 (HABIL. POKÉMON)!
+  a.ldrLit(1, 0x525b);
+  a.strhImm(1, 5, 0x1c);
+  a.ldrLit(0, sym.gMain);
+  a.movImm(1, 0x10); // DPAD_RIGHT
+  a.strhImm(1, 0, 0x2e);
+  a.strhImm(1, 0, 0x30);
+  a.b('RelayTickVanilla');
+
+  a.label('RelayDoReopen');
   a.movImm(0, 0);
   a.strhImm(0, 5, 0x1c);
   a.movReg(0, 4); // r0 = taskId
@@ -816,6 +857,131 @@ export function buildLeafGreenPatch(
     a.movImm(0, 1);
     a.bx(14);
   }
+  // Helper: IsNextSlotEgg(r0 = delta: 1=Down, 0xFF=Up) -> r0 = 1 if next non-empty slot is Egg, else 0
+  // Uses verified pokefirered offsets: monList(+0x32F4), lastIndex(+0x3210), isBoxMon(+0x321C), currentMon(+0x3290),
+  // and sLastViewedMonIndex (sMonSummaryScreenPtr + 0x2C) with (pid, otId) verification & fallback scan!
+  a.align4();
+  a.label('IsNextSlotEgg');
+  a.push(0xf0, true); // push {r4-r7, lr} (20B)
+  a.subSp(0x14);      // +20B => 40B (8-byte aligned)
+  a.movImm(4, 1);
+  a.cmpImm(0, 1);
+  a.beq('EggChkDeltaOk');
+  a.negReg(4, 4);     // r4 = -1
+  a.label('EggChkDeltaOk');
+  a.ldrLit(1, sym.sMonSummaryScreenPtr);
+  a.ldrImm(0, 1, 0);  // r0 = *sMonSummaryScreenPtr
+  a.ldrLit(2, 0x000032f4);
+  a.addReg(2, 0, 2);
+  a.ldrImm(5, 2, 0);  // r5 = monList
+  a.lsrImm(2, 5, 24);
+  a.cmpImm(2, 2);     // valid EWRAM ptr?
+  a.bne('EggChkNo');
+  a.ldrLit(2, 0x00003210);
+  a.addReg(2, 0, 2);
+  a.ldrbImm(2, 2, 0); // lastIndex
+  a.cmpImm(2, 0);
+  a.beq('EggChkNo');
+  a.cmpImm(2, 29);
+  a.bgt('EggChkNo');
+  a.strSp(2, 0x04);
+  a.ldrLit(2, 0x0000321c);
+  a.addReg(2, 0, 2);
+  a.ldrbImm(2, 2, 0); // isBoxMon
+  a.strSp(2, 0x08);
+  a.movImm(6, 100);   // sizeof(struct Pokemon)
+  a.cmpImm(2, 0);
+  a.beq('EggChkStrideOk');
+  a.movImm(6, 80);    // sizeof(struct BoxPokemon)
+  a.label('EggChkStrideOk');
+  a.ldrLit(2, 0x00003290);
+  a.addReg(7, 0, 2);  // r7 = &currentMon (no callRom before curIdx is resolved)
+  a.ldrLit(1, (sym.sMonSummaryScreenPtr + 0x2c) >>> 0);
+  a.ldrbImm(0, 1, 0); // sLastViewedMonIndex
+  a.ldrSp(1, 0x04);   // lastIndex
+  a.cmpReg(0, 1);
+  a.bgt('EggChkScanInit');
+  a.movReg(1, 0);
+  a.mulReg(1, 6);
+  a.addReg(1, 5, 1);
+  a.ldrImm(2, 1, 0);
+  a.ldrImm(3, 7, 0);
+  a.cmpReg(2, 3);
+  a.bne('EggChkScanInit');
+  a.ldrImm(2, 1, 4);
+  a.ldrImm(3, 7, 4);
+  a.cmpReg(2, 3);
+  a.beq('EggChkHaveCur');
+
+  a.label('EggChkScanInit');
+  a.movImm(0, 0);
+  a.label('EggChkScanLoop');
+  a.ldrSp(1, 0x04);
+  a.cmpReg(0, 1);
+  a.bgt('EggChkNo');
+  a.movReg(1, 0);
+  a.mulReg(1, 6);
+  a.addReg(1, 5, 1);
+  a.ldrImm(2, 1, 0);
+  a.ldrImm(3, 7, 0);
+  a.cmpReg(2, 3);
+  a.bne('EggChkScanNext');
+  a.ldrImm(2, 1, 4);
+  a.ldrImm(3, 7, 4);
+  a.cmpReg(2, 3);
+  a.beq('EggChkHaveCur');
+  a.label('EggChkScanNext');
+  a.addImm8(0, 1);
+  a.b('EggChkScanLoop');
+
+  a.label('EggChkHaveCur');
+  a.strSp(0, 0x00); // curIdx
+  a.strSp(0, 0x0c); // idx
+  a.label('EggChkStepLoop');
+  a.ldrSp(0, 0x0c);
+  a.addReg(0, 0, 4); // idx += delta
+  a.ldrSp(1, 0x04);  // lastIndex
+  a.ldrSp(2, 0x08);  // isBoxMon
+  a.cmpImm(0, 0);
+  a.blt('EggChkUnder');
+  a.cmpReg(0, 1);
+  a.bgt('EggChkOver');
+  a.b('EggChkInRange');
+  a.label('EggChkUnder');
+  a.cmpImm(2, 0);
+  a.beq('EggChkNo');
+  a.movReg(0, 1);
+  a.b('EggChkInRange');
+  a.label('EggChkOver');
+  a.cmpImm(2, 0);
+  a.beq('EggChkNo');
+  a.movImm(0, 0);
+  a.label('EggChkInRange');
+  a.ldrSp(1, 0x00);
+  a.cmpReg(0, 1);
+  a.beq('EggChkNo');
+  a.strSp(0, 0x0c);
+  a.mulReg(0, 6);
+  a.addReg(0, 5, 0);
+  a.strSp(0, 0x10);  // elemPtr
+  a.movImm(1, 11);   // MON_DATA_SPECIES (< 55 => works on Pokemon & BoxPokemon)
+  a.movImm(2, 0);
+  a.callRom(sym.getMonData);
+  a.cmpImm(0, 0);
+  a.beq('EggChkStepLoop');
+  a.ldrSp(0, 0x10);
+  a.movImm(1, 45);   // MON_DATA_IS_EGG (< 55 => works on Pokemon & BoxPokemon)
+  a.movImm(2, 0);
+  a.callRom(sym.getMonData);
+  a.cmpImm(0, 0);
+  a.beq('EggChkNo');
+  a.movImm(0, 1);
+  a.b('EggChkRet');
+  a.label('EggChkNo');
+  a.movImm(0, 0);
+  a.label('EggChkRet');
+  a.addSp(0x14);
+  a.pop(0xf0, true);
   a.flushPool();
 
   // =========================================================================
@@ -1057,7 +1223,7 @@ export function buildLeafGreenPatch(
   // =========================================================================
   a.label('OpenEvIvOverlay');
   a.push(0xf0, true); // push {r4-r7, lr}
-  a.subSp(0x50);
+  a.subSp(0x58);
   a.strSp(0, SP_TASKID);
 
   // PlaySE(SE_SELECT = 5) only when silent == 0
@@ -1128,11 +1294,51 @@ export function buildLeafGreenPatch(
   a.ldrLit(2, (2 << 8) | 1);
   a.ldrLit(3, (82 << 8) | 2);
   a.bl('FillRect');
-  // Corner join matching portrait bottom cream bevel (x=0, y=84..85)
+  // Corner join matching portrait bottom cream bevel (x=0..2, y=84..85 -> meets vertical bevel seamlessly!)
   a.ldrSp(0, SP_WINA);
   a.movImm(1, 13);
   a.ldrLit(2, (84 << 8) | 0);
-  a.ldrLit(3, (2 << 8) | 1);
+  a.ldrLit(3, (2 << 8) | 3);
+  a.bl('FillRect');
+
+  // Create Window C (portrait bottom seam mask: x=0, y=12, w=15, h=1, pal=14, base=0x178 -> 120x8 px)
+  // Rows y=0..3 (screen y=96..99) remain transparent so the purple portrait border & slate edge show untouched!
+  // Rows y=4..7 (screen y=100..103) paint opaque Palette 14 slate edge + cream bevel + yellow stripes,
+  // completely covering Page 1's peach strip / corner pixels even when viewing Eggs!
+  a.ldrLabel(0, 'WinTemplateC');
+  a.callRom(sym.addWindow);
+  a.strSp(0, SP_WINC);
+  a.movImm(1, 0x00); // transparent fill for y=0..3
+  a.callRom(sym.fillWindowPixelBuffer);
+  // Left 2px dark slate border (x=0..1, y=4..7)
+  a.ldrSp(0, SP_WINC);
+  a.movImm(1, 6);
+  a.ldrLit(2, (4 << 8) | 0);
+  a.ldrLit(3, (4 << 8) | 2);
+  a.bl('FillRect');
+  // Top 2px cream bevel right below portrait slate border (x=2..119, y=4..5)
+  a.ldrSp(0, SP_WINC);
+  a.movImm(1, 13);
+  a.ldrLit(2, (4 << 8) | 2);
+  a.ldrLit(3, (2 << 8) | 118);
+  a.bl('FillRect');
+  // Left 2px cream bevel (x=2..3, y=6..7)
+  a.ldrSp(0, SP_WINC);
+  a.movImm(1, 13);
+  a.ldrLit(2, (6 << 8) | 2);
+  a.ldrLit(3, (2 << 8) | 2);
+  a.bl('FillRect');
+  // Even stripe row y=6 (screen y=102 -> light yellow color 1, x=4..119)
+  a.ldrSp(0, SP_WINC);
+  a.movImm(1, 1);
+  a.ldrLit(2, (6 << 8) | 4);
+  a.ldrLit(3, (1 << 8) | 116);
+  a.bl('FillRect');
+  // Odd stripe row y=7 (screen y=103 -> golden yellow color 2, x=4..119, seamless into Window B y=104 color 1!)
+  a.ldrSp(0, SP_WINC);
+  a.movImm(1, 2);
+  a.ldrLit(2, (7 << 8) | 4);
+  a.ldrLit(3, (1 << 8) | 116);
   a.bl('FillRect');
 
   // Create Window B (full-width bottom card: x=0, y=13, w=30, h=7, pal=14, base=0x0A6 -> 240x56 px)
@@ -1817,7 +2023,7 @@ export function buildLeafGreenPatch(
   a.bl('DrawStr');
 
   // =========================================================================
-  // 8. COMMIT BOTH WINDOWS TO BG0 TILEMAP + VRAM & INSTALL MODAL TASK
+  // 8. COMMIT ALL 3 WINDOWS TO BG0 TILEMAP + VRAM & INSTALL MODAL TASK
   // =========================================================================
   a.ldrSp(4, SP_WINA);
   a.movReg(0, 4);
@@ -1833,22 +2039,30 @@ export function buildLeafGreenPatch(
   a.movImm(1, 3); // COPYWIN_FULL
   a.callRom(sym.copyWindowToVram);
 
+  a.ldrSp(6, SP_WINC);
+  a.movReg(0, 6);
+  a.callRom(sym.putWindowTilemap);
+  a.movReg(0, 6);
+  a.movImm(1, 3); // COPYWIN_FULL
+  a.callRom(sym.copyWindowToVram);
+
   a.movImm(0, 0);
   a.callRom(sym.scheduleBgCopyTilemapToVram);
 
-  // Store winA & winB in gTasks[taskId].data[14..15] and swap task func to EvIvModalTask!
+  // Store winC, winA & winB in gTasks[taskId].data[13..15] and swap task func to EvIvModalTask!
   a.ldrSp(0, SP_TASKID);
   a.lslImm(1, 0, 2);
   a.addReg(1, 1, 0);
   a.lslImm(1, 1, 3); // taskId * 40
   a.ldrLit(2, sym.gTasks);
   a.addReg(2, 2, 1);
+  a.strhImm(6, 2, 0x22); // data[13] = winC
   a.strhImm(4, 2, 0x24); // data[14] = winA
   a.strhImm(5, 2, 0x26); // data[15] = winB
   a.ldrLabel(0, 'EvIvModalTask', true);
   a.strImm(0, 2, 0x00);  // gTasks[taskId].func = EvIvModalTask | 1
 
-  a.addSp(0x50);
+  a.addSp(0x58);
   a.pop(0xf0, true);
   a.flushPool();
 
@@ -1914,6 +2128,11 @@ export function buildLeafGreenPatch(
   a.label('WinTemplateB');
   a.emitBytes([0, 0, 13, 30, 7, 14]);
   a.emit16(0x00a6);
+
+  // WindowTemplate C: {bg=0, left=0, top=12, width=15, height=1, pal=14, base=0x0178} (15 tiles -> max 0x0186 < 0x01E4)
+  a.label('WinTemplateC');
+  a.emitBytes([0, 0, 12, 15, 1, 14]);
+  a.emit16(0x0178);
 
   // LeafGreen Skills-card Palette 14 (16 x 15-bit BGR555 exact in-game colors)
   a.align4Data();

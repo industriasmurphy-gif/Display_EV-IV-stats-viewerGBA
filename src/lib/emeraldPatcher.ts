@@ -581,10 +581,38 @@ export function patchEmeraldRom(
   a.addReg(2, 0, 1); // r2 = &gTasks[taskId]
   a.ldrhImm(0, 2, 0x1c);
 
+  // Case 0x525B: STATE_REOPEN_NOW (after one-shot Egg->Normal DPAD_RIGHT flip) -> open unconditionally!
+  a.ldrLit(1, 0x525b);
+  a.cmpReg(0, 1);
+  a.beq('PromptDoReopen');
+
   a.ldrLit(1, 0x5256);
   a.cmpReg(0, 1);
   a.bne('PromptChkFlipDown');
-  // STATE_REOPEN: clear flag & silently reopen EV-IV overlay!
+  // STATE_REOPEN: if we landed on a Normal Pokémon while on Page 0 (came from an Egg), flip back to Page 1 (SKILLS) once!
+  a.ldrLit(3, sym.sMonSummaryScreenPtr);
+  a.ldrImm(3, 3, 0);
+  a.ldrLit(1, 0x000040c0);
+  a.addReg(1, 3, 1);
+  a.ldrbImm(1, 1, 0); // currPageIndex
+  a.cmpImm(1, 0);
+  a.bne('PromptDoReopen');
+  a.movReg(1, 3);
+  a.addImm8(1, 0x70);
+  a.ldrbImm(1, 1, 4); // summary.isEgg (+0x74)
+  a.cmpImm(1, 0);
+  a.bne('PromptDoReopen'); // Still an Egg -> stay on Page 0!
+  // Egg -> Normal Pokémon: arm one-shot 0x525B & inject DPAD_RIGHT (0x10) to restore Page 2 (HABIL. POKÉMON)!
+  a.ldrLit(1, 0x525b);
+  a.strhImm(1, 2, 0x1c);
+  a.ldrLit(5, sym.gMain);
+  a.movImm(0, 0x10); // DPAD_RIGHT
+  a.strhImm(0, 5, 0x2e);
+  a.strhImm(0, 5, 0x30);
+  a.b('PromptResumeVanilla');
+
+  a.label('PromptDoReopen');
+  // Clear flag & silently reopen EV-IV overlay!
   a.movImm(0, 0);
   a.strhImm(0, 2, 0x1c);
   a.movReg(0, 4); // r0 = taskId
@@ -819,7 +847,9 @@ export function patchEmeraldRom(
   a.movImm(0, 0x80);
   a.andReg(0, 6);
   a.cmpImm(0, 0);
-  a.beq('ModalReturn');
+  a.bne('ModalDownHit');
+  a.b('ModalReturn');
+  a.label('ModalDownHit');
   a.movImm(0, 1);
   a.strSp(0, 0x04);
 
@@ -932,8 +962,8 @@ export function patchEmeraldRom(
   a.strImm(0, 5, 0);
 
   // If DPAD_UP or DPAD_DOWN was pressed:
-  // - On Page 0 (Egg / already flipped): arm 0x5256 & call ChangeSummaryPokemon immediately!
-  // - On Page 1 (SKILLS): arm 0x5257/0x5258 so PromptSyncHook flips to Page 0 first (NEVER skips Eggs!).
+  // - On Page 0 (Egg) OR on Page 1 when next slot is a Normal Pokémon: switch directly on current page!
+  // - On Page 1 ONLY when next slot is an Egg: arm 0x5257/0x5258 to flip Page 1 -> Page 0 first!
   a.ldrSp(6, 0x04);
   a.cmpImm(6, 0);
   a.beq('ModalReturn');
@@ -943,15 +973,19 @@ export function patchEmeraldRom(
   a.addReg(0, 0, 1);
   a.ldrbImm(0, 0, 0);
   a.cmpImm(0, 0);
-  a.beq('ModalDirectP0');
-  a.ldrLit(0, 0x5257); // STATE_FLIP_DOWN
+  a.beq('ModalDirectSwitch');
+  a.movReg(0, 6); // switchDelta (1=Down, 0xFF=Up)
+  a.bl('IsNextSlotEgg');
+  a.cmpImm(0, 0);
+  a.beq('ModalDirectSwitch');
+  a.ldrLit(0, 0x5257); // STATE_FLIP_DOWN (Normal -> Egg)
   a.cmpImm(6, 1);
   a.beq('ModalArmFlip');
-  a.ldrLit(0, 0x5258); // STATE_FLIP_UP
+  a.ldrLit(0, 0x5258); // STATE_FLIP_UP (Normal -> Egg)
   a.label('ModalArmFlip');
   a.strhImm(0, 5, 0x1c);
   a.b('ModalReturn');
-  a.label('ModalDirectP0');
+  a.label('ModalDirectSwitch');
   a.ldrLit(0, 0x5256);
   a.strhImm(0, 5, 0x1c);
   a.ldrSp(0, 0x00); // r0 = taskId
@@ -964,6 +998,151 @@ export function patchEmeraldRom(
 
   a.label('ModalReturn');
   a.addSp(0x0c);
+  a.pop(0xf0, true);
+  a.flushPool();
+
+  // Helper: IsNextSlotEgg(r0 = delta: 1=Down, 0xFF=Up) -> r0 = 1 if next non-empty slot is Egg, else 0
+  // Uses verified monList (+0x00) & currentMon (+0x0C), checking (+0x40BD..+0x40BF) with self-healing
+  // Party (stride=100, 0..5) and Box (stride=80, 0..29) (pid, otId) verification!
+  a.align4();
+  a.label('IsNextSlotEgg');
+  a.push(0xf0, true); // push {r4-r7, lr} (20B)
+  a.subSp(0x14);      // +20B => 40B (8-byte aligned)
+  a.movImm(4, 1);
+  a.cmpImm(0, 1);
+  a.beq('EmEggDeltaOk');
+  a.negReg(4, 4);     // r4 = -1
+  a.label('EmEggDeltaOk');
+  a.ldrLit(1, sym.sMonSummaryScreenPtr);
+  a.ldrImm(0, 1, 0);  // r0 = *sMonSummaryScreenPtr
+  a.ldrImm(5, 0, 0);  // r5 = monList (+0x00)
+  a.lsrImm(1, 5, 24);
+  a.cmpImm(1, 2);     // valid EWRAM ptr?
+  a.bne('EmEggNo');
+  a.movReg(7, 0);
+  a.addImm8(7, 0x0c); // r7 = &currentMon (+0x0C) — no callRom before curIdx is resolved
+
+  // Fast path: check (+0x40BD=isBoxMon, +0x40BE=curMonIndex, +0x40BF=maxMonIndex)
+  a.ldrLit(1, 0x000040bd);
+  a.addReg(1, 0, 1);
+  a.ldrbImm(2, 1, 0); // isBoxMon
+  a.ldrbImm(0, 1, 1); // curIdx
+  a.ldrbImm(3, 1, 2); // maxIdx
+  a.cmpImm(3, 0);
+  a.beq('EmEggTryParty');
+  a.cmpImm(3, 29);
+  a.bgt('EmEggTryParty');
+  a.cmpReg(0, 3);
+  a.bgt('EmEggTryParty');
+  a.movImm(6, 100);
+  a.cmpImm(2, 0);
+  a.beq('EmEggFastStride');
+  a.movImm(6, 80);
+  a.label('EmEggFastStride');
+  a.strSp(3, 0x04);   // maxIdx
+  a.movReg(1, 0);
+  a.mulReg(1, 6);
+  a.addReg(1, 5, 1);
+  a.ldrImm(2, 1, 0);
+  a.ldrImm(3, 7, 0);
+  a.cmpReg(2, 3);
+  a.bne('EmEggTryParty');
+  a.ldrImm(2, 1, 4);
+  a.ldrImm(3, 7, 4);
+  a.cmpReg(2, 3);
+  a.beq('EmEggHaveCur');
+
+  // Self-healing fallback 1: scan Party (stride=100, 0..5)
+  a.label('EmEggTryParty');
+  a.movImm(6, 100);
+  a.movImm(1, 5);
+  a.strSp(1, 0x04);
+  a.movImm(0, 0);
+  a.label('EmEggPartyLoop');
+  a.cmpImm(0, 5);
+  a.bgt('EmEggTryBox');
+  a.movReg(1, 0);
+  a.mulReg(1, 6);
+  a.addReg(1, 5, 1);
+  a.ldrImm(2, 1, 0);
+  a.ldrImm(3, 7, 0);
+  a.cmpReg(2, 3);
+  a.bne('EmEggPartyNext');
+  a.ldrImm(2, 1, 4);
+  a.ldrImm(3, 7, 4);
+  a.cmpReg(2, 3);
+  a.beq('EmEggHaveCur');
+  a.label('EmEggPartyNext');
+  a.addImm8(0, 1);
+  a.b('EmEggPartyLoop');
+
+  // Self-healing fallback 2: scan Box (stride=80, 0..29)
+  a.label('EmEggTryBox');
+  a.movImm(6, 80);
+  a.movImm(1, 29);
+  a.strSp(1, 0x04);
+  a.movImm(0, 0);
+  a.label('EmEggBoxLoop');
+  a.cmpImm(0, 29);
+  a.bgt('EmEggNo');
+  a.movReg(1, 0);
+  a.mulReg(1, 6);
+  a.addReg(1, 5, 1);
+  a.ldrImm(2, 1, 0);
+  a.ldrImm(3, 7, 0);
+  a.cmpReg(2, 3);
+  a.bne('EmEggBoxNext');
+  a.ldrImm(2, 1, 4);
+  a.ldrImm(3, 7, 4);
+  a.cmpReg(2, 3);
+  a.beq('EmEggHaveCur');
+  a.label('EmEggBoxNext');
+  a.addImm8(0, 1);
+  a.b('EmEggBoxLoop');
+
+  // Step around 0..maxIdx (Emerald wraps both Party and PC Box!)
+  a.label('EmEggHaveCur');
+  a.strSp(0, 0x00); // curIdx
+  a.strSp(0, 0x08); // idx
+  a.label('EmEggStepLoop');
+  a.ldrSp(0, 0x08);
+  a.addReg(0, 0, 4); // idx += delta
+  a.ldrSp(1, 0x04);  // maxIdx
+  a.cmpImm(0, 0);
+  a.blt('EmEggUnder');
+  a.cmpReg(0, 1);
+  a.bgt('EmEggOver');
+  a.b('EmEggInRange');
+  a.label('EmEggUnder');
+  a.movReg(0, 1);    // wrap to maxIdx
+  a.b('EmEggInRange');
+  a.label('EmEggOver');
+  a.movImm(0, 0);    // wrap to 0
+  a.label('EmEggInRange');
+  a.ldrSp(1, 0x00);  // curIdx
+  a.cmpReg(0, 1);
+  a.beq('EmEggNo');
+  a.strSp(0, 0x08);  // save idx
+  a.mulReg(0, 6);
+  a.addReg(0, 5, 0);
+  a.strSp(0, 0x0c);  // elemPtr
+  a.movImm(1, 11);   // MON_DATA_SPECIES
+  a.movImm(2, 0);
+  a.callRom(sym.getMonData);
+  a.cmpImm(0, 0);
+  a.beq('EmEggStepLoop');
+  a.ldrSp(0, 0x0c);
+  a.movImm(1, 45);   // MON_DATA_IS_EGG
+  a.movImm(2, 0);
+  a.callRom(sym.getMonData);
+  a.cmpImm(0, 0);
+  a.beq('EmEggNo');
+  a.movImm(0, 1);
+  a.b('EmEggRet');
+  a.label('EmEggNo');
+  a.movImm(0, 0);
+  a.label('EmEggRet');
+  a.addSp(0x14);
   a.pop(0xf0, true);
   a.flushPool();
 
