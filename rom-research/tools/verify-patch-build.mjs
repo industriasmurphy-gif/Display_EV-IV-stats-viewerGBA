@@ -151,6 +151,8 @@ const baseAnalysis = {
     buttonAHookAddr: 0x08134BF2,
     taskHandleInputExitAddr: 0x08134D3A,
     printControlsTailAddr: 0x08136FD8,
+    taskFlipPageAddr: 0x08134D4C,
+    taskSwitchMonAddr: 0x0813B590,
   },
   repelSymbols: {
     ready: true,
@@ -283,6 +285,14 @@ for (const target of ['BPGS', 'BPGE', 'BPRS', 'BPRE']) {
           const poolAddr = (((pc + 4) & ~3) + (w & 0xff) * 4) >>> 0;
           poolWords.add(poolAddr);
           poolWords.add(poolAddr + 2);
+          // Enqueue indirect Thumb task pointers inside payload (e.g. EvIvRelayTask | 1)
+          const lit = u32(poolAddr);
+          if ((lit & 1) === 1) {
+            const fn = (lit & ~1) >>> 0;
+            if (fn >= base && fn < end && (fn & 3) === 0 && u16(fn) === 0xb5f0 && !visited.has(fn)) {
+              queue.push(fn);
+            }
+          }
         }
         if (ins.mnemonic === 'b') {
           queue.push(parseInt(ins.operands.slice(2), 16));

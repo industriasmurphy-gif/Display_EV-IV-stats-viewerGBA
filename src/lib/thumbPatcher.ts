@@ -875,7 +875,11 @@ function buildPatchedRubyBinary(
   const EWRAM_VRAM_CHAR = 0x0201e814;     // u32 live BG0 CharBase in VRAM
   const EWRAM_CANV_BASE = 0x0201e818;     // u32 active canvas starting tileId
   const EWRAM_CANV_WT = 0x0201e81c;       // u32 active canvas width in tiles
-  const STAY_MAGIC_VAL = 0x52554259;
+  const STAY_MAGIC_VAL = 0x52554259; // STATE_REOPEN
+  const STAY_FLIP_DOWN = 0x5255425a; // Page 1->0 (DPAD_LEFT), then ChangeMon(+1), then reopen
+  const STAY_FLIP_UP = 0x5255425b;   // Page 1->0 (DPAD_LEFT), then ChangeMon(-1), then reopen
+  const STAY_SW_DOWN = 0x5255425c;   // Page 0 ready -> ChangeMon(+1), then reopen
+  const STAY_SW_UP = 0x5255425d;     // Page 0 ready -> ChangeMon(-1), then reopen
 
   const REG_BG0CNT = 0x04000008;
   const GBA_VRAM = 0x06000000;
@@ -1586,18 +1590,97 @@ function buildPatchedRubyBinary(
     .movImm(1, 0x80)
     .tst(0, 1)
     .bne('hi_vanilla')
-    // Auto-reopen EV-IV cleanly after native Task_SwitchMon finished an Up/Down switch!
+    // Auto-reopen / Egg-safe Page-0 relay after Up/Down switch inside EV-IV!
     .ldrLiteral(0, EWRAM_STAY_MAGIC)
     .ldrImm(1, 0, 0)
     .ldrLiteral(2, STAY_MAGIC_VAL)
     .cmpReg(1, 2)
-    .bne('hi_normal_input')
+    .bne('hi_chk_flip_down')
     .movImm(1, 0)
     .strImm(1, 0, 0)
     .ldrLiteral(0, EWRAM_SILENT_OPEN)
     .movImm(1, 1)
     .strbImm(1, 0, 0)
     .b('hi_open_eviv')
+
+    .label('hi_chk_flip_down')
+    .ldrLiteral(2, STAY_FLIP_DOWN)
+    .cmpReg(1, 2)
+    .bne('hi_chk_flip_up')
+    .ldrLiteral(2, STAY_SW_DOWN)
+    .strImm(2, 0, 0)
+    .b('hi_do_flip_p0')
+
+    .label('hi_chk_flip_up')
+    .ldrLiteral(2, STAY_FLIP_UP)
+    .cmpReg(1, 2)
+    .bne('hi_chk_sw_down')
+    .ldrLiteral(2, STAY_SW_UP)
+    .strImm(2, 0, 0)
+
+    .label('hi_do_flip_p0')
+    // If already on Page 0, skip DPAD_LEFT and switch immediately on next branch
+    .ldrLiteral(0, ns.eSummaryScreenData)
+    .ldrbImm(0, 0, 0x0b)
+    .cmpImm(0, 0)
+    .beq('hi_flip_already_p0')
+    // Erase Page 2 red (A) EV-IV prompt and inject synthetic DPAD_LEFT (0x20) -> native Page 0 flip!
+    .movImm(0, 20)
+    .movImm(1, 0)
+    .movImm(2, 29)
+    .movImm(3, 1)
+    .blxLong(ns.menuEraseWindowRect)
+    .ldrLiteral(0, ns.gMain)
+    .movImm(1, 0x20) // DPAD_LEFT
+    .strhImm(1, 0, 0x2e)
+    .strhImm(1, 0, 0x30)
+    .b('hi_vanilla')
+
+    .label('hi_flip_already_p0')
+    .ldrLiteral(0, EWRAM_STAY_MAGIC)
+    .ldrImm(1, 0, 0)
+
+    .label('hi_chk_sw_down')
+    .ldrLiteral(2, STAY_SW_DOWN)
+    .cmpReg(1, 2)
+    .bne('hi_chk_sw_up')
+    .ldrLiteral(2, STAY_MAGIC_VAL)
+    .strImm(2, 0, 0)
+    .movImm(5, 1)
+    .b('hi_do_relay_sw')
+
+    .label('hi_chk_sw_up')
+    .ldrLiteral(2, STAY_SW_UP)
+    .cmpReg(1, 2)
+    .bne('hi_normal_input')
+    .ldrLiteral(2, STAY_MAGIC_VAL)
+    .strImm(2, 0, 0)
+    .movImm(5, 0xff)
+
+    .label('hi_do_relay_sw');
+  if (ns.summaryChangeMon) {
+    asm
+      .movImm(1, 1)
+      .cmpImm(5, 1)
+      .beq('hi_relay_call_chg')
+      .negReg(1, 1) // -1
+      .label('hi_relay_call_chg')
+      .movLo(0, 4)
+      .blxLong(ns.summaryChangeMon)
+      .pop(R4 | R5, true);
+  } else {
+    asm
+      .ldrLiteral(0, ns.gMain)
+      .movImm(1, 0x80)
+      .cmpImm(5, 1)
+      .beq('hi_relay_inj_key')
+      .movImm(1, 0x40)
+      .label('hi_relay_inj_key')
+      .strhImm(1, 0, 0x2e)
+      .strhImm(1, 0, 0x30)
+      .b('hi_vanilla');
+  }
+  asm
     .label('hi_normal_input')
     // Read eSummaryScreenData->currentPage (+0x0B) & gMain.newKeys (+0x2E)
     .ldrLiteral(0, ns.eSummaryScreenData)
@@ -1719,7 +1802,22 @@ function buildPatchedRubyBinary(
       .addReg(0, 0, 1)
       .ldrLiteral(1, (ns.summaryHandleInput | 1) >>> 0)
       .strImm(1, 0, 0)
-      // Arm auto-reopen flag
+      // Check currentPage: on Page 0 (Egg / already flipped) switch immediately;
+      // on Page 1 (SKILLS) arm Page 1->0 flip first so vanilla SummaryScreen_ChangeMon NEVER skips Eggs!
+      .ldrLiteral(0, ns.eSummaryScreenData)
+      .ldrbImm(0, 0, 0x0b)
+      .cmpImm(0, 0)
+      .beq('tw_direct_p0')
+      .ldrLiteral(0, EWRAM_STAY_MAGIC)
+      .ldrLiteral(1, STAY_FLIP_DOWN)
+      .cmpImm(5, 1)
+      .beq('tw_arm_flip')
+      .ldrLiteral(1, STAY_FLIP_UP)
+      .label('tw_arm_flip')
+      .strImm(1, 0, 0)
+      .b('tw_done')
+      .label('tw_direct_p0')
+      // Arm auto-reopen flag & switch immediately on Page 0
       .ldrLiteral(0, EWRAM_STAY_MAGIC)
       .ldrLiteral(1, STAY_MAGIC_VAL)
       .strImm(1, 0, 0)

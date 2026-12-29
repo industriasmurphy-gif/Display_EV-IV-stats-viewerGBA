@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { LeafGreenTargetId } from '../lib/leafGreenRomEngine';
 import { UI_COPY, UiLang } from '../lib/i18n';
 import { drawTrainerCardPreview } from './trainerCardPreviewHelper';
+import { useCustomPreviewImage } from './previewAssetHelper';
 
 export type LeafGreenPreviewView = 'page2' | 'window' | 'egg' | 'repel' | 'card';
 
@@ -165,11 +166,23 @@ function drawLeafGreenChrome(
   ctx.fillStyle = '#084888';
   ctx.fillRect(137, 5, 6, 7);
 
-  // Page 2 top-bar visual pill badge "EV-IV (A)" next to +PÁG.
+  // Page 2 top-bar native Page-1-style "[A]EV-IV" directly on the blue bar next to untouched +PÁG. / +PAGE
   if (!isEgg) {
-    drawPillBadge(ctx, 153, 1, 51, 13, '#636163');
-    drawRoundedBox(ctx, 154, 2, 49, 11, '#9EA4AC');
-    drawText(ctx, 'EV-IV (A)', 179, 4, '#FFFBFF', '#636163', 7, 'center');
+    // Crisp white rounded-square [A] button icon with dark shadow (x=171..177, y=4..10)
+    ctx.fillStyle = '#084878';
+    ctx.fillRect(172, 11, 6, 1);
+    ctx.fillRect(178, 5, 1, 6);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(172, 4, 5, 7);
+    ctx.fillRect(171, 5, 7, 5);
+    // Cutout letter "A" inside the [A] button
+    ctx.fillStyle = '#084878';
+    ctx.fillRect(174, 5, 1, 1);
+    ctx.fillRect(173, 6, 1, 4);
+    ctx.fillRect(175, 6, 1, 4);
+    ctx.fillRect(174, 8, 1, 1);
+    // Compact "EV-IV" text right next to [A] on the exact same baseline as +PÁG.
+    drawText(ctx, 'EV-IV', 179, 4, '#FFFFFF', '#084878', 7);
   }
 
   drawText(ctx, isES ? '+PÁG.' : '+PAGE', 208, 4, '#FFFFFF', '#084878', 8);
@@ -217,7 +230,10 @@ export const LeafGreenPreview: React.FC<LeafGreenPreviewProps> = ({
   const isES = target === 'BPGS' || target === 'BPRS';
   const tabs = UI_COPY[uiLang].previewTabs;
 
+  const staticPreviewSrc = useCustomPreviewImage('kanto', isES ? 'es' : 'en', view);
+
   useEffect(() => {
+    if (staticPreviewSrc) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -409,31 +425,43 @@ export const LeafGreenPreview: React.FC<LeafGreenPreviewProps> = ({
       lbl: string;
       ev: string;
       iv: string;
-      pillColor: string;
+      natMod: -1 | 0 | 1;
       ivColor: string;
       ivShadow: string;
     }> = isES
       ? [
-          { lbl: 'PS', ev: '0', iv: '0', pillColor: '#7B8294', ivColor: '#424142', ivShadow: '#DEDBC6' },
-          { lbl: 'ATQ', ev: '0', iv: '3', pillColor: '#3151CE', ivColor: '#3151CE', ivShadow: '#A5C3F7' },
-          { lbl: 'DEF', ev: '0', iv: '13', pillColor: '#E70808', ivColor: '#E70808', ivShadow: '#FFBA73' },
-          { lbl: 'AT.E', ev: '0', iv: '17', pillColor: '#7B8294', ivColor: '#424142', ivShadow: '#DEDBC6' },
-          { lbl: 'DF.E', ev: '0', iv: '6', pillColor: '#7B8294', ivColor: '#424142', ivShadow: '#DEDBC6' },
-          { lbl: 'VEL', ev: '0', iv: '9', pillColor: '#7B8294', ivColor: '#424142', ivShadow: '#DEDBC6' },
+          { lbl: 'PS', ev: '0', iv: '0', natMod: 0, ivColor: '#424142', ivShadow: '#DEDBC6' },
+          { lbl: 'ATQ', ev: '0', iv: '3', natMod: -1, ivColor: '#3151CE', ivShadow: '#A5C3F7' },
+          { lbl: 'DEF', ev: '0', iv: '13', natMod: 1, ivColor: '#E70808', ivShadow: '#FFBA73' },
+          { lbl: 'AT.E', ev: '0', iv: '17', natMod: 0, ivColor: '#424142', ivShadow: '#DEDBC6' },
+          { lbl: 'DF.E', ev: '0', iv: '6', natMod: 0, ivColor: '#424142', ivShadow: '#DEDBC6' },
+          { lbl: 'VEL', ev: '0', iv: '9', natMod: 0, ivColor: '#424142', ivShadow: '#DEDBC6' },
         ]
       : [
-          { lbl: 'HP', ev: '0', iv: '0', pillColor: '#7B8294', ivColor: '#424142', ivShadow: '#DEDBC6' },
-          { lbl: 'ATK', ev: '0', iv: '3', pillColor: '#3151CE', ivColor: '#3151CE', ivShadow: '#A5C3F7' },
-          { lbl: 'DEF', ev: '0', iv: '13', pillColor: '#E70808', ivColor: '#E70808', ivShadow: '#FFBA73' },
-          { lbl: 'SPA', ev: '0', iv: '17', pillColor: '#7B8294', ivColor: '#424142', ivShadow: '#DEDBC6' },
-          { lbl: 'SPD', ev: '0', iv: '6', pillColor: '#7B8294', ivColor: '#424142', ivShadow: '#DEDBC6' },
-          { lbl: 'SPE', ev: '0', iv: '9', pillColor: '#7B8294', ivColor: '#424142', ivShadow: '#DEDBC6' },
+          { lbl: 'HP', ev: '0', iv: '0', natMod: 0, ivColor: '#424142', ivShadow: '#DEDBC6' },
+          { lbl: 'ATK', ev: '0', iv: '3', natMod: -1, ivColor: '#3151CE', ivShadow: '#A5C3F7' },
+          { lbl: 'DEF', ev: '0', iv: '13', natMod: 1, ivColor: '#E70808', ivShadow: '#FFBA73' },
+          { lbl: 'SPA', ev: '0', iv: '17', natMod: 0, ivColor: '#424142', ivShadow: '#DEDBC6' },
+          { lbl: 'SPD', ev: '0', iv: '6', natMod: 0, ivColor: '#424142', ivShadow: '#DEDBC6' },
+          { lbl: 'SPE', ev: '0', iv: '9', natMod: 0, ivColor: '#424142', ivShadow: '#DEDBC6' },
         ];
 
     statRows.forEach((row, i) => {
       const boxY = 32 + i * 12;
-      drawPillBadge(ctx, 125, boxY, 38, 10, isEggView ? '#7B8294' : row.pillColor);
+      drawPillBadge(ctx, 125, boxY, 38, 10, '#7B8294');
       drawText(ctx, row.lbl, 144, boxY + 2, '#FFFBFF', '#63697B', 7, 'center');
+
+      if (!isEggView && row.natMod !== 0) {
+        drawText(
+          ctx,
+          row.natMod > 0 ? '+' : '-',
+          165,
+          boxY + 1,
+          row.natMod > 0 ? '#E70808' : '#3151CE',
+          row.natMod > 0 ? '#FFBA73' : '#A5C3F7',
+          8
+        );
+      }
 
       if (!isEggView) {
         drawRoundedBox(ctx, 173, boxY, 31, 10, '#FFFBDE');
@@ -454,12 +482,12 @@ export const LeafGreenPreview: React.FC<LeafGreenPreviewProps> = ({
     });
 
     if (isEggView) {
-      drawRoundedBox(ctx, 167, 32, 37, 10, '#FFFBDE');
-      drawText(ctx, '5120', 185, 33, '#3151CE', '#A5C3F7', 7, 'center');
-      drawPillBadge(ctx, 167, 56, 37, 10);
-      drawText(ctx, isES ? 'CICLOS' : 'CYCLES', 185, 58, '#FFFBFF', '#63697B', 6, 'center');
-      drawRoundedBox(ctx, 167, 68, 37, 10, '#FFFBDE');
-      drawText(ctx, '20', 185, 69, '#424142', '#DEDBC6', 7, 'center');
+      drawRoundedBox(ctx, 171, 32, 34, 10, '#FFFBDE');
+      drawText(ctx, '5120', 188, 33, '#3151CE', '#A5C3F7', 7, 'center');
+      drawPillBadge(ctx, 171, 56, 34, 10);
+      drawText(ctx, isES ? 'CICLOS' : 'CYCLES', 188, 58, '#FFFBFF', '#63697B', 6, 'center');
+      drawRoundedBox(ctx, 171, 68, 34, 10, '#FFFBDE');
+      drawText(ctx, '20', 188, 69, '#424142', '#DEDBC6', 7, 'center');
     }
 
     // Window B Row 1: 3 rounded cream cards with embedded slate pill badges (x=6..235)
@@ -504,18 +532,27 @@ export const LeafGreenPreview: React.FC<LeafGreenPreviewProps> = ({
       '#DEDBC6',
       7
     );
-  }, [target, isES, view]);
+  }, [target, isES, view, staticPreviewSrc]);
 
   return (
     <div className="space-y-3">
       <div className="bg-[#090C11] border border-[#22352D] rounded-lg p-3">
         <div className="w-full aspect-[3/2] bg-black rounded overflow-hidden border border-[#1B2C25]">
-          <canvas
-            ref={canvasRef}
-            width={240}
-            height={160}
-            className="gba-pixel-canvas w-full h-full block"
-          />
+          {staticPreviewSrc ? (
+            <img
+              src={staticPreviewSrc}
+              alt={isES ? `Vista previa Kanto (${view})` : `Kanto preview (${view})`}
+              referrerPolicy="no-referrer"
+              className="gba-pixel-canvas w-full h-full block object-cover"
+            />
+          ) : (
+            <canvas
+              ref={canvasRef}
+              width={240}
+              height={160}
+              className="gba-pixel-canvas w-full h-full block"
+            />
+          )}
         </div>
       </div>
 

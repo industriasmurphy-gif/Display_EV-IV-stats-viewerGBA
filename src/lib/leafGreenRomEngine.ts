@@ -64,6 +64,8 @@ export interface LeafGreenSymbols {
   buttonAHookAddr: number;
   taskHandleInputExitAddr: number;
   printControlsTailAddr: number;
+  taskFlipPageAddr?: number;
+  taskSwitchMonAddr?: number;
 }
 
 export interface LeafGreenAnalysisResult {
@@ -389,6 +391,7 @@ function scanPokefireredSummaryModule(bytes: Uint8Array): {
   addWindowAddr: number;
   removeWindowAddr: number;
   taskFlipPageAddr: number;
+  taskSwitchMonAddr: number;
   createTaskAddr: number;
   changeMonAddr: number;
   windowTemplateAddrs: number[];
@@ -704,26 +707,50 @@ function scanPokefireredSummaryModule(bytes: Uint8Array): {
     textColorsAddr = pickTop(colorVotes);
   }
 
-  // Locate RemovePageWindows, AddWindow, RemoveWindow, Task_FlipPage, CreateTask, ChangeMon
+  // Locate RemovePageWindows, AddWindow, RemoveWindow, Task_FlipPage, Task_SwitchMon, CreateTask, ChangeMon
   let addWindowAddr = 0;
   let removeWindowAddr = 0;
   let taskFlipPageAddr = 0;
+  let taskSwitchMonAddr = 0;
   let createTaskAddr = 0;
   let changeMonAddr = 0;
   const windowTemplateAddrs: number[] = [];
 
   if (exactTaskHandleInput && bufferMonSkillsAddr) {
     const tOff = exactTaskHandleInput - 0x08000000;
-    for (let cur = tOff + 0x100; cur < Math.min(modEnd, tOff + 0x340); cur += 2) {
+    for (let cur = tOff + 0x80; cur < Math.min(modEnd, tOff + 0x340); cur += 2) {
       const w = readU16(bytes, cur);
       const bl = decodeBlTarget(bytes, cur);
       if (bl !== null) {
-        if (!removePageWindowsAddr && bl > bufferMonSkillsAddr + 0x1000 && bl < bufferMonSkillsAddr + 0x4000) {
-          removePageWindowsAddr = bl;
+        if (cur >= tOff + 0x100) {
+          if (!removePageWindowsAddr && bl > bufferMonSkillsAddr + 0x1000 && bl < bufferMonSkillsAddr + 0x4000) {
+            removePageWindowsAddr = bl;
+          }
+          // ChangeMon called right after mov r0, #0x80 (DPAD_DOWN)
+          if (!changeMonAddr && bl > bufferMonSkillsAddr + 0x3000 && bl < bufferMonSkillsAddr + 0x8000) {
+            changeMonAddr = bl;
+          }
         }
-        // ChangeMon called right after mov r0, #0x80 (DPAD_DOWN)
-        if (!changeMonAddr && bl > bufferMonSkillsAddr + 0x3000 && bl < bufferMonSkillsAddr + 0x8000) {
-          changeMonAddr = bl;
+        // FuncIsActiveTask(Task_SwitchMon): ldr r0, [pc,#..]; bl FuncIsActiveTask
+        if (
+          !taskSwitchMonAddr &&
+          bl >= 0x08070000 &&
+          bl <= 0x08085000 &&
+          cur >= 2 &&
+          (readU16(bytes, cur - 2) & 0xf800) === 0x4800
+        ) {
+          const lw = readU16(bytes, cur - 2);
+          const po = (((cur - 2 + 4) & ~3) + (lw & 0xff) * 4) >>> 0;
+          if (po + 4 <= bytes.length) {
+            const fn = readU32(bytes, po);
+            if (
+              (fn & 1) === 1 &&
+              fn > exactTaskHandleInput + 0x1000 &&
+              fn < exactTaskHandleInput + 0x10000
+            ) {
+              taskSwitchMonAddr = (fn & ~1) >>> 0;
+            }
+          }
         }
         // CreateTask(Task_FlipPage, 0): ldr r0, [pc,#..]; mov r1, #0; bl CreateTask
         if (
@@ -1081,6 +1108,7 @@ function scanPokefireredSummaryModule(bytes: Uint8Array): {
     addWindowAddr,
     removeWindowAddr,
     taskFlipPageAddr,
+    taskSwitchMonAddr,
     createTaskAddr,
     changeMonAddr,
     windowTemplateAddrs,
@@ -1270,6 +1298,8 @@ export function analyzeLeafGreenRom(
     buttonAHookAddr: summary.buttonAHookAddr,
     taskHandleInputExitAddr: summary.taskHandleInputExitAddr,
     printControlsTailAddr: summary.printControlsTailAddr,
+    taskFlipPageAddr: summary.taskFlipPageAddr,
+    taskSwitchMonAddr: summary.taskSwitchMonAddr,
   };
 
   // Build diagnostic summary showing all dynamically resolved symbols

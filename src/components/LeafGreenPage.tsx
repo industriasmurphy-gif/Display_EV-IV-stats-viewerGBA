@@ -189,7 +189,7 @@ const LG_COPY = {
     downloadTxt: 'Descargar .txt',
     previewTitle: 'Vista previa en emulador (Verde Hoja)',
     previewDesc:
-      'Usa ventanas nativas BG0, Paleta 14 con rayas amarillas nativas, etiquetas e IVs coloreados por Naturaleza (rojo sube, azul baja) y cajas crema.',
+      'Usa ventanas nativas BG0, barra superior nativa [A] EV-IV junto a +PÁG., Paleta 14 con rayas amarillas, signos + en rojo y - en azul por Naturaleza (estilo Hoenn) y cajas crema.',
     dissectorTitle: 'Detalle técnico binario (pokefirered Thumb-1)',
     footer:
       '100 % local en tu navegador · Página aparte para Pokémon Verde Hoja (BPGS / BPGE) · Sin tocar Rubí ni Zafiro',
@@ -312,7 +312,7 @@ const LG_COPY = {
     downloadTxt: 'Download .txt',
     previewTitle: 'Emulator preview (LeafGreen)',
     previewDesc:
-      'Uses native BG0 windows, custom Palette 14 with LeafGreen yellow stripes, nature-colored stat pills & IVs (red +10%, blue -10%), and cream value boxes.',
+      'Uses native BG0 windows, native Page-1-style [A] EV-IV next to +PAGE, Palette 14 yellow stripes, Hoenn-style red + / blue - Nature indicators, and cream value boxes.',
     dissectorTitle: 'Binary technical breakdown (pokefirered Thumb-1)',
     footer:
       '100% local in your browser · Dedicated Pokémon LeafGreen page (BPGS / BPGE) · Ruby & Sapphire untouched',
@@ -753,7 +753,7 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
                   { name: 'BG0 Tilemap + Palette 14 (LoadPalette)', addr: sym.fillBgTilemapBufferRect0 && sym.scheduleBgCopyTilemapToVram && sym.loadPalette ? sym.loadPalette : 0 },
                   { name: 'HP/EXP Bar OAM Sprites', addr: sym.sHpBarSpritesPtr && sym.sExpBarSpritesPtr ? sym.sHpBarSpritesPtr : 0 },
                   { name: 'Task_HandleInput + Button A Hook', addr: sym.buttonAHookAddr && sym.taskHandleInputExitAddr ? sym.buttonAHookAddr : 0 },
-                  { name: 'Page 2 EV-IV (A) Badge (PrintControls)', addr: sym.printControlsTailAddr },
+                  { name: 'Page 2 [A] EV-IV (PrintControls)', addr: sym.printControlsTailAddr },
                   {
                     name: 'UpdateRepelCounter (Repelentes Sí/No)',
                     addr: slot.analysis?.repelSymbols?.ready

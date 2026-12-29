@@ -568,22 +568,87 @@ export function patchEmeraldRom(
   a.label('PromptSyncHook');
   a.movReg(0, 4); // r0 = taskId
   a.bl('SyncPage2EvIvPrompt');
-  // Check gTasks[taskId].data[10] (+0x1C) == 0x5256 (stay-open magic after Up/Down switch)
+  // Check gTasks[taskId].data[10] (+0x1C):
+  //   0x5256 = STATE_REOPEN      (silently reopen EV-IV)
+  //   0x5257 = STATE_FLIP_DOWN   (flip Page 1->0 via DPAD_LEFT, then switch +1)
+  //   0x5258 = STATE_FLIP_UP     (flip Page 1->0 via DPAD_LEFT, then switch -1)
+  //   0x5259 = STATE_SWITCH_DOWN (Page 0 ready -> ChangeSummaryPokemon(+1), then reopen)
+  //   0x525A = STATE_SWITCH_UP   (Page 0 ready -> ChangeSummaryPokemon(-1), then reopen)
   a.lslImm(0, 4, 2);
   a.addReg(0, 0, 4);
   a.lslImm(0, 0, 3);
   a.ldrLit(1, sym.gTasks);
   a.addReg(2, 0, 1); // r2 = &gTasks[taskId]
   a.ldrhImm(0, 2, 0x1c);
+
   a.ldrLit(1, 0x5256);
   a.cmpReg(0, 1);
-  a.bne('PromptResumeVanilla');
-  // Clear stay-open flag & silently reopen EV-IV overlay for the newly selected Pokémon!
+  a.bne('PromptChkFlipDown');
+  // STATE_REOPEN: clear flag & silently reopen EV-IV overlay!
   a.movImm(0, 0);
   a.strhImm(0, 2, 0x1c);
   a.movReg(0, 4); // r0 = taskId
   a.movImm(1, 1); // r1 = silent (1 = skip duplicate SE_SELECT)
   a.bl('OpenEvIvOverlay');
+  a.ldrLit(0, (sym.taskHandleInputExitAddr | 1) >>> 0);
+  a.bx(0);
+
+  a.label('PromptChkFlipDown');
+  a.ldrLit(1, 0x5257);
+  a.cmpReg(0, 1);
+  a.bne('PromptChkFlipUp');
+  a.ldrLit(1, 0x5259);
+  a.strhImm(1, 2, 0x1c);
+  a.b('PromptDoFlipP0');
+
+  a.label('PromptChkFlipUp');
+  a.ldrLit(1, 0x5258);
+  a.cmpReg(0, 1);
+  a.bne('PromptChkSwDown');
+  a.ldrLit(1, 0x525a);
+  a.strhImm(1, 2, 0x1c);
+
+  a.label('PromptDoFlipP0');
+  // Defensive: if already on Page 0, skip DPAD_LEFT and switch immediately
+  a.ldrLit(0, sym.sMonSummaryScreenPtr);
+  a.ldrImm(0, 0, 0);
+  a.ldrLit(1, 0x000040c0);
+  a.addReg(0, 0, 1);
+  a.ldrbImm(0, 0, 0);
+  a.cmpImm(0, 0);
+  a.beq('PromptReloadForSw');
+  // Inject synthetic DPAD_LEFT (0x20) -> vanilla ChangePage(taskId, -1) flips Page 1 -> Page 0 cleanly!
+  a.ldrLit(5, sym.gMain);
+  a.movImm(0, 0x20);
+  a.strhImm(0, 5, 0x2e);
+  a.strhImm(0, 5, 0x30);
+  a.b('PromptResumeVanilla');
+
+  a.label('PromptReloadForSw');
+  a.ldrhImm(0, 2, 0x1c);
+
+  a.label('PromptChkSwDown');
+  a.ldrLit(1, 0x5259);
+  a.cmpReg(0, 1);
+  a.bne('PromptChkSwUp');
+  a.ldrLit(1, 0x5256);
+  a.strhImm(1, 2, 0x1c);
+  a.movReg(0, 4);
+  a.movImm(1, 1); // +1 (DPAD_DOWN)
+  a.callRom(sym.changeSummaryPokemon);
+  a.ldrLit(0, (sym.taskHandleInputExitAddr | 1) >>> 0);
+  a.bx(0);
+
+  a.label('PromptChkSwUp');
+  a.ldrLit(1, 0x525a);
+  a.cmpReg(0, 1);
+  a.bne('PromptResumeVanilla');
+  a.ldrLit(1, 0x5256);
+  a.strhImm(1, 2, 0x1c);
+  a.movReg(0, 4);
+  a.movImm(1, 1);
+  a.negReg(1, 1); // -1 (DPAD_UP)
+  a.callRom(sym.changeSummaryPokemon);
   a.ldrLit(0, (sym.taskHandleInputExitAddr | 1) >>> 0);
   a.bx(0);
 
@@ -595,6 +660,7 @@ export function patchEmeraldRom(
   a.andReg(0, 1);
   a.ldrLit(3, ((sym.promptHookAddr + 8) | 1) >>> 0);
   a.bx(3);
+  a.flushPool();
 
   // SyncPage2EvIvPrompt(r0 = taskId)
   // Uses gTasks[taskId].data[11] (+0x1E) = winTop + 1 (0 = not allocated).
@@ -865,11 +931,27 @@ export function patchEmeraldRom(
   a.ldrLit(0, (sym.summaryHandleInput | 1) >>> 0);
   a.strImm(0, 5, 0);
 
-  // If DPAD_UP or DPAD_DOWN was pressed, arm stay-open magic (data[10] = 0x5256)
-  // and invoke native ChangeSummaryPokemon(taskId, delta)!
+  // If DPAD_UP or DPAD_DOWN was pressed:
+  // - On Page 0 (Egg / already flipped): arm 0x5256 & call ChangeSummaryPokemon immediately!
+  // - On Page 1 (SKILLS): arm 0x5257/0x5258 so PromptSyncHook flips to Page 0 first (NEVER skips Eggs!).
   a.ldrSp(6, 0x04);
   a.cmpImm(6, 0);
   a.beq('ModalReturn');
+  a.ldrLit(0, sym.sMonSummaryScreenPtr);
+  a.ldrImm(0, 0, 0);
+  a.ldrLit(1, 0x000040c0);
+  a.addReg(0, 0, 1);
+  a.ldrbImm(0, 0, 0);
+  a.cmpImm(0, 0);
+  a.beq('ModalDirectP0');
+  a.ldrLit(0, 0x5257); // STATE_FLIP_DOWN
+  a.cmpImm(6, 1);
+  a.beq('ModalArmFlip');
+  a.ldrLit(0, 0x5258); // STATE_FLIP_UP
+  a.label('ModalArmFlip');
+  a.strhImm(0, 5, 0x1c);
+  a.b('ModalReturn');
+  a.label('ModalDirectP0');
   a.ldrLit(0, 0x5256);
   a.strhImm(0, 5, 0x1c);
   a.ldrSp(0, 0x00); // r0 = taskId

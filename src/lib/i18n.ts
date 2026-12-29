@@ -341,7 +341,7 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
     guideModal: {
       title: 'Guía paso a paso',
       subtitle:
-        'Cómo parchear tu ROM base limpia sin modificación por región (Hoenn y Kanto) y usar la pantalla EV-IV, Repelentes reutilizables y el Reloj RTC en tu emulador.',
+        'Cómo parchear tu ROM base limpia sin modificación por región (Hoenn y Kanto) y usar la pantalla EV-IV, el ID Secreto (SID) en la Ficha, Repelentes reutilizables y el Reloj RTC en tu emulador.',
       stepsHeading: 'Pasos para parchear',
       steps: [
         {
@@ -356,8 +356,8 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
         },
         {
           num: '03',
-          title: 'Verifica los símbolos, elige opciones y parchea',
-          body: 'Confirma que marque 22/22 LISTO (Rubí/Zafiro) o LISTO PARA PARCHAR (25/25 en Esmeralda y 29/29 en Kanto). Las naturalezas coloreadas (rojo +10 %, azul -10 %) vienen siempre integradas; además puedes activar por separado la censura de Huevos, los repelentes reutilizables Sí/No y la hora automática en el reloj del cuarto desde RTC (Hoenn completo).',
+          title: 'Verifica los símbolos, elige tus módulos y parchea',
+          body: 'Confirma que el escaneo marque LISTO (Rubí/Zafiro, Esmeralda o Kanto). Cada módulo es independiente: puedes activar o desactivar la pantalla EV-IV (con signos + en rojo y - en azul por Naturaleza), la censura de Huevos, los repelentes reutilizables Sí/No, el Reloj Auto-RTC (Hoenn completo) y el ID Secreto (SID) en la Ficha de Entrenador (todas las ROMs).',
         },
         {
           num: '04',
@@ -369,7 +369,7 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
       controls: [
         {
           keyLabel: 'Página 2 + Botón A',
-          desc: 'En HABIL. POKÉMON (ES) o POKéMON SKILLS (EN) pulsa A para ver EVs, IVs, Totales, estadísticas coloreadas por Naturaleza (rojo +10 %, azul -10 %) y Poder Oculto.',
+          desc: 'En HABIL. POKÉMON (ES) o POKéMON SKILLS (EN) —con botón nativo [A] EV-IV junto a +PÁG. en Kanto o círculo rojo (A) EV-IV en Hoenn— pulsa A para ver EVs, IVs, Totales, signos + rojo (+10 %) / - azul (-10 %) por Naturaleza y Poder Oculto.',
         },
         {
           keyLabel: 'Huevo + A',
@@ -377,11 +377,15 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
         },
         {
           keyLabel: 'Arriba / Abajo',
-          desc: 'Dentro de la pantalla EV-IV (Rubí/Zafiro), cambia al Pokémon o Huevo anterior/siguiente de tu equipo o PC sin salir del visor.',
+          desc: 'Dentro de la pantalla EV-IV (en Hoenn y Kanto), cambia al Pokémon o Huevo anterior/siguiente de tu equipo o PC sin salir del visor.',
         },
         {
           keyLabel: 'Botón A o B',
           desc: 'Cierra la pantalla EV-IV al instante y vuelve al resumen normal conservando todos los sprites, colores y bordes.',
+        },
+        {
+          keyLabel: 'Ficha de Entrenador (SID)',
+          desc: 'Módulo opcional para las 5 ediciones (Hoenn y Kanto): muestra ID SECRETO/ XXXXX (ES) o SECRET ID/ XXXXX (EN) justo debajo del Nº ID usando la tipografía y colores nativos de la Ficha.',
         },
         {
           keyLabel: 'Repelentes (opcional)',
@@ -402,14 +406,14 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
         'Mira cómo quedará la pantalla EV-IV dentro del emulador en español o inglés antes de subir tu ROM.',
       gameLabel: 'Edición',
       gameHoenn: 'Rubí / Zafiro',
-      gameLeafGreen: 'Verde Hoja',
+      gameLeafGreen: 'Verde Hoja / Rojo Fuego',
       romLangLabel: 'Idioma de la ROM',
       langEs: 'Español',
       langEn: 'Inglés',
       hoennCaption:
-        'Rubí y Zafiro (AXVS / AXVE / AXPS / AXPE): diseño nativo con botón circular rojo (A) EV-IV, panel menta/dorado con bordes originales, estadísticas e IVs coloreados por Naturaleza (rojo sube, azul baja), Poder Oculto, totales y NAT/FEL bajo el nombre.',
+        'Rubí y Zafiro (AXVS / AXVE / AXPS / AXPE): diseño nativo con botón circular rojo (A) EV-IV, panel menta/dorado con bordes originales, signos + rojo y - azul por Naturaleza, Poder Oculto, totales y NAT/FEL bajo el nombre.',
       leafGreenCaption:
-        'Verde Hoja (BPGS / BPGE): mantiene la barra HABIL. POKÉMON con la cápsula EV-IV (A), panel amarillo a rayas, etiquetas e IVs coloreados por Naturaleza (rojo sube, azul baja) y cajas crema nativas.',
+        'Kanto — Verde Hoja y Rojo Fuego (BPGS / BPGE / BPRS / BPRE): barra superior nativa [A] EV-IV junto a +PÁG. (estilo Página 1 sin cápsula gris), panel amarillo a rayas, signos + rojo y - azul por Naturaleza (estilo Hoenn) y cajas crema nativas.',
       closeBtn: 'Cerrar',
     },
   },
@@ -590,7 +594,7 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
     guideModal: {
       title: 'Step-by-Step Guide',
       subtitle:
-        'How to patch your clean unmodified base ROM by region (Hoenn & Kanto) and use the EV-IV screen, Reusable Repels, and Auto-RTC Wall Clock in your emulator.',
+        'How to patch your clean unmodified base ROM by region (Hoenn & Kanto) and use the EV-IV screen, Trainer Card Secret ID (SID), Reusable Repels, and Auto-RTC Wall Clock in your emulator.',
       stepsHeading: 'How to patch',
       steps: [
         {
@@ -605,8 +609,8 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
         },
         {
           num: '03',
-          title: 'Verify symbols, choose options & patch',
-          body: 'Confirm the scan shows 22/22 READY (Ruby/Sapphire) or READY TO PATCH (25/25 on Emerald, 29/29 on Kanto). Nature-colored stats (red +10%, blue -10%) are always built in; independently toggle Egg censoring, Reusable Yes/No Repels, and Auto-RTC Bedroom Wall Clock (all Hoenn games).',
+          title: 'Verify symbols, choose modules & patch',
+          body: 'Confirm the scan shows READY (Ruby/Sapphire, Emerald, or Kanto). Every module is independent: toggle the native EV-IV screen (with red + / blue - Nature indicators), Egg censoring, Reusable Yes/No Repels, Auto-RTC Wall Clock (all Hoenn games), and Trainer Card Secret ID (SID across all ROMs).',
         },
         {
           num: '04',
@@ -618,7 +622,7 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
       controls: [
         {
           keyLabel: 'Page 2 + A Button',
-          desc: 'On POKéMON SKILLS (EN) or HABIL. POKÉMON (ES), press A for EVs, IVs, Totals, nature-colored stats (red +10%, blue -10%), and Hidden Power.',
+          desc: 'On POKéMON SKILLS (EN) or HABIL. POKÉMON (ES) —with the native [A] EV-IV button next to +PAGE on Kanto or the red circle (A) EV-IV on Hoenn— press A for EVs, IVs, Totals, red + (+10%) / blue - (-10%) Nature signs, and Hidden Power.',
         },
         {
           keyLabel: 'Egg + A',
@@ -626,11 +630,15 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
         },
         {
           keyLabel: 'D-Pad Up / Down',
-          desc: 'Inside the EV-IV screen (Ruby/Sapphire), switch directly to the previous or next Pokémon or Egg in your party or PC without leaving.',
+          desc: 'Inside the EV-IV screen (across Hoenn and Kanto), switch directly to the previous or next Pokémon or Egg in your party or PC without leaving.',
         },
         {
           keyLabel: 'A or B Button',
           desc: 'Instantly closes the EV-IV screen and returns to the standard Summary Screen with every sprite, color, and border intact.',
+        },
+        {
+          keyLabel: 'Trainer Card (SID)',
+          desc: 'Optional module for all 5 editions (Hoenn & Kanto): displays SECRET ID/ XXXXX (EN) or ID SECRETO/ XXXXX (ES) right below Trainer ID using the card’s native font and colors.',
         },
         {
           keyLabel: 'Repels (optional)',
@@ -651,14 +659,14 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
         'Inspect how the native EV-IV screen looks in an emulator in Spanish or English before uploading your ROM.',
       gameLabel: 'Edition',
       gameHoenn: 'Ruby / Sapphire',
-      gameLeafGreen: 'LeafGreen',
+      gameLeafGreen: 'LeafGreen / FireRed',
       romLangLabel: 'ROM language',
       langEs: 'Spanish',
       langEn: 'English',
       hoennCaption:
-        'Ruby & Sapphire (AXVS / AXVE / AXPS / AXPE): native mint/gold overlay with the red circle (A) EV-IV prompt, original outer borders, nature-colored stats & IVs (red +10%, blue -10%), Hidden Power, totals, and NAT/HAP below the name.',
+        'Ruby & Sapphire (AXVS / AXVE / AXPS / AXPE): native mint/gold overlay with the red circle (A) EV-IV prompt, original outer borders, red + / blue - Nature indicators, Hidden Power, totals, and NAT/HAP below the name.',
       leafGreenCaption:
-        'LeafGreen (BPGS / BPGE): keeps the POKéMON SKILLS bar with the EV-IV (A) badge, yellow-striped background, nature-colored stat pills & IVs (red +10%, blue -10%), and cream value boxes.',
+        'Kanto — LeafGreen & FireRed (BPGS / BPGE / BPRS / BPRE): native Page-1-style [A] EV-IV next to +PAGE on the blue bar (no gray capsule), yellow-striped background, Hoenn-style red + / blue - Nature indicators, and cream value boxes.',
       closeBtn: 'Close',
     },
   },

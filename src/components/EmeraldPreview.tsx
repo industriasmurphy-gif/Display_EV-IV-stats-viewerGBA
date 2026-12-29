@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { EmeraldTargetId } from '../lib/emeraldRomEngine';
 import { UiLang } from '../lib/i18n';
 import { drawTrainerCardPreview } from './trainerCardPreviewHelper';
+import { useCustomPreviewImage } from './previewAssetHelper';
 
 export type EmeraldPreviewView = 'window' | 'egg' | 'repel' | 'clock' | 'card';
 
@@ -250,7 +251,10 @@ export const EmeraldPreview: React.FC<EmeraldPreviewProps> = ({
           card: 'Card SID',
         };
 
+  const staticPreviewSrc = useCustomPreviewImage('emerald', isES ? 'es' : 'en', view);
+
   useEffect(() => {
+    if (staticPreviewSrc) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -549,18 +553,27 @@ export const EmeraldPreview: React.FC<EmeraldPreviewProps> = ({
     const bx = isES ? rx + 108 : rx + 113;
     drawRedBButton(ctx, bx, ry + 133);
     drawText(ctx, isES ? 'SALIR' : 'EXIT', bx + 12, ry + 134, '#282828', '#D4D8CC', 7);
-  }, [target, isES, view]);
+  }, [target, isES, view, staticPreviewSrc]);
 
   return (
     <div className="space-y-3">
       <div className="bg-[#090C11] border border-[#1E3B30] rounded-lg p-3">
         <div className="w-full aspect-[3/2] bg-black rounded overflow-hidden border border-[#183027]">
-          <canvas
-            ref={canvasRef}
-            width={240}
-            height={160}
-            className="gba-pixel-canvas w-full h-full block"
-          />
+          {staticPreviewSrc ? (
+            <img
+              src={staticPreviewSrc}
+              alt={isES ? `Vista previa Esmeralda (${view})` : `Emerald preview (${view})`}
+              referrerPolicy="no-referrer"
+              className="gba-pixel-canvas w-full h-full block object-cover"
+            />
+          ) : (
+            <canvas
+              ref={canvasRef}
+              width={240}
+              height={160}
+              className="gba-pixel-canvas w-full h-full block"
+            />
+          )}
         </div>
       </div>
 

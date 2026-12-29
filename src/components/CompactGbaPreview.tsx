@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { RubyTargetId } from '../lib/gbaRomEngine';
 import { UI_COPY, UiLang } from '../lib/i18n';
 import { drawTrainerCardPreview } from './trainerCardPreviewHelper';
+import { useCustomPreviewImage } from './previewAssetHelper';
 
 export type NativePreviewView = 'page2' | 'window' | 'egg' | 'repel' | 'card';
 
@@ -140,15 +141,6 @@ function drawPokeballIcon(ctx: CanvasRenderingContext2D, x: number, y: number) {
   ctx.fillRect(x + 5, y + 5, 2, 2);
 }
 
-const REAL_PREVIEW_ASSETS = {
-  enWindow:
-    '/assets/aistudio/Pokemon_-_Ruby_Version__USA__Europe___Rev_2__EV_IV_A_AXVE_1798086745033_c9dd5128.png',
-  esWindow: '/assets/aistudio/1798081013557_2c50824b.jpg',
-  esPage2: '/assets/aistudio/1798081470426_b527f316.jpg',
-  esRepel:
-    '/assets/aistudio/Pokemon_-_Edicion_Rubi__Spain___Rev_1__EV_IV_A_AXVS_1798131605157_e58a1157.png',
-} as const;
-
 export const CompactGbaPreview: React.FC<CompactGbaPreviewProps> = ({
   target,
   uiLang = 'es',
@@ -158,12 +150,9 @@ export const CompactGbaPreview: React.FC<CompactGbaPreviewProps> = ({
   const isES = target === 'AXVS' || target === 'AXPS';
   const tabs = UI_COPY[uiLang].previewTabs;
 
-  const staticPreviewSrc =
-    view === 'page2' && isES
-      ? REAL_PREVIEW_ASSETS.esPage2
-      : view === 'repel' && isES
-        ? REAL_PREVIEW_ASSETS.esRepel
-        : null;
+  // Automatically loads `public/previews/hoenn/{es|en}-{view}.png` if present,
+  // falling back cleanly to the live 240x160 pixel-art canvas otherwise.
+  const staticPreviewSrc = useCustomPreviewImage('hoenn', isES ? 'es' : 'en', view);
 
   useEffect(() => {
     if (staticPreviewSrc) return;
@@ -524,6 +513,7 @@ export const CompactGbaPreview: React.FC<CompactGbaPreviewProps> = ({
                       : 'Vista previa pantalla EV-IV en español'
                     : 'English Ruby EV-IV screen preview'
               }
+              referrerPolicy="no-referrer"
               className="gba-pixel-canvas w-full h-full block object-cover"
             />
           ) : (

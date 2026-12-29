@@ -73,7 +73,7 @@ const GEN3_ENCODE_MAP: Record<string, number> = {
   ' ': 0x00,
   '0': 0xa1, '1': 0xa2, '2': 0xa3, '3': 0xa4, '4': 0xa5,
   '5': 0xa6, '6': 0xa7, '7': 0xa8, '8': 0xa9, '9': 0xaa,
-  '!': 0xab, '?': 0xac, '.': 0xad, '-': 0xae, '/': 0xba,
+  '!': 0xab, '?': 0xac, '.': 0xad, '-': 0xae, '+': 0x2e, '/': 0xba,
   ':': 0xf0, '~': 0xae, '[': 0x5c, ']': 0x5d, '(': 0x5c, ')': 0x5d,
   'A': 0xbb, 'B': 0xbc, 'C': 0xbd, 'D': 0xbe, 'E': 0xbf,
   'F': 0xc0, 'G': 0xc1, 'H': 0xc2, 'I': 0xc3, 'J': 0xc4,
@@ -463,6 +463,7 @@ export function buildLeafGreenPatch(
 
   a.label('HookOpenEvIv');
   a.movHi(0, 8); // r0 = taskId
+  a.movImm(1, 0); // r1 = silent (0 = play SE_SELECT)
   a.bl('OpenEvIvOverlay');
   a.ldrLit(0, (sym.taskHandleInputExitAddr | 1) >>> 0);
   a.bx(0);
@@ -475,29 +476,63 @@ export function buildLeafGreenPatch(
 
   // =========================================================================
   // 2. MODAL TASK: EvIvModalTask(u8 taskId)
-  // Waits for A or B button, removes our 2 BG0 windows, restores the untouched
-  // vanilla BG0 page windows in-place (zero BG1/BG2 page swap!), unhides HP/EXP
-  // bar sprites, and restores Task_HandleInput.
+  // - A / B: removes our 2 BG0 windows, restores vanilla BG0 page windows
+  //   in-place (zero BG1/BG2 swap!), unhides HP/EXP bars, restores Task_HandleInput.
+  // - DPAD_UP / DPAD_DOWN: performs the exact same clean restore and installs
+  //   EvIvRelayTask to flip Page 1->0 if needed, run vanilla ChangeMon without
+  //   skipping Eggs, and silently reopen EV-IV on the next Pokémon or Egg!
+  // Stack (0x10 = 16B): [sp+0]=arg0, [sp+4]=arg1, [sp+8]=taskId, [sp+12]=switchDelta
   // =========================================================================
   a.label('EvIvModalTask');
   a.push(0xf0, true); // push {r4-r7, lr}
-  a.subSp(0x08);      // 8 bytes for FillBgTilemapBufferRect_Palette0 stack args
+  a.subSp(0x10);
   a.lslImm(0, 0, 24);
   a.lsrImm(4, 0, 24); // r4 = taskId
+  a.strSp(4, 0x08);
 
-  // Check gMain.newKeys & (A_BUTTON | B_BUTTON)
+  // Read gMain.newKeys -> r6
   a.ldrLit(0, sym.gMain);
-  a.ldrhImm(1, 0, 0x2e);
+  a.ldrhImm(6, 0, 0x2e);
+
+  // Check A_BUTTON | B_BUTTON (0x03) -> exit (switchDelta = 0)
   a.movImm(0, 0x03);
-  a.andReg(0, 1);
+  a.andReg(0, 6);
+  a.cmpImm(0, 0);
+  a.beq('ModalChkUp');
+  a.movImm(0, 0);
+  a.strSp(0, 0x0c);
+  a.b('ModalDoRestore');
+
+  // Check DPAD_UP (0x40) -> previous Pokémon/Egg (switchDelta = 0xFF => -1)
+  a.label('ModalChkUp');
+  a.movImm(0, 0x40);
+  a.andReg(0, 6);
+  a.cmpImm(0, 0);
+  a.beq('ModalChkDown');
+  a.movImm(0, 0xff);
+  a.strSp(0, 0x0c);
+  a.b('ModalDoRestore');
+
+  // Check DPAD_DOWN (0x80) -> next Pokémon/Egg (switchDelta = 1 => +1)
+  a.label('ModalChkDown');
+  a.movImm(0, 0x80);
+  a.andReg(0, 6);
   a.cmpImm(0, 0);
   a.beq('ModalReturn');
+  a.movImm(0, 1);
+  a.strSp(0, 0x0c);
 
-  // PlaySE(SE_SELECT = 5)
+  a.label('ModalDoRestore');
+  // PlaySE(SE_SELECT = 5) only on explicit A/B exit
+  a.ldrSp(0, 0x0c);
+  a.cmpImm(0, 0);
+  a.bne('ModalSkipSe');
   a.movImm(0, 5);
   a.callRom(sym.playSE);
+  a.label('ModalSkipSe');
 
   // r5 = &gTasks[taskId] = gTasks + taskId * 40
+  a.ldrSp(4, 0x08);
   a.lslImm(0, 4, 2);
   a.addReg(0, 0, 4);
   a.lslImm(0, 0, 3);
@@ -558,13 +593,229 @@ export function buildLeafGreenPatch(
   a.movImm(0, 0);
   a.bl('SetBarsVisibility');
 
-  // Restore gTasks[taskId].func = Task_HandleInput | 1 (do NOT touch state3270!)
+  // Check switchDelta: 0 = explicit A/B exit -> restore vanilla Task_HandleInput
+  a.ldrSp(6, 0x0c);
+  a.cmpImm(6, 0);
+  a.bne('ModalArmRelay');
+  a.movImm(0, 0);
+  a.strhImm(0, 5, 0x1c); // clear data[10]
+  a.ldrLit(0, (sym.summaryHandleInput | 1) >>> 0);
+  a.strImm(0, 5, 0);
+  a.b('ModalReturn');
+
+  // DPAD_UP / DPAD_DOWN: arm EvIvRelayTask (data[10] = 0x5257..0x525A, data[11] = live idle state3270)
+  a.label('ModalArmRelay');
+  a.ldrLit(0, sym.sMonSummaryScreenPtr);
+  a.ldrImm(7, 0, 0); // r7 = *sMonSummaryScreenPtr
+  // Capture live idle state3270 (2 in pokefirered) so relay never hardcodes 0!
+  a.ldrLit(1, 0x00003270);
+  a.addReg(0, 7, 1);
+  a.ldrbImm(0, 0, 0);
+  a.strhImm(0, 5, 0x1e); // data[11] = idleState (2)
+
+  a.ldrLit(1, 0x00003214);
+  a.addReg(0, 7, 1);
+  a.ldrbImm(0, 0, 0); // curPageIndex
+  a.cmpImm(0, 0);
+  a.beq('ModalRelayP0');
+  // Page 1 (SKILLS): flip Page 1 -> Page 0 first so ChangeMon NEVER skips Eggs!
+  a.ldrLit(0, 0x5257); // STATE_FLIP_DOWN
+  a.cmpImm(6, 1);
+  a.beq('ModalRelayStore');
+  a.ldrLit(0, 0x5258); // STATE_FLIP_UP
+  a.b('ModalRelayStore');
+
+  a.label('ModalRelayP0');
+  // Already Page 0 (Egg / flipped): switch directly without flipping!
+  a.ldrLit(0, 0x5259); // STATE_SWITCH_DOWN
+  a.cmpImm(6, 1);
+  a.beq('ModalRelayStore');
+  a.ldrLit(0, 0x525a); // STATE_SWITCH_UP
+
+  a.label('ModalRelayStore');
+  a.strhImm(0, 5, 0x1c); // data[10]
+  a.ldrLabel(0, 'EvIvRelayTask', true);
+  a.strImm(0, 5, 0);     // gTasks[taskId].func = EvIvRelayTask | 1
+
+  a.label('ModalReturn');
+  a.addSp(0x10);
+  a.pop(0xf0, true);
+  a.flushPool();
+
+  // =========================================================================
+  // 2B. EGG-SAFE MON SWITCH RELAY: EvIvRelayTask(u8 taskId)
+  // Drives vanilla Task_HandleInput(taskId) through Page 1->0 flip (if needed)
+  // and DPAD_UP/DOWN ChangeMon (on Page 0, so Eggs are NEVER skipped!), waiting
+  // for state3270 == idleState (2 in pokefirered), !gPaletteFade.active, and
+  // both Task_FlipPage & Task_SwitchMon to finish before reopening EV-IV.
+  // =========================================================================
+  a.align4();
+  a.label('EvIvRelayTask');
+  a.push(0xf0, true); // push {r4-r7, lr} (20B)
+  a.subSp(0x04);      // +4B => 24B (8-byte aligned SP for ROM calls)
+  a.lslImm(0, 0, 24);
+  a.lsrImm(4, 0, 24); // r4 = taskId
+
+  // r5 = &gTasks[taskId]
+  a.lslImm(0, 4, 2);
+  a.addReg(0, 0, 4);
+  a.lslImm(0, 0, 3);
+  a.ldrLit(1, sym.gTasks);
+  a.addReg(5, 0, 1);
+
+  // r6 = *sMonSummaryScreenPtr
+  a.ldrLit(0, sym.sMonSummaryScreenPtr);
+  a.ldrImm(6, 0, 0);
+
+  // 1) If state3270 != idleState (data[11], = 2 in pokefirered) -> tick vanilla & wait!
+  a.ldrLit(1, 0x00003270);
+  a.addReg(0, 6, 1);
+  a.ldrbImm(0, 0, 0);
+  a.ldrhImm(1, 5, 0x1e);
+  a.cmpReg(0, 1);
+  a.bne('RelayWaitVanilla');
+
+  // 2) If gPaletteFade.active -> tick vanilla & wait!
+  a.ldrLit(0, sym.gPaletteFade);
+  a.ldrbImm(0, 0, 7);
+  a.movImm(1, 0x80);
+  a.andReg(0, 1);
+  a.cmpImm(0, 0);
+  a.bne('RelayWaitVanilla');
+
+  // 3) If Task_FlipPage is still active in gTasks[0..15] -> tick vanilla & wait!
+  if (sym.taskFlipPageAddr) {
+    a.ldrLit(0, (sym.taskFlipPageAddr | 1) >>> 0);
+    a.bl('IsTaskFuncActive');
+    a.cmpImm(0, 0);
+    a.bne('RelayWaitVanilla');
+  }
+
+  // 4) If Task_SwitchMon is still active in gTasks[0..15] -> tick vanilla & wait!
+  if (sym.taskSwitchMonAddr) {
+    a.ldrLit(0, (sym.taskSwitchMonAddr | 1) >>> 0);
+    a.bl('IsTaskFuncActive');
+    a.cmpImm(0, 0);
+    a.bne('RelayWaitVanilla');
+  }
+
+  // Idle: advance relay state machine in data[10] (+0x1C)
+  a.ldrhImm(0, 5, 0x1c);
+
+  // Case 0x5256: STATE_REOPEN -> clear flag & silently reopen EV-IV!
+  a.ldrLit(1, 0x5256);
+  a.cmpReg(0, 1);
+  a.bne('RelayChkFlipDown');
+  a.movImm(0, 0);
+  a.strhImm(0, 5, 0x1c);
+  a.movReg(0, 4); // r0 = taskId
+  a.movImm(1, 1); // r1 = silent (1)
+  a.bl('OpenEvIvOverlay');
+  a.b('RelayDone');
+
+  // Case 0x5257: STATE_FLIP_DOWN -> advance to 0x5259 & inject DPAD_LEFT
+  a.label('RelayChkFlipDown');
+  a.ldrLit(1, 0x5257);
+  a.cmpReg(0, 1);
+  a.bne('RelayChkFlipUp');
+  a.ldrLit(1, 0x5259);
+  a.strhImm(1, 5, 0x1c);
+  a.b('RelayDoFlipP0');
+
+  // Case 0x5258: STATE_FLIP_UP -> advance to 0x525A & inject DPAD_LEFT
+  a.label('RelayChkFlipUp');
+  a.ldrLit(1, 0x5258);
+  a.cmpReg(0, 1);
+  a.bne('RelayChkSwDown');
+  a.ldrLit(1, 0x525a);
+  a.strhImm(1, 5, 0x1c);
+
+  a.label('RelayDoFlipP0');
+  // Defensive: if curPageIndex is already 0, skip DPAD_LEFT and switch immediately
+  a.ldrLit(1, 0x00003214);
+  a.addReg(0, 6, 1);
+  a.ldrbImm(0, 0, 0);
+  a.cmpImm(0, 0);
+  a.beq('RelayReloadSw');
+  a.ldrLit(0, sym.gMain);
+  a.movImm(1, 0x20); // DPAD_LEFT
+  a.strhImm(1, 0, 0x2e);
+  a.strhImm(1, 0, 0x30);
+  a.b('RelayTickVanilla');
+
+  a.label('RelayReloadSw');
+  a.ldrhImm(0, 5, 0x1c);
+
+  // Case 0x5259: STATE_SWITCH_DOWN -> arm 0x5256 & inject DPAD_DOWN (0x80)
+  a.label('RelayChkSwDown');
+  a.ldrLit(1, 0x5259);
+  a.cmpReg(0, 1);
+  a.bne('RelayChkSwUp');
+  a.ldrLit(1, 0x5256);
+  a.strhImm(1, 5, 0x1c);
+  a.ldrLit(0, sym.gMain);
+  a.movImm(1, 0x80); // DPAD_DOWN
+  a.strhImm(1, 0, 0x2e);
+  a.strhImm(1, 0, 0x30);
+  a.b('RelayTickVanilla');
+
+  // Case 0x525A: STATE_SWITCH_UP -> arm 0x5256 & inject DPAD_UP (0x40)
+  a.label('RelayChkSwUp');
+  a.ldrLit(1, 0x525a);
+  a.cmpReg(0, 1);
+  a.bne('RelayFallback');
+  a.ldrLit(1, 0x5256);
+  a.strhImm(1, 5, 0x1c);
+  a.ldrLit(0, sym.gMain);
+  a.movImm(1, 0x40); // DPAD_UP
+  a.strhImm(1, 0, 0x2e);
+  a.strhImm(1, 0, 0x30);
+  a.b('RelayTickVanilla');
+
+  // Clear stray user button presses while waiting for flip/switch tasks to finish
+  a.label('RelayWaitVanilla');
+  a.ldrLit(0, sym.gMain);
+  a.movImm(1, 0);
+  a.strhImm(1, 0, 0x2e);
+  a.strhImm(1, 0, 0x30);
+
+  a.label('RelayTickVanilla');
+  a.movReg(0, 4);
+  a.callRom(sym.summaryHandleInput);
+  a.b('RelayDone');
+
+  a.label('RelayFallback');
+  a.movImm(0, 0);
+  a.strhImm(0, 5, 0x1c);
   a.ldrLit(0, (sym.summaryHandleInput | 1) >>> 0);
   a.strImm(0, 5, 0);
 
-  a.label('ModalReturn');
-  a.addSp(0x08);
+  a.label('RelayDone');
+  a.addSp(0x04);
   a.pop(0xf0, true);
+
+  // Leaf helper: IsTaskFuncActive(r0 = thumbFuncPtr) -> r0 = 1 if active in gTasks[0..15], else 0
+  if (sym.taskFlipPageAddr || sym.taskSwitchMonAddr) {
+    a.label('IsTaskFuncActive');
+    a.ldrLit(1, sym.gTasks);
+    a.movImm(2, 16);
+    a.label('TaskScanLoop');
+    a.ldrbImm(3, 1, 4); // gTasks[i].isActive
+    a.cmpImm(3, 0);
+    a.beq('TaskScanNext');
+    a.ldrImm(3, 1, 0);  // gTasks[i].func
+    a.cmpReg(3, 0);
+    a.beq('TaskScanFound');
+    a.label('TaskScanNext');
+    a.addImm8(1, 40);   // sizeof(struct Task) = 40
+    a.subImm8(2, 1);
+    a.bne('TaskScanLoop');
+    a.movImm(0, 0);
+    a.bx(14);
+    a.label('TaskScanFound');
+    a.movImm(0, 1);
+    a.bx(14);
+  }
   a.flushPool();
 
   // =========================================================================
@@ -802,16 +1053,19 @@ export function buildLeafGreenPatch(
   a.flushPool();
 
   // =========================================================================
-  // 4. MAIN OVERLAY RENDERER: OpenEvIvOverlay(u8 taskId)
+  // 4. MAIN OVERLAY RENDERER: OpenEvIvOverlay(u8 taskId, u8 silent)
   // =========================================================================
   a.label('OpenEvIvOverlay');
   a.push(0xf0, true); // push {r4-r7, lr}
   a.subSp(0x50);
   a.strSp(0, SP_TASKID);
 
-  // PlaySE(SE_SELECT = 5)
+  // PlaySE(SE_SELECT = 5) only when silent == 0
+  a.cmpImm(1, 0);
+  a.bne('OpenSkipSe');
   a.movImm(0, 5);
   a.callRom(sym.playSE);
+  a.label('OpenSkipSe');
 
   // Compute monPtr = *sMonSummaryScreenPtr + 0x3290
   a.ldrLit(0, sym.sMonSummaryScreenPtr);
@@ -1026,40 +1280,14 @@ export function buildLeafGreenPatch(
   a.mulReg(6, 4);
   a.addImm8(6, 13);
 
-  // 1. Determine stat pill badge color from Nature: Red (9 = +10%), Blue (11 = -10%), Slate (4 = neutral)
-  a.movImm(5, 4); // default slate gray pill
-  if (options.censorEggIv) {
-    a.ldrSp(0, SP_ISEGG);
-    a.cmpImm(0, 0);
-    a.bne('StatPillColorOk');
-  }
-  a.cmpImm(4, 0); // HP has no nature mod
-  a.beq('StatPillColorOk');
-  a.ldrLabel(1, 'NatureStatIdxTable');
-  a.ldrbReg(0, 1, 4);
-  a.ldrSp(2, SP_NATURE);
-  a.lslImm(3, 2, 2);
-  a.addReg(2, 3, 2); // nature * 5
-  a.addReg(2, 2, 0);
-  a.ldrLit(1, sym.gNatureStatTable);
-  a.ldrsbReg(0, 1, 2);
-  a.cmpImm(0, 0);
-  a.beq('StatPillColorOk');
-  a.blt('StatPillBlue');
-  a.movImm(5, 9);  // crisp red pill (+10%)
-  a.b('StatPillColorOk');
-  a.label('StatPillBlue');
-  a.movImm(5, 11); // crisp blue pill (-10%)
-
-  a.label('StatPillColorOk');
-  // Draw rounded stat pill badge at (x=5, y=r6+3, w=38, h=10)
+  // 1. Draw rounded native slate stat pill badge at (x=5, y=r6+3, w=38, h=10)
   a.movReg(2, 6);
   a.addImm8(2, 3);
   a.lslImm(2, 2, 8);
   a.addImm8(2, 5);
   a.ldrLit(3, (10 << 8) | 38);
   a.ldrSp(0, SP_WINA);
-  a.movReg(1, 5);
+  a.movImm(1, 4); // native slate gray pill (#7B8294)
   a.bl('DrawPillBadge');
 
   // 2. Print centered Stat Name in crisp white on slate pill
@@ -1073,6 +1301,43 @@ export function buildLeafGreenPatch(
   a.ldrLabel(2, 'ColBadgeWhite');
   a.ldrSp(0, SP_WINA);
   a.bl('DrawStr');
+
+  // 2B. Hoenn-style Nature indicator: crisp RED '+' (+10%) or BLUE '-' (-10%) right next to stat pill (x=45)
+  if (options.censorEggIv) {
+    a.ldrSp(0, SP_ISEGG);
+    a.cmpImm(0, 0);
+    a.bne('StatNatSignDone');
+  }
+  a.cmpImm(4, 0); // HP has no nature mod
+  a.beq('StatNatSignDone');
+  a.ldrLabel(1, 'NatureStatIdxTable');
+  a.ldrbReg(0, 1, 4);
+  a.ldrSp(2, SP_NATURE);
+  a.lslImm(3, 2, 2);
+  a.addReg(2, 3, 2); // nature * 5
+  a.addReg(2, 2, 0);
+  a.ldrLit(1, sym.gNatureStatTable);
+  a.ldrsbReg(0, 1, 2);
+  a.cmpImm(0, 0);
+  a.beq('StatNatSignDone');
+  a.blt('StatNatSignMinus');
+  // Boosted (+10%): draw RED '+' at (x=45, y=r6)
+  a.ldrSp(0, SP_WINA);
+  a.lslImm(1, 6, 8);
+  a.addImm8(1, 45);
+  a.ldrLabel(2, 'ColRed');
+  a.ldrLabel(3, 'StrPlus');
+  a.bl('DrawStr');
+  a.b('StatNatSignDone');
+  a.label('StatNatSignMinus');
+  // Lowered (-10%): draw BLUE '-' at (x=45, y=r6)
+  a.ldrSp(0, SP_WINA);
+  a.lslImm(1, 6, 8);
+  a.addImm8(1, 45);
+  a.ldrLabel(2, 'ColBlue');
+  a.ldrLabel(3, 'StrMinus');
+  a.bl('DrawStr');
+  a.label('StatNatSignDone');
 
   // 3. Read EV = GetMonData(monPtr, EvFieldIds[r4], 0) & accumulate total
   a.ldrLabel(0, 'EvFieldIds');
@@ -1220,11 +1485,11 @@ export function buildLeafGreenPatch(
   a.cmpImm(0, 0);
   a.beq('DrawWindowB');
 
-  // Steps cream box at Row 0 (x=47, y=16, w=37, h=10)
+  // Steps cream box at Row 0 (x=51, y=16, w=34, h=10 — leaves x=43..50 clear for +/-)
   a.ldrSp(0, SP_WINA);
   a.movImm(1, 3);
-  a.ldrLit(2, (16 << 8) | 47);
-  a.ldrLit(3, (10 << 8) | 37);
+  a.ldrLit(2, (16 << 8) | 51);
+  a.ldrLit(3, (10 << 8) | 34);
   a.bl('DrawRoundedBox');
 
   a.addRegSp(0, SP_STRBUF);
@@ -1235,29 +1500,29 @@ export function buildLeafGreenPatch(
   a.callRom(sym.convertIntToDecimalString);
 
   a.ldrSp(0, SP_WINA);
-  a.ldrLit(1, (13 << 8) | 50);
+  a.ldrLit(1, (13 << 8) | 53);
   a.ldrLabel(2, 'ColBlue');
   a.addRegSp(3, SP_STRBUF);
   a.bl('DrawStr');
 
-  // "CICLOS" / "CYCLES" slate badge at Row 2 (x=47, y=40, w=37, h=10)
+  // "CICLOS" / "CYCLES" slate badge at Row 2 (x=51, y=40, w=34, h=10)
   a.ldrSp(0, SP_WINA);
   a.movImm(1, 4);
-  a.ldrLit(2, (40 << 8) | 47);
-  a.ldrLit(3, (10 << 8) | 37);
+  a.ldrLit(2, (40 << 8) | 51);
+  a.ldrLit(3, (10 << 8) | 34);
   a.bl('DrawPillBadge');
 
   a.ldrSp(0, SP_WINA);
-  a.ldrLit(1, (37 << 8) | 49);
+  a.ldrLit(1, (37 << 8) | 53);
   a.ldrLabel(2, 'ColBadgeWhite');
   a.ldrLabel(3, 'StrEggCyclesHdr');
   a.bl('DrawStr');
 
-  // Cycles cream box at Row 3 (x=47, y=52, w=37, h=10)
+  // Cycles cream box at Row 3 (x=51, y=52, w=34, h=10)
   a.ldrSp(0, SP_WINA);
   a.movImm(1, 3);
-  a.ldrLit(2, (52 << 8) | 47);
-  a.ldrLit(3, (10 << 8) | 37);
+  a.ldrLit(2, (52 << 8) | 51);
+  a.ldrLit(3, (10 << 8) | 34);
   a.bl('DrawRoundedBox');
 
   a.addRegSp(0, SP_STRBUF);
@@ -1267,7 +1532,7 @@ export function buildLeafGreenPatch(
   a.callRom(sym.convertIntToDecimalString);
 
   a.ldrSp(0, SP_WINA);
-  a.ldrLit(1, (49 << 8) | 54);
+  a.ldrLit(1, (49 << 8) | 57);
   a.ldrLabel(2, 'ColDark');
   a.addRegSp(3, SP_STRBUF);
   a.bl('DrawStr');
@@ -1588,11 +1853,12 @@ export function buildLeafGreenPatch(
   a.flushPool();
 
   // =========================================================================
-  // 8B. PAGE 2 TOP-BAR VISUAL BADGE: PrintControlsTailHook
+  // 8B. PAGE 2 TOP-BAR VISUAL INDICATOR: PrintControlsTailHook
   // Runs at the tail of PrintControlsString (after "+PÁG." / "+PAGE" is printed
-  // into windowIds[1], BG1/BG2 Palette 7). When curPageIndex == 1 (Page 2 Skills),
-  // draws a rounded gray speech-bubble badge "EV-IV (A)" in the empty blue bar
-  // right next to "+PÁG." without modifying Button A input or EV-IV logic.
+  // at its exact untouched right position in windowIds[1], BG1 Palette 7).
+  // When curPageIndex == 1 (Page 2 Skills), prints native "{A_BUTTON}EV-IV"
+  // directly on the blue top-right bar using the exact Page 1 [A]SALIR aesthetic
+  // (Palette 7 white + dark shadow, bg=0 transparent, zero palette/VRAM edits).
   // Entry: r0 = windowIds[1], sp = PrintControlsString frame (12B local + {r4-r6,lr}).
   // =========================================================================
   a.align4();
@@ -1601,7 +1867,7 @@ export function buildLeafGreenPatch(
   a.push(0xf0, false); // push {r4-r7} (preserves caller's r7!)
   a.movReg(4, 0);      // r4 = windowIds[1]
 
-  // Only draw badge on Page 2 (curPageIndex == 1 = PSS_PAGE_SKILLS)
+  // Only draw indicator on Page 2 (curPageIndex == 1 = PSS_PAGE_SKILLS)
   a.ldrLit(0, sym.sMonSummaryScreenPtr);
   a.ldrImm(0, 0, 0);
   a.ldrLit(1, 0x00003214);
@@ -1610,29 +1876,9 @@ export function buildLeafGreenPatch(
   a.cmpImm(0, 1);
   a.bne('ControlsTailCommit');
 
-  // Load medium-gray bubble fill (#9EA4AC = 0x5693) into unused Palette 7 slot 13 (0x7D)
-  a.ldrLabel(0, 'HeaderBubbleGrayColor');
-  a.movImm(1, 0x7d);
-  a.movImm(2, 0x02);
-  a.callRom(sym.loadPalette);
-
-  // Outer dark charcoal border (Palette 7 color 2 = #636163): 2px-rounded pill (x=1, y=1, w=51, h=13)
+  // Print native "[A]EV-IV" directly on the blue bar at (x=19, y=0) — exact same baseline & Palette 7 as "+PÁG." / "[A]SALIR"
   a.movReg(0, 4);
-  a.movImm(1, 2);
-  a.ldrLit(2, (1 << 8) | 1);
-  a.ldrLit(3, (13 << 8) | 51);
-  a.bl('DrawPillBadge');
-
-  // Inner medium-gray body (Palette 7 color 13 = #9EA4AC): 1px-rounded box (x=2, y=2, w=49, h=11)
-  a.movReg(0, 4);
-  a.movImm(1, 13);
-  a.ldrLit(2, (2 << 8) | 2);
-  a.ldrLit(3, (11 << 8) | 49);
-  a.bl('DrawRoundedBox');
-
-  // Print "EV-IV (A)" in native Palette 7 crisp white + dark shadow (x=6, y=0)
-  a.movReg(0, 4);
-  a.ldrLit(1, (0 << 8) | 6);
+  a.ldrLit(1, (0 << 8) | 19);
   a.ldrLabel(2, 'ColHeaderWhite');
   a.ldrLabel(3, 'StrHeaderEvIvHint');
   a.bl('DrawStr');
@@ -1706,11 +1952,8 @@ export function buildLeafGreenPatch(
   a.label('ColWhiteNoShadow');
   a.emitBytes([0, 5, 0, 0]);
 
-  // Palette 7 single-color slot 13 (#9EA4AC medium gray) + white/dark-shadow text triplet for top-bar "EV-IV (A)" badge
+  // Native Palette 7 white/dark-shadow text triplet (bg=0 transparent) for top-bar "[A]EV-IV" indicator
   a.align4Data();
-  a.label('HeaderBubbleGrayColor');
-  a.emit16(0x5693);
-  a.emit16(0x0000);
   a.label('ColHeaderWhite');
   a.emitBytes([0, 1, 2, 0]);
 
@@ -1789,8 +2032,13 @@ export function buildLeafGreenPatch(
   a.emitBytes(encodeGen3Str('?'));
   a.label('StrTripleQ');
   a.emitBytes(encodeGen3Str('???'));
+  a.label('StrPlus');
+  a.emitBytes([0x2e, 0xff]); // '+'
+  a.label('StrMinus');
+  a.emitBytes([0xae, 0xff]); // '-'
   a.label('StrHeaderEvIvHint');
-  a.emitBytes(encodeGen3Str('EV-IV (A)'));
+  // Native Page-1-style {A_BUTTON}EV-IV (0xF8 0x00 = CHAR_KEYPAD_ICON + CHAR_A_BUTTON, compact spacing)
+  a.emitBytes([0xf8, 0x00, ...encodeGen3Str('EV-IV')]);
 
   a.align4Data();
   const payload = a.finalize();
