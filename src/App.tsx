@@ -95,6 +95,7 @@ interface RegionSlotState {
   enableEggCensor: boolean;
   enableReusableRepel: boolean;
   enableAutoRtcClock: boolean;
+  enableTrainerCardSid: boolean;
 }
 
 const createInitialSlot = (): RegionSlotState => ({
@@ -109,6 +110,7 @@ const createInitialSlot = (): RegionSlotState => ({
   enableEggCensor: true,
   enableReusableRepel: true,
   enableAutoRtcClock: true,
+  enableTrainerCardSid: true,
 });
 
 function downloadBinary(bytes: Uint8Array, filename: string) {
@@ -409,6 +411,7 @@ export default function App() {
         enableEggCensor: slot.enableEggCensor,
         enableReusableRepel: slot.enableReusableRepel,
         enableAutoRtcClock: slot.enableAutoRtcClock,
+        enableTrainerCardSid: slot.enableTrainerCardSid,
       };
       let report: PatchExecutionReport;
       switch (region) {
@@ -1096,6 +1099,12 @@ export default function App() {
                       ? slot.analysis.wallClockSymbols.startWallClockInitAddr
                       : 0,
                   },
+                  {
+                    name: t.verifiedLabels.trainerCardSid,
+                    addr: slot.analysis.trainerCardSidSymbols?.ready
+                      ? slot.analysis.trainerCardSidSymbols.hookAddr
+                      : 0,
+                  },
                 ]
               : [];
 
@@ -1524,6 +1533,42 @@ export default function App() {
                                   </div>
                                 </div>
                               </label>
+
+                              <label
+                                className={`flex items-start gap-3 p-3 rounded-lg bg-[#0D121A] border border-[#1E2736] text-xs select-none ${
+                                  slot.analysis.trainerCardSidSymbols?.ready
+                                    ? 'text-[#DCE3F0] cursor-pointer'
+                                    : 'text-[#64748B] opacity-75 cursor-not-allowed'
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  disabled={!slot.analysis.trainerCardSidSymbols?.ready}
+                                  checked={
+                                    Boolean(slot.analysis.trainerCardSidSymbols?.ready) &&
+                                    slot.enableTrainerCardSid
+                                  }
+                                  onChange={(e) =>
+                                    updateSlot(regionId, {
+                                      enableTrainerCardSid: e.target.checked,
+                                      patchReport: null,
+                                    })
+                                  }
+                                  className={`mt-0.5 w-4 h-4 rounded shrink-0 ${
+                                    isSapphireMode ? 'accent-[#2563EB]' : 'accent-[#D92D4B]'
+                                  }`}
+                                />
+                                <div className="space-y-0.5">
+                                  <div className="font-semibold text-[#E6ECF5]">
+                                    {t.trainerCardSidLabel}
+                                  </div>
+                                  <div className="text-[#8E9BB0] leading-relaxed">
+                                    {slot.analysis.trainerCardSidSymbols?.ready
+                                      ? t.trainerCardSidDesc
+                                      : t.trainerCardSidMissing}
+                                  </div>
+                                </div>
+                              </label>
                             </div>
 
                             {/* Primary Action: Patch -> Download */}
@@ -1569,6 +1614,12 @@ export default function App() {
                                       )
                                         ? t.patchedModules.rtcOn
                                         : t.patchedModules.rtcOff}{' '}
+                                      ·{' '}
+                                      {slot.patchReport.hooks.some((h) =>
+                                        h.name.startsWith('TrainerCard_PrintTextOnCardFront')
+                                      )
+                                        ? t.patchedModules.sidOn
+                                        : t.patchedModules.sidOff}{' '}
                                       · {t.patchedModules.hooksCount(slot.patchReport.hooks.length)}
                                     </div>
                                   </div>

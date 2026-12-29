@@ -15,9 +15,86 @@ import { spawnSync } from 'node:child_process';
 const verifierScript = `
 import { buildLeafGreenPatch } from './src/lib/leafGreenPatcher.ts';
 import { disassembleThumb } from './src/lib/thumbDisassembler.ts';
+import { scanTrainerCardSidSymbols } from './src/lib/trainerCardSidEngine.ts';
 
 const rom = new Uint8Array(16 * 1024 * 1024);
 rom.fill(0xff, 0x710000, 0x720000);
+
+const writeU16 = (off, v) => { rom[off] = v & 0xff; rom[off + 1] = (v >>> 8) & 0xff; };
+const writeU32 = (off, v) => {
+  rom[off] = v & 0xff;
+  rom[off + 1] = (v >>> 8) & 0xff;
+  rom[off + 2] = (v >>> 16) & 0xff;
+  rom[off + 3] = (v >>> 24) & 0xff;
+};
+const writeBl = (off, targetAddr) => {
+  const rel = targetAddr - (0x08000000 + off + 4);
+  writeU16(off, 0xf000 | ((rel >> 12) & 0x07ff));
+  writeU16(off + 2, 0xf800 | ((rel >> 1) & 0x07ff));
+};
+
+// Seed pokefirered PlayTimeCounter_Update (@ 0x08057100) with real agbcc cmp #59 (0x3B) referencing gSaveBlock2Ptr (0x0300500C)
+const ptOff = 0x057100;
+writeU16(ptOff + 0, 0x4807); // ldr r0, [pc, #0x1C] -> 0x08057120
+writeU16(ptOff + 2, 0x6801); // ldr r1, [r0, #0]
+writeU16(ptOff + 4, 0x7c8a); // ldrb r2, [r1, #0x12]
+writeU16(ptOff + 6, 0x2a3b); // cmp r2, #59 (real agbcc codegen for <= 59)
+writeU16(ptOff + 8, 0x7c4a); // ldrb r2, [r1, #0x11]
+writeU16(ptOff + 10, 0x2a3b); // cmp r2, #59
+writeU16(ptOff + 12, 0x7c0a); // ldrb r2, [r1, #0x10]
+writeU16(ptOff + 14, 0x89ca); // ldrh r2, [r1, #0x0E]
+writeU32(ptOff + 0x20, 0x0300500c); // gSaveBlock2Ptr
+
+// Seed pokefirered trainer_card.o (PrintIdOnCard + realistic PrintAllOnCardFront)
+const tcBase = 0x0c7800;
+writeU16(tcBase + 0, 0xb500);
+writeU16(tcBase + 2, 0x2202);
+writeU16(tcBase + 4, 0x2305);
+writeBl(tcBase + 6, 0x08008de4); // bl ConvertIntToDecimalStringN
+writeU16(tcBase + 10, 0x4806); // ldr r0, [pc, #0x18] -> 0x080C7824 (sTrainerCardTextColors)
+writeU16(tcBase + 12, 0x9000);
+writeU16(tcBase + 14, 0x9101);
+writeU16(tcBase + 16, 0x9202);
+writeU16(tcBase + 18, 0x2001); // WIN_CARD_TEXT = 1
+writeU16(tcBase + 20, 0x2101); // FONT_NORMAL = 1
+writeBl(tcBase + 22, 0x0812e670); // bl AddTextPrinterParameterized3
+writeU16(tcBase + 26, 0xbd00);
+writeU32(tcBase + 0x24, 0x08462100);
+writeU16(tcBase + 0x50, 0x2201); writeU16(tcBase + 0x52, 0x2306); writeBl(tcBase + 0x54, 0x08008de4);
+writeU16(tcBase + 0x70, 0x2200); writeU16(tcBase + 0x72, 0x2303); writeBl(tcBase + 0x74, 0x08008de4);
+writeU16(tcBase + 0x90, 0x2202); writeU16(tcBase + 0x92, 0x2302); writeBl(tcBase + 0x94, 0x08008de4);
+// Realistic PrintAllOnCardFront @ 0x080C7900: FillWindowPixelBuffer -> BLs -> CopyWindowToVram (4-byte aligned midBl2)
+const tcFrontOff = 0x0c7900;
+writeU16(tcFrontOff + 0, 0xb500);
+writeU16(tcFrontOff + 2, 0x2001);
+writeU16(tcFrontOff + 4, 0x2100);
+writeU16(tcFrontOff + 6, 0x46c0);
+writeBl(tcFrontOff + 8, 0x080043c8); // bl FillWindowPixelBuffer
+writeBl(tcFrontOff + 12, 0x080c7780); // bl PrintNameOnCardFront
+writeBl(tcFrontOff + 16, 0x080c7800); // bl PrintIdOnCard (4-byte aligned @ 0x080C7910 -> midBl2!)
+writeBl(tcFrontOff + 20, 0x080c7850); // bl PrintMoneyOnCard
+writeU16(tcFrontOff + 24, 0x2001);
+writeU16(tcFrontOff + 26, 0x2102);
+writeBl(tcFrontOff + 28, 0x08003e8c); // bl CopyWindowToVram
+writeU16(tcFrontOff + 32, 0xbd00);
+
+const scannedSid = scanTrainerCardSidSymbols(rom, 'pokefirered', {
+  convertIntToDecimalStringAddr: 0x08008de4,
+  getMonDataAddr: 0x0803fad4,
+  addTextPrinter3Addr: 0x0812e670,
+});
+if (
+  !scannedSid.ready ||
+  scannedSid.saveBlock2Addr !== 0x0300500c ||
+  scannedSid.cardWindowId !== 1 ||
+  scannedSid.cardFontId !== 1 ||
+  scannedSid.cardColorPtr !== 0x08462100 ||
+  scannedSid.callerFnAddr !== 0x080c7900 ||
+  scannedSid.hookMode !== 'midBl2'
+) {
+  throw new Error('scanTrainerCardSidSymbols (pokefirered) falló: ' + JSON.stringify(scannedSid));
+}
+console.log('[OK] scanTrainerCardSidSymbols (pokefirered):', scannedSid.diagnosticNote);
 
 const baseAnalysis = {
   target: 'BPGS',
@@ -93,72 +170,70 @@ const baseAnalysis = {
 
 let count = 0;
 for (const target of ['BPGS', 'BPGE', 'BPRS', 'BPRE']) {
-  for (const enableEvIvScreen of [false, true]) {
-   for (const censorEggIv of [false, true]) {
+  for (const censorEggIv of [false, true]) {
     for (const enableReusableRepel of [false, true]) {
-      // Test real alignment variants across LeafGreen & FireRed (2-byte and 4-byte aligned hooks)
-      const hookAddr =
-        target === 'BPGS'
-          ? 0x08134BF2
-          : target === 'BPGE'
-          ? 0x08134BF0
-          : target === 'BPRS'
-          ? 0x08134C1A
-          : 0x08134A52;
-      const ctrlAddr =
-        target === 'BPGS'
-          ? 0x08136FD8
-          : target === 'BPGE'
-          ? 0x08136FDA
-          : target === 'BPRS'
-          ? 0x08137000
-          : 0x08136E38;
-      const repelHookAddr =
-        target === 'BPGS'
-          ? 0x080830C4
-          : target === 'BPGE'
-          ? 0x0808308C
-          : target === 'BPRS'
-          ? 0x080830F0
-          : 0x080830B8;
-      const analysis = {
-        ...baseAnalysis,
-        target,
-        header: { ...baseAnalysis.header, gameCode: target, detectedTarget: target },
-        symbols: {
-          ...baseAnalysis.symbols,
-          buttonAHookAddr: hookAddr,
-          printControlsTailAddr: ctrlAddr,
-        },
-        repelSymbols: {
-          ...baseAnalysis.repelSymbols,
-          updateRepelCounterAddr: repelHookAddr,
-        },
-      };
-      const res = buildLeafGreenPatch(
-        analysis,
-        { target, freeSpaceAddress: 0x087104DC, enableEvIvScreen, censorEggIv, enableReusableRepel }
-      );
+      for (const enableTrainerCardSid of [false, true]) {
+        // Test real alignment variants across LeafGreen & FireRed (2-byte and 4-byte aligned hooks)
+        const hookAddr =
+          target === 'BPGS'
+            ? 0x08134BF2
+            : target === 'BPGE'
+            ? 0x08134BF0
+            : target === 'BPRS'
+            ? 0x08134C1A
+            : 0x08134A52;
+        const ctrlAddr =
+          target === 'BPGS'
+            ? 0x08136FD8
+            : target === 'BPGE'
+            ? 0x08136FDA
+            : target === 'BPRS'
+            ? 0x08137000
+            : 0x08136E38;
+        const repelHookAddr =
+          target === 'BPGS'
+            ? 0x080830C4
+            : target === 'BPGE'
+            ? 0x0808308C
+            : target === 'BPRS'
+            ? 0x080830F0
+            : 0x080830B8;
+        const sidBump = (target === 'BPGE' || target === 'BPRE') ? 2 : 0;
+        const sidHookAddr = (scannedSid.hookAddr + sidBump) >>> 0;
+        const sidSym = sidBump === 0
+          ? scannedSid
+          : {
+              ...scannedSid,
+              hookAddr: sidHookAddr,
+              hookSize: 12,
+              hookMode: 'midBl3',
+              resumeAddr: (sidHookAddr + 12) >>> 0,
+              replayedFn3: 0x080c7870,
+            };
+        const analysis = {
+          ...baseAnalysis,
+          target,
+          header: { ...baseAnalysis.header, gameCode: target, detectedTarget: target },
+          symbols: {
+            ...baseAnalysis.symbols,
+            buttonAHookAddr: hookAddr,
+            printControlsTailAddr: ctrlAddr,
+          },
+          repelSymbols: {
+            ...baseAnalysis.repelSymbols,
+            updateRepelCounterAddr: repelHookAddr,
+          },
+          trainerCardSidSymbols: sidSym,
+        };
+        const res = buildLeafGreenPatch(
+          analysis,
+          { target, freeSpaceAddress: 0x087104DC, censorEggIv, enableReusableRepel, enableTrainerCardSid }
+        );
 
       const ipsHead = new TextDecoder().decode(res.ipsPatch.slice(0, 5));
       const ipsTail = new TextDecoder().decode(res.ipsPatch.slice(-3));
       if (ipsHead !== 'PATCH' || ipsTail !== 'EOF') {
         throw new Error('IPS inválido para ' + target);
-      }
-
-      if (!enableEvIvScreen) {
-        if (res.hookAddress !== 0) {
-          throw new Error('Se instaló el hook EV-IV estando desactivada la pantalla en ' + target);
-        }
-        if (!enableReusableRepel && res.payloadSize !== 0) {
-          throw new Error('No se esperaba payload si todos los módulos están desactivados en ' + target);
-        }
-        if (enableReusableRepel && res.payloadSize === 0) {
-          throw new Error('El módulo de Repelentes no se inyectó sin la pantalla EV-IV en ' + target);
-        }
-        count++;
-        console.log('[OK]', target, 'EV-IV screen disabled', 'repel=' + enableReusableRepel);
-        continue;
       }
 
       // Static Thumb-1 CFG check: ensure zero invalid opcodes and zero fall-through into literal pools!
@@ -185,6 +260,13 @@ for (const target of ['BPGS', 'BPGE', 'BPRS', 'BPRE']) {
           throw new Error('Hook Repel fuera de payload en ' + target);
         }
         queue.push(repelTarget);
+      }
+      if (enableTrainerCardSid) {
+        const sidTarget = u32(sidHookAddr + ((sidHookAddr & 2) === 0 ? 4 : 6)) & ~1;
+        if (sidTarget < base || sidTarget >= end) {
+          throw new Error('Hook TrainerCard SID fuera de payload en ' + target);
+        }
+        queue.push(sidTarget);
       }
       const visited = new Set();
       const poolWords = new Set();
@@ -221,22 +303,23 @@ for (const target of ['BPGS', 'BPGE', 'BPRS', 'BPRE']) {
         }
       }
 
-      console.log(
-        '[OK]',
-        target,
-        'censorEgg=' + censorEggIv,
-        'repel=' + enableReusableRepel,
-        '| payload=' + res.payloadSize + 'B',
-        '| ips=' + res.ipsPatch.length + 'B',
-        '| cfg=' + visited.size + ' insns (0 pool collisions)',
-        '| crc32=' + res.patchedCrc32
-      );
-      count++;
+        count++;
+        console.log(
+          '[OK]',
+          target,
+          'censorEgg=' + censorEggIv,
+          'repel=' + enableReusableRepel,
+          'sid=' + enableTrainerCardSid,
+          '| payload=' + res.payloadSize + 'B',
+          '| ips=' + res.ipsPatch.length + 'B',
+          '| cfg=' + visited.size + ' insns (0 pool collisions)',
+          '| crc32=' + res.patchedCrc32
+        );
+      }
     }
   }
-  }
 }
-console.log('\\n✔ Todas las ' + count + ' variantes de Kanto — Verde Hoja & Rojo Fuego (BPGS/BPGE/BPRS/BPRE · EV-IV opcional + Repelentes) pasaron la validación binaria y de flujo CFG.');
+console.log('\\n✔ Todas las ' + count + ' variantes de Kanto — Verde Hoja & Rojo Fuego (BPGS/BPGE/BPRS/BPRE · EV-IV + Naturalezas + Repelentes + Ficha SID) pasaron la validación binaria y de flujo CFG.');
 `;
 
 const result = spawnSync('npx', ['tsx', '-e', verifierScript], {

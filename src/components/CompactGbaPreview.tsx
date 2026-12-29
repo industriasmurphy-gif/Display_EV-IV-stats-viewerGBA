@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { RubyTargetId } from '../lib/gbaRomEngine';
 import { UI_COPY, UiLang } from '../lib/i18n';
+import { drawTrainerCardPreview } from './trainerCardPreviewHelper';
 
-export type NativePreviewView = 'page2' | 'window' | 'egg' | 'repel';
+export type NativePreviewView = 'page2' | 'window' | 'egg' | 'repel' | 'card';
 
 interface CompactGbaPreviewProps {
   target: RubyTargetId;
@@ -171,6 +172,12 @@ export const CompactGbaPreview: React.FC<CompactGbaPreviewProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.imageSmoothingEnabled = false;
+
+    if (view === 'card') {
+      const cardTheme = target === 'AXPS' || target === 'AXPE' ? 'sapphire' : 'ruby';
+      drawTrainerCardPreview(ctx, cardTheme, isES);
+      return;
+    }
 
     if (view === 'repel') {
       // English Ruby/Sapphire Overworld + Native Repel Warning Dialog + YES/NO Box
@@ -450,7 +457,8 @@ export const CompactGbaPreview: React.FC<CompactGbaPreviewProps> = ({
           ctx.fillStyle = '#50A880';
           ctx.fillRect(rx + 7, rowY + 8, 148, 1);
         }
-        drawText(ctx, row.lbl, rx + 10, rowY, '#F8F8F8', '#408060', 7);
+        const lblCol = !isEggView && row.mod > 0 ? '#F02828' : !isEggView && row.mod < 0 ? '#2088F8' : '#F8F8F8';
+        drawText(ctx, row.lbl, rx + 10, rowY, lblCol, '#408060', 7);
         if (!isEggView && row.mod !== 0) {
           const signX = rx + 10 + row.lbl.length * 4.7 + 1;
           drawText(
@@ -529,7 +537,7 @@ export const CompactGbaPreview: React.FC<CompactGbaPreviewProps> = ({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
         <button
           type="button"
           onClick={() => setView('page2')}
@@ -573,6 +581,17 @@ export const CompactGbaPreview: React.FC<CompactGbaPreviewProps> = ({
           }`}
         >
           {tabs.repel}
+        </button>
+        <button
+          type="button"
+          onClick={() => setView('card')}
+          className={`col-span-2 sm:col-span-1 px-2 py-2 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
+            view === 'card'
+              ? 'bg-[#D92D4B] border-[#D92D4B] text-white'
+              : 'bg-[#121720] border-[#252E3E] text-[#9BA8BE] hover:text-white'
+          }`}
+        >
+          {tabs.card}
         </button>
       </div>
     </div>

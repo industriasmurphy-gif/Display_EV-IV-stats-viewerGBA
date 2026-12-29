@@ -36,6 +36,7 @@ interface LeafGreenSlotState {
   enableEvIvScreen: boolean;
   censorEggIv: boolean;
   enableReusableRepel: boolean;
+  enableTrainerCardSid: boolean;
   errorMsg: string | null;
   isScanning: boolean;
   isPatching: boolean;
@@ -49,6 +50,7 @@ const createInitialLgSlot = (): LeafGreenSlotState => ({
   enableEvIvScreen: true,
   censorEggIv: false,
   enableReusableRepel: true,
+  enableTrainerCardSid: true,
   errorMsg: null,
   isScanning: false,
   isPatching: false,
@@ -152,13 +154,17 @@ const LG_COPY = {
     coreMissing: (n: number) => `Faltan ${n}`,
     freeSpace: 'Espacio libre (0xFF)',
     evIvScreenLabel: 'Incluir pantalla nativa EV-IV',
-    evIvScreenDesc: 'Añade la pantalla EV-IV y sus colores de Naturaleza. Repelentes sigue siendo independiente.',
+    evIvScreenDesc: 'Añade la pantalla EV-IV y sus colores de Naturaleza. Repelentes e ID Secreto siguen siendo independientes.',
     eggCensorLabel: 'Ocultar IVs y Naturaleza en Huevos como "?" (mostrar solo pasos)',
     eggCensorDesc: 'Si está desactivado, verás los IVs reales del Huevo además de los pasos y ciclos para eclosionar.',
     reusableRepelLabel: 'Repelentes reutilizables al acabarse (aviso [!] Sí / No)',
     reusableRepelDesc:
       'Al terminarse cualquier repelente muestra un aviso corto para aplicar otro igual o el siguiente disponible en tu mochila.',
     reusableRepelMissing: 'No disponible en esta ROM (no se localizó UpdateRepelCounter).',
+    trainerCardSidLabel: 'Mostrar ID Secreto en la Ficha de Entrenador',
+    trainerCardSidDesc:
+      'Muestra ID SECRETO/ XXXXX (ES) o SECRET ID/ XXXXX (EN) justo debajo del N.º ID. con la fuente y color nativo de la ficha.',
+    trainerCardSidMissing: 'No disponible en esta ROM (no se localizó PrintAllOnCardFront / SaveBlock2Ptr).',
     patchBtn: (code: string) => `Aplicar parche EV-IV nativo (${code})`,
     patchingBtn: 'Ensamblando Thumb-1...',
     patchedTitle: 'Parche aplicado correctamente',
@@ -170,6 +176,8 @@ const LG_COPY = {
       natures: 'Naturalezas rojo/azul: Incluido',
       repelOn: 'Repelentes Sí/No: Activado',
       repelOff: 'Repelentes Sí/No: Desactivado',
+      sidOn: 'ID Secreto (Ficha): Activado',
+      sidOff: 'ID Secreto (Ficha): Desactivado',
     },
     downloadGba: 'Descargar ROM parcheada (.gba)',
     downloadIps: 'Descargar parche .ips',
@@ -269,13 +277,17 @@ const LG_COPY = {
     coreMissing: (n: number) => `Missing ${n}`,
     freeSpace: 'Free space (0xFF)',
     evIvScreenLabel: 'Include native EV-IV screen',
-    evIvScreenDesc: 'Adds the EV-IV screen and Nature colors. Repel remains an independent module.',
+    evIvScreenDesc: 'Adds the EV-IV screen and Nature colors. Repels and Secret ID remain independent modules.',
     eggCensorLabel: 'Censor Egg IVs & Nature as "?" (show hatch steps only)',
     eggCensorDesc: 'When disabled, Eggs show full IVs alongside remaining hatch steps and cycles.',
     reusableRepelLabel: 'Reusable Repels when worn off ([!] Yes / No prompt)',
     reusableRepelDesc:
       'Shows a compact Yes/No warning when any Repel runs out to reuse the same kind or the next available in your Bag.',
     reusableRepelMissing: 'Unavailable in this ROM (UpdateRepelCounter was not found).',
+    trainerCardSidLabel: 'Show Secret ID (SID) on Trainer Card',
+    trainerCardSidDesc:
+      'Displays SECRET ID/ XXXXX (EN) or ID SECRETO/ XXXXX (ES) right below IDNo. using the card’s native font and colors.',
+    trainerCardSidMissing: 'Unavailable in this ROM (PrintAllOnCardFront / SaveBlock2Ptr not found).',
     patchBtn: (code: string) => `Apply native EV-IV patch (${code})`,
     patchingBtn: 'Assembling Thumb-1...',
     patchedTitle: 'Patch applied cleanly',
@@ -287,6 +299,8 @@ const LG_COPY = {
       natures: 'Red/blue natures: Built-in',
       repelOn: 'Yes/No Repels: Enabled',
       repelOff: 'Yes/No Repels: Disabled',
+      sidOn: 'Trainer Card SID: Enabled',
+      sidOff: 'Trainer Card SID: Disabled',
     },
     downloadGba: 'Download patched ROM (.gba)',
     downloadIps: 'Download .ips patch',
@@ -483,6 +497,8 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
         censorEggIv: slot.censorEggIv,
         enableReusableRepel:
           slot.enableReusableRepel && Boolean(slot.analysis.repelSymbols?.ready),
+        enableTrainerCardSid:
+          slot.enableTrainerCardSid && Boolean(slot.analysis.trainerCardSidSymbols?.ready),
       });
       updateSlot(region, { patchResult: result, errorMsg: null });
     } catch (err) {
@@ -493,20 +509,26 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
     }
   };
 
+  const buildDownloadSuffix = (verificationLog: string[], region: LeafGreenTargetId) => {
+    const hasEvIv = !verificationLog.some((l) => l.startsWith('EV-IV screen patch: OFF'));
+    const hasRepel = verificationLog.some((l) => l.startsWith('Reusable Repels: ON'));
+    const hasSid = verificationLog.some((l) => l.startsWith('Trainer Card SID: ON'));
+    const parts = [
+      hasEvIv ? 'EV-IV' : null,
+      hasRepel ? 'REPEL' : null,
+      hasSid ? 'SID' : null,
+      hasEvIv && !hasRepel && !hasSid ? 'v2' : null,
+      !hasEvIv && !hasRepel && !hasSid ? 'MOD' : null,
+      region,
+    ].filter(Boolean);
+    return `_${parts.join('_')}`;
+  };
+
   const handleDownloadPatchedGba = (region: LeafGreenTargetId) => {
     const slot = slots[region];
     if (!slot.analysis || !slot.patchResult) return;
     const base = slot.analysis.header.fileName.replace(/\.gba$/i, '');
-    const hasRepel = slot.patchResult.verificationLog.some((l) =>
-      l.startsWith('Reusable Repels: ON')
-    );
-    const suffix = slot.enableEvIvScreen
-      ? hasRepel
-        ? `_EV-IV_REPEL_${region}`
-        : `_EV-IV_v2_${region}`
-      : hasRepel
-        ? `_REPEL_${region}`
-        : `_${region}`;
+    const suffix = buildDownloadSuffix(slot.patchResult.verificationLog, region);
     downloadBlob(slot.patchResult.patchedRom, `${base}${suffix}.gba`);
   };
 
@@ -514,16 +536,7 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
     const slot = slots[region];
     if (!slot.analysis || !slot.patchResult) return;
     const base = slot.analysis.header.fileName.replace(/\.gba$/i, '');
-    const hasRepel = slot.patchResult.verificationLog.some((l) =>
-      l.startsWith('Reusable Repels: ON')
-    );
-    const suffix = slot.enableEvIvScreen
-      ? hasRepel
-        ? `_EV-IV_REPEL_${region}`
-        : `_EV-IV_v2_${region}`
-      : hasRepel
-        ? `_REPEL_${region}`
-        : `_${region}`;
+    const suffix = buildDownloadSuffix(slot.patchResult.verificationLog, region);
     downloadBlob(slot.patchResult.ipsPatch, `${base}${suffix}.ips`);
   };
 
@@ -747,6 +760,12 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
                       ? slot.analysis.repelSymbols.updateRepelCounterAddr
                       : 0,
                   },
+                  {
+                    name: 'PrintAllOnCardFront (ID Secreto / SID)',
+                    addr: slot.analysis?.trainerCardSidSymbols?.ready
+                      ? slot.analysis.trainerCardSidSymbols.hookAddr
+                      : 0,
+                  },
                 ]
               : [];
 
@@ -954,36 +973,38 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
                                   <CheckCircle2 className="w-3.5 h-3.5 text-[#34D399] shrink-0" />
                                   <span className="text-[#E6ECF5]">{t.freeSpace}</span>
                                 </div>
-                                <select
-                                  value={slot.selectedFreeSpace}
-                                  onChange={(e) =>
-                                    updateSlot(regionId, {
-                                      selectedFreeSpace: Number(e.target.value),
-                                      patchResult: null,
-                                    })
-                                  }
-                                  disabled={slot.analysis.freeSpaceBlocks.length === 0}
-                                  className="bg-[#0B1210] border border-[#234136] rounded px-2 py-1 text-xs font-mono text-[#DCE3F0] disabled:opacity-50"
-                                >
-                                  {slot.analysis.freeSpaceBlocks.length > 0
-                                    ? slot.analysis.freeSpaceBlocks.slice(0, 5).map((blk) => (
-                                        <option key={blk.gbaAddress} value={blk.gbaAddress}>
-                                          {formatHex(blk.gbaAddress)} (
-                                          {Math.round(blk.sizeBytes / 1024)} KB)
-                                        </option>
-                                      ))
-                                    : (
-                                        <option value={slot.selectedFreeSpace}>
-                                          {formatHex(slot.selectedFreeSpace)} (0 KB)
-                                        </option>
-                                      )}
-                                </select>
+                                {slot.analysis.freeSpaceBlocks.length > 1 ? (
+                                  <select
+                                    value={slot.selectedFreeSpace}
+                                    onChange={(e) =>
+                                      updateSlot(regionId, {
+                                        selectedFreeSpace: Number(e.target.value),
+                                        patchResult: null,
+                                      })
+                                    }
+                                    className="bg-[#0B1210] border border-[#234136] rounded px-2 py-1 text-xs font-mono text-[#DCE3F0]"
+                                  >
+                                    {slot.analysis.freeSpaceBlocks.slice(0, 5).map((blk) => (
+                                      <option key={blk.gbaAddress} value={blk.gbaAddress}>
+                                        {formatHex(blk.gbaAddress)} ({Math.round(blk.sizeBytes / 1024)} KB)
+                                      </option>
+                                    ))}
+                                  </select>
+                                ) : (
+                                  <span className="font-mono text-[#DCE3F0]">
+                                    {formatHex(slot.selectedFreeSpace)} (
+                                    {Math.round(
+                                      (slot.analysis.freeSpaceBlocks[0]?.sizeBytes ?? 0) / 1024
+                                    )}{' '}
+                                    KB)
+                                  </span>
+                                )}
                               </div>
                             </div>
 
                             {slot.analysis.symbols.patcherCalibrated ? (
                               <div className="space-y-4">
-                                {/* Patch module toggles */}
+                                {/* Optional Patch Toggles */}
                                 <div className="space-y-2.5">
                                   <label className={`flex items-start gap-3 p-3.5 rounded-lg border cursor-pointer select-none ${theme.toggleCard}`}>
                                     <input
@@ -1007,11 +1028,11 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
                                     </div>
                                   </label>
 
-                                  <label className={`flex items-start gap-3 p-3.5 rounded-lg border select-none ${theme.toggleCard} ${!slot.enableEvIvScreen ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}>
+                                  <label className={`flex items-start gap-3 p-3.5 rounded-lg border select-none ${theme.toggleCard} ${slot.enableEvIvScreen ? 'cursor-pointer' : 'opacity-65 cursor-not-allowed'}`}>
                                     <input
                                       type="checkbox"
                                       disabled={!slot.enableEvIvScreen}
-                                      checked={slot.censorEggIv}
+                                      checked={slot.enableEvIvScreen && slot.censorEggIv}
                                       onChange={(e) =>
                                         updateSlot(regionId, {
                                           censorEggIv: e.target.checked,
@@ -1063,6 +1084,40 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
                                       </div>
                                     </div>
                                   </label>
+
+                                  <label
+                                    className={`flex items-start gap-3 p-3.5 rounded-lg border select-none ${theme.toggleCard} ${
+                                      slot.analysis.trainerCardSidSymbols?.ready
+                                        ? 'cursor-pointer'
+                                        : 'opacity-70 cursor-not-allowed'
+                                    }`}
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      disabled={!slot.analysis.trainerCardSidSymbols?.ready}
+                                      checked={
+                                        Boolean(slot.analysis.trainerCardSidSymbols?.ready) &&
+                                        slot.enableTrainerCardSid
+                                      }
+                                      onChange={(e) =>
+                                        updateSlot(regionId, {
+                                          enableTrainerCardSid: e.target.checked,
+                                          patchResult: null,
+                                        })
+                                      }
+                                      className={`mt-0.5 ${theme.checkboxAccent} w-4 h-4 cursor-pointer shrink-0`}
+                                    />
+                                    <div className="space-y-0.5 text-xs">
+                                      <div className="font-semibold text-[#E6ECF5]">
+                                        {t.trainerCardSidLabel}
+                                      </div>
+                                      <div className="text-[#8E9BB0] leading-relaxed">
+                                        {slot.analysis.trainerCardSidSymbols?.ready
+                                          ? t.trainerCardSidDesc
+                                          : t.trainerCardSidMissing}
+                                      </div>
+                                    </div>
+                                  </label>
                                 </div>
 
                                 {!slot.patchResult ? (
@@ -1090,11 +1145,7 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
                                         </span>
                                       </div>
                                       <p className="text-xs text-[#C7ECDD] leading-relaxed">
-                                        {slot.enableEvIvScreen
-                                          ? t.patchedControls
-                                          : uiLang === 'es'
-                                            ? 'La pantalla EV-IV no se incluyó. Los módulos opcionales se aplican según las casillas seleccionadas.'
-                                            : 'The EV-IV screen was not included. Optional modules are applied according to the selected checkboxes.'}
+                                        {t.patchedControls}
                                       </p>
                                       <p className="text-xs text-[#86EFAC] font-medium">
                                         {slot.enableEvIvScreen
@@ -1105,7 +1156,13 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
                                           l.startsWith('Reusable Repels: ON')
                                         )
                                           ? t.patchedModules.repelOn
-                                          : t.patchedModules.repelOff}
+                                          : t.patchedModules.repelOff}{' '}
+                                        ·{' '}
+                                        {slot.patchResult.verificationLog.some((l) =>
+                                          l.startsWith('Trainer Card SID: ON')
+                                        )
+                                          ? t.patchedModules.sidOn
+                                          : t.patchedModules.sidOff}
                                       </p>
                                     </div>
 

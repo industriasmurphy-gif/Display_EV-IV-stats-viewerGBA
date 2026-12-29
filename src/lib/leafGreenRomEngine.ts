@@ -6,7 +6,7 @@
 import { computeCrc32, formatHex, FreeSpaceBlock } from './gbaRomEngine';
 import { disassembleThumb } from './thumbDisassembler';
 import { RepelEngineSymbols, scanRepelEngineSymbols } from './reusableRepelEngine';
-import { buildTrainerCardForensics } from './trainerCardForensics';
+import { scanTrainerCardSidSymbols, TrainerCardSidSymbols } from './trainerCardSidEngine';
 
 export type LeafGreenTargetId = 'BPGS' | 'BPGE' | 'BPRS' | 'BPRE';
 export type PokefireredEdition = 'LEAFGREEN' | 'FIRERED';
@@ -73,6 +73,7 @@ export interface LeafGreenAnalysisResult {
   selectedFreeSpace: number;
   symbols: LeafGreenSymbols;
   repelSymbols?: RepelEngineSymbols;
+  trainerCardSidSymbols?: TrainerCardSidSymbols;
   diagnosticSummary: string;
   rawRom: Uint8Array;
 }
@@ -1292,12 +1293,23 @@ export function analyzeLeafGreenRom(
     `BgAndHook: FillBg0=${formatHex(summary.fillBgTilemapBufferRect0Addr)} SchedBg=${formatHex(summary.scheduleBgCopyTilemapToVramAddr)} TaskInput=${formatHex(summaryHandleInput)} HookA=${formatHex(summary.buttonAHookAddr)} Exit=${formatHex(summary.taskHandleInputExitAddr)} CtrlTail=${formatHex(summary.printControlsTailAddr)}`
   );
   const repelSymbols = scanRepelEngineSymbols(bytes, 'pokefirered');
+  const trainerCardSidSymbols = scanTrainerCardSidSymbols(bytes, 'pokefirered', {
+    convertIntToDecimalStringAddr: helpers.convertInt,
+    getMonDataAddr: summary.getMonData,
+    addTextPrinter3Addr: summary.addTextPrinter3Addr,
+  });
   lines.push(
     `RAM: gMain=${formatHex(summary.gMain)} gTasks=${formatHex(summary.gTasks)} gPaletteFade=${formatHex(summary.gPaletteFade)} sMonSummaryScreenPtr=${formatHex(summary.sMonSummaryScreenPtr)} sHpBarSpritesPtr=${formatHex(summary.sHpBarSpritesPtr)} sExpBarSpritesPtr=${formatHex(summary.sExpBarSpritesPtr)}`
   );
   lines.push(
     `RepelEngine: ${repelSymbols.ready ? `READY (Update=${formatHex(repelSymbols.updateRepelCounterAddr)} VarGet=${formatHex(repelSymbols.varGetAddr)} VarSet=${formatHex(repelSymbols.varSetAddr)} Setup=${formatHex(repelSymbols.scriptContextSetupAddr)} Vanilla=${formatHex(repelSymbols.vanillaRepelScriptAddr)})` : `NOT READY (${repelSymbols.diagnosticNote})`}`
   );
+  lines.push(
+    `TrainerCardSid: ${trainerCardSidSymbols.ready ? `READY (${trainerCardSidSymbols.diagnosticNote})` : `NOT READY (${trainerCardSidSymbols.diagnosticNote})`}`
+  );
+  if (!trainerCardSidSymbols.ready) {
+    lines.push(...trainerCardSidSymbols.diagnosticLines);
+  }
 
   if (summary.textColorsAddr >= 0x08000000) {
     const off = summary.textColorsAddr - 0x08000000;
@@ -1379,10 +1391,6 @@ export function analyzeLeafGreenRom(
     }
   }
 
-  lines.push(
-    ...buildTrainerCardForensics(bytes, [helpers.convertInt], [summary.addTextPrinter3Addr])
-  );
-
   return {
     target,
     header,
@@ -1390,6 +1398,7 @@ export function analyzeLeafGreenRom(
     selectedFreeSpace,
     symbols,
     repelSymbols,
+    trainerCardSidSymbols,
     diagnosticSummary: lines.join('\n'),
     rawRom: bytes,
   };

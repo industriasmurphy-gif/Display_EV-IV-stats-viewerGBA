@@ -9,6 +9,7 @@
 import { computeCrc32, formatHex } from './gbaRomEngine';
 import { LeafGreenAnalysisResult, LeafGreenTargetId } from './leafGreenRomEngine';
 import { buildReusableRepelModule } from './reusableRepelEngine';
+import { buildTrainerCardSidModule } from './trainerCardSidEngine';
 
 function generateIpsPatch(original: Uint8Array, patched: Uint8Array): Uint8Array {
   const chunks: number[] = [0x50, 0x41, 0x54, 0x43, 0x48]; // "PATCH"
@@ -53,6 +54,7 @@ export interface LeafGreenPatchOptions {
   enableEvIvScreen?: boolean;
   censorEggIv: boolean;
   enableReusableRepel?: boolean;
+  enableTrainerCardSid?: boolean;
 }
 
 export interface LeafGreenPatchResult {
@@ -1884,6 +1886,33 @@ export function buildLeafGreenPatch(
     }
   }
 
+  // Optional Module 2: Trainer Card Secret ID (ID SECRETO / SECRET ID)
+  let sidLogLine = 'Trainer Card SID: OFF';
+  if (options.enableTrainerCardSid) {
+    if (analysis.trainerCardSidSymbols?.ready) {
+      const padLen = (4 - (totalPayloadSize & 3)) & 3;
+      const sidBaseAddr = (baseAddr + totalPayloadSize + padLen) >>> 0;
+      const sidFileOff = sidBaseAddr - 0x08000000;
+      const sidMod = buildTrainerCardSidModule(analysis.trainerCardSidSymbols, sidBaseAddr, isES);
+      if (sidFileOff + sidMod.payloadBytes.length > patchedRom.length) {
+        throw new Error(`Espacio libre insuficiente para el módulo SID en ${formatHex(sidBaseAddr)}.`);
+      }
+      if (sidMod.hookFileOffset < 0 || sidMod.hookFileOffset + sidMod.hookBytes.length > patchedRom.length) {
+        throw new Error(`Offset de hook PrintAllOnCardFront fuera de rango: ${formatHex(sidMod.hookAddr)}`);
+      }
+      patchedRom.set(sidMod.payloadBytes, sidFileOff);
+      patchedRom.set(sidMod.hookBytes, sidMod.hookFileOffset);
+      totalPayloadSize += padLen + sidMod.payloadBytes.length;
+      sidLogLine = `Trainer Card SID: ON (Hook ${formatHex(sidMod.hookAddr)} -> ${formatHex(sidBaseAddr)}, ${sidMod.payloadBytes.length} bytes)`;
+    } else {
+      sidLogLine = 'Trainer Card SID: SKIPPED (PrintAllOnCardFront not found)';
+    }
+  }
+
+  if (patchedRom.length !== rom.length) {
+    throw new Error('Error interno: el tamaño final de la ROM cambió.');
+  }
+
   const ipsPatch = generateIpsPatch(rom, patchedRom);
   const originalCrc32 = analysis.header.crc32;
   const patchedCrc32 = computeCrc32(patchedRom);
@@ -1899,6 +1928,7 @@ export function buildLeafGreenPatch(
     `Payload: ${formatHex(baseAddr)} (${totalPayloadSize} bytes, 100% native assets)`,
     `Egg Censor Mode: ${includeEvIvScreen && options.censorEggIv ? 'ON (IV/Nature/HP hidden as ?)' : 'OFF (Full Egg IV + Hatch Steps)'}`,
     repelLogLine,
+    sidLogLine,
     `CRC32: ${originalCrc32} -> ${patchedCrc32} | IPS: ${ipsPatch.length} bytes`,
   ];
 

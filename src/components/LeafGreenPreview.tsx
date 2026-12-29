@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { LeafGreenTargetId } from '../lib/leafGreenRomEngine';
 import { UI_COPY, UiLang } from '../lib/i18n';
+import { drawTrainerCardPreview } from './trainerCardPreviewHelper';
 
-export type LeafGreenPreviewView = 'page2' | 'window' | 'egg' | 'repel';
+export type LeafGreenPreviewView = 'page2' | 'window' | 'egg' | 'repel' | 'card';
 
 interface LeafGreenPreviewProps {
   target: LeafGreenTargetId;
@@ -222,6 +223,12 @@ export const LeafGreenPreview: React.FC<LeafGreenPreviewProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.imageSmoothingEnabled = false;
+
+    if (view === 'card') {
+      const cardTheme = target === 'BPRS' || target === 'BPRE' ? 'firered' : 'leafgreen';
+      drawTrainerCardPreview(ctx, cardTheme, isES);
+      return;
+    }
 
     if (view === 'repel') {
       // LeafGreen / Kanto Overworld + Native FRLG Warning Dialog + YES / NO Box
@@ -512,7 +519,7 @@ export const LeafGreenPreview: React.FC<LeafGreenPreviewProps> = ({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
         <button
           type="button"
           onClick={() => setView('page2')}
@@ -556,6 +563,17 @@ export const LeafGreenPreview: React.FC<LeafGreenPreviewProps> = ({
           }`}
         >
           {tabs.repel}
+        </button>
+        <button
+          type="button"
+          onClick={() => setView('card')}
+          className={`col-span-2 sm:col-span-1 px-2 py-2 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
+            view === 'card'
+              ? 'bg-[#059669] border-[#059669] text-white'
+              : 'bg-[#121720] border-[#252E3E] text-[#9BA8BE] hover:text-white'
+          }`}
+        >
+          {tabs.card}
         </button>
       </div>
     </div>

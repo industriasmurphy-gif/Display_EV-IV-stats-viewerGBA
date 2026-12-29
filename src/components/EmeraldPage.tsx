@@ -33,6 +33,7 @@ interface EmeraldSlotState {
   censorEggIv: boolean;
   enableReusableRepel: boolean;
   enableAutoRtcClock: boolean;
+  enableTrainerCardSid: boolean;
   errorMsg: string | null;
   isScanning: boolean;
   isPatching: boolean;
@@ -47,6 +48,7 @@ const createInitialEmeraldSlot = (): EmeraldSlotState => ({
   censorEggIv: true,
   enableReusableRepel: true,
   enableAutoRtcClock: true,
+  enableTrainerCardSid: true,
   errorMsg: null,
   isScanning: false,
   isPatching: false,
@@ -113,6 +115,10 @@ const EMERALD_COPY = {
     wallClockDesc:
       'Al iniciar partida y ajustar el reloj en Villa Raíz, precarga automáticamente la hora actual del RTC de tu consola o emulador en lugar de las 10:00 AM.',
     wallClockMissing: 'No disponible en esta ROM (no se localizó CB2_StartWallClock / RtcCalcLocalTime).',
+    trainerCardSidLabel: 'Mostrar ID Secreto en la Ficha de Entrenador',
+    trainerCardSidDesc:
+      'Muestra ID SECRETO/ XXXXX (ES) o SECRET ID/ XXXXX (EN) justo debajo del N.º ID. con la fuente y color nativo de la ficha.',
+    trainerCardSidMissing: 'No disponible en esta ROM (no se localizó PrintAllOnCardFront / SaveBlock2Ptr).',
     patchBtn: (code: string) => `Aplicar parche EV-IV nativo (${code})`,
     patchingBtn: 'Ensamblando Thumb-1...',
     patchedTitle: 'Parche aplicado correctamente',
@@ -126,6 +132,8 @@ const EMERALD_COPY = {
       repelOff: 'Repelentes Sí/No: Desactivado',
       rtcOn: 'Reloj Auto-RTC: Activado',
       rtcOff: 'Reloj Auto-RTC: Desactivado',
+      sidOn: 'ID Secreto (Ficha): Activado',
+      sidOff: 'ID Secreto (Ficha): Desactivado',
     },
     downloadGba: 'Descargar ROM parcheada (.gba)',
     downloadIps: 'Descargar parche .ips',
@@ -199,6 +207,10 @@ const EMERALD_COPY = {
     wallClockDesc:
       'When starting a new game and setting the Littleroot bedroom clock, pre-loads your real console/emulator RTC time instead of 10:00 AM.',
     wallClockMissing: 'Unavailable in this ROM (CB2_StartWallClock / RtcCalcLocalTime not found).',
+    trainerCardSidLabel: 'Show Secret ID (SID) on Trainer Card',
+    trainerCardSidDesc:
+      'Displays SECRET ID/ XXXXX (EN) or ID SECRETO/ XXXXX (ES) right below IDNo. using the card’s native font and colors.',
+    trainerCardSidMissing: 'Unavailable in this ROM (PrintAllOnCardFront / SaveBlock2Ptr not found).',
     patchBtn: (code: string) => `Apply native EV-IV patch (${code})`,
     patchingBtn: 'Assembling Thumb-1...',
     patchedTitle: 'Patch applied cleanly',
@@ -212,6 +224,8 @@ const EMERALD_COPY = {
       repelOff: 'Yes/No Repels: Disabled',
       rtcOn: 'Auto-RTC Clock: Enabled',
       rtcOff: 'Auto-RTC Clock: Disabled',
+      sidOn: 'Trainer Card SID: Enabled',
+      sidOff: 'Trainer Card SID: Disabled',
     },
     downloadGba: 'Download patched ROM (.gba)',
     downloadIps: 'Download .ips patch',
@@ -349,6 +363,8 @@ export const EmeraldPage: React.FC<EmeraldPageProps> = ({
           slot.enableReusableRepel && Boolean(slot.analysis.repelSymbols.ready),
         enableAutoRtcClock:
           slot.enableAutoRtcClock && Boolean(slot.analysis.wallClockSymbols.ready),
+        enableTrainerCardSid:
+          slot.enableTrainerCardSid && Boolean(slot.analysis.trainerCardSidSymbols.ready),
       });
       updateSlot(region, { patchResult: result, errorMsg: null });
     } catch (err) {
@@ -471,6 +487,12 @@ export const EmeraldPage: React.FC<EmeraldPageProps> = ({
                     name: 'RtcCalcLocalTime + WallClock (Auto-RTC)',
                     addr: slot.analysis?.wallClockSymbols.ready
                       ? slot.analysis.wallClockSymbols.startWallClockInitAddr
+                      : 0,
+                  },
+                  {
+                    name: 'PrintAllOnCardFront (ID Secreto / SID)',
+                    addr: slot.analysis?.trainerCardSidSymbols.ready
+                      ? slot.analysis.trainerCardSidSymbols.hookAddr
                       : 0,
                   },
                 ]
@@ -825,6 +847,40 @@ export const EmeraldPage: React.FC<EmeraldPageProps> = ({
                                       </div>
                                     </div>
                                   </label>
+
+                                  <label
+                                    className={`flex items-start gap-3 p-3.5 rounded-lg border select-none bg-[#0D1614] border-[#1E332B] ${
+                                      slot.analysis.trainerCardSidSymbols.ready
+                                        ? 'cursor-pointer'
+                                        : 'opacity-70 cursor-not-allowed'
+                                    }`}
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      disabled={!slot.analysis.trainerCardSidSymbols.ready}
+                                      checked={
+                                        slot.analysis.trainerCardSidSymbols.ready &&
+                                        slot.enableTrainerCardSid
+                                      }
+                                      onChange={(e) =>
+                                        updateSlot(regionId, {
+                                          enableTrainerCardSid: e.target.checked,
+                                          patchResult: null,
+                                        })
+                                      }
+                                      className="mt-0.5 accent-[#10B981] w-4 h-4 cursor-pointer shrink-0"
+                                    />
+                                    <div className="space-y-0.5 text-xs">
+                                      <div className="font-semibold text-[#E6ECF5]">
+                                        {t.trainerCardSidLabel}
+                                      </div>
+                                      <div className="text-[#8E9BB0] leading-relaxed">
+                                        {slot.analysis.trainerCardSidSymbols.ready
+                                          ? t.trainerCardSidDesc
+                                          : t.trainerCardSidMissing}
+                                      </div>
+                                    </div>
+                                  </label>
                                 </div>
 
                                 {!slot.patchResult ? (
@@ -874,7 +930,13 @@ export const EmeraldPage: React.FC<EmeraldPageProps> = ({
                                           l.includes('Auto-RTC Wall Clock')
                                         )
                                           ? t.patchedModules.rtcOn
-                                          : t.patchedModules.rtcOff}
+                                          : t.patchedModules.rtcOff}{' '}
+                                        ·{' '}
+                                        {slot.patchResult.verificationLog.some((l) =>
+                                          l.includes('Trainer Card SID')
+                                        )
+                                          ? t.patchedModules.sidOn
+                                          : t.patchedModules.sidOff}
                                       </p>
                                     </div>
 

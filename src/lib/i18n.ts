@@ -68,6 +68,9 @@ export interface UiCopy {
   autoRtcClockLabel: string;
   autoRtcClockDesc: string;
   autoRtcClockMissing: string;
+  trainerCardSidLabel: string;
+  trainerCardSidDesc: string;
+  trainerCardSidMissing: string;
   patchingBtn: (code: string) => string;
   patchBtn: (code: string) => string;
   patchedTitle: (code: string) => string;
@@ -97,6 +100,8 @@ export interface UiCopy {
     repelOff: string;
     rtcOn: string;
     rtcOff: string;
+    sidOn: string;
+    sidOff: string;
     hooksCount: (count: number) => string;
   };
   verifiedLabels: {
@@ -109,12 +114,14 @@ export interface UiCopy {
     monData: string;
     repelEngine: string;
     wallClockRtc: string;
+    trainerCardSid: string;
   };
   previewTabs: {
     page2: string;
     pokemon: string;
     egg: string;
     repel: string;
+    card: string;
   };
   errors: {
     invalidSize: string;
@@ -195,6 +202,10 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
     autoRtcClockDesc:
       'Al abrir el reloj inicial ya muestra la hora y minutos exactos del emulador o consola (solo pulsas A para confirmar; si no hay RTC activo cae a las 10:00 AM).',
     autoRtcClockMissing: 'No disponible en esta ROM (no se localizó CB2_StartWallClock/RTC).',
+    trainerCardSidLabel: 'Mostrar ID Secreto en la Ficha de Entrenador',
+    trainerCardSidDesc:
+      'Muestra ID SECRETO/ XXXXX (ES) o SECRET ID/ XXXXX (EN) justo debajo del N.º ID. con la misma fuente y color nativo de la ficha.',
+    trainerCardSidMissing: 'No disponible en esta ROM (no se localizó la rutina de Ficha de Entrenador).',
     patchingBtn: (code) => `Compilando Thumb-1 (${code})...`,
     patchBtn: (code) => `Parchear ROM ${code} con pantalla (A) EV-IV`,
     patchedTitle: (code) => `ROM ${code} parcheada · Lista para My Boy! / mGBA`,
@@ -224,6 +235,8 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
       repelOff: 'Repelentes Sí/No: Desactivado',
       rtcOn: 'Reloj RTC: Activado',
       rtcOff: 'Reloj RTC: Desactivado',
+      sidOn: 'ID Secreto (Ficha): Activado',
+      sidOff: 'ID Secreto (Ficha): Desactivado',
       hooksCount: (count) => `${count} hooks verificados`,
     },
     verifiedLabels: {
@@ -236,12 +249,14 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
       monData: 'GetMonData + gBaseStats + Naturalezas',
       repelEngine: 'UpdateRepelCounter (Repelentes Sí/No)',
       wallClockRtc: 'CB2_StartWallClock (Hora automática RTC)',
+      trainerCardSid: 'TrainerCard_PrintTextOnCardFront (ID Secreto)',
     },
     previewTabs: {
       page2: 'Página 2',
       pokemon: 'Pokémon (A)',
       egg: 'Huevo (A)',
       repel: 'Repelente',
+      card: 'Ficha SID',
     },
     errors: {
       invalidSize:
@@ -436,6 +451,10 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
     autoRtcClockDesc:
       'Opens the starting wall clock pre-set to your emulator or console RTC hour & minutes (just press A to confirm; safely falls back to 10:00 AM if RTC is disabled).',
     autoRtcClockMissing: 'Unavailable in this ROM (CB2_StartWallClock/RTC was not found).',
+    trainerCardSidLabel: 'Show Secret ID (SID) on Trainer Card',
+    trainerCardSidDesc:
+      'Displays SECRET ID/ XXXXX (EN) or ID SECRETO/ XXXXX (ES) right below the Trainer ID using the card’s native font and colors.',
+    trainerCardSidMissing: 'Unavailable in this ROM (Trainer Card print routine was not found).',
     patchingBtn: (code) => `Assembling Thumb-1 (${code})...`,
     patchBtn: (code) => `Patch ${code} ROM with (A) EV-IV screen`,
     patchedTitle: (code) => `${code} ROM patched · Ready for My Boy! / mGBA`,
@@ -465,6 +484,8 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
       repelOff: 'Yes/No Repels: Disabled',
       rtcOn: 'Auto-RTC Clock: Enabled',
       rtcOff: 'Auto-RTC Clock: Disabled',
+      sidOn: 'Trainer Card SID: Enabled',
+      sidOff: 'Trainer Card SID: Disabled',
       hooksCount: (count) => `${count} verified hooks`,
     },
     verifiedLabels: {
@@ -477,12 +498,14 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
       monData: 'GetMonData + gBaseStats + Natures',
       repelEngine: 'UpdateRepelCounter (Yes/No Repels)',
       wallClockRtc: 'CB2_StartWallClock (Auto-RTC Clock)',
+      trainerCardSid: 'TrainerCard_PrintTextOnCardFront (Secret ID)',
     },
     previewTabs: {
       page2: 'Page 2',
       pokemon: 'Pokémon (A)',
       egg: 'Egg (A)',
       repel: 'Repel',
+      card: 'Card SID',
     },
     errors: {
       invalidSize:

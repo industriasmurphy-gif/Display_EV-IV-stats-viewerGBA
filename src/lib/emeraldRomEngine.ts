@@ -10,7 +10,7 @@
 import { computeCrc32, formatHex, FreeSpaceBlock } from './gbaRomEngine';
 import { RepelEngineSymbols, scanRepelEngineSymbols } from './reusableRepelEngine';
 import { scanWallClockSymbols, WallClockSymbols } from './wallClockEngine';
-import { buildTrainerCardForensics } from './trainerCardForensics';
+import { scanTrainerCardSidSymbols, TrainerCardSidSymbols } from './trainerCardSidEngine';
 
 export type EmeraldTargetId = 'BPES' | 'BPEE';
 
@@ -57,11 +57,10 @@ export interface EmeraldNativeSymbols {
   addTextPrinter4: number;
   // Summary Screen hook
   summaryHandleInput: number;
-  inputGateHookAddr: number;
   promptHookAddr: number;
+  changeSummaryPokemon: number;
   buttonAHookAddr: number;
   taskHandleInputExitAddr: number;
-  summaryChangeMon: number;
   // Verification flags
   patcherCalibrated: boolean;
   missingPatchSymbols: string[];
@@ -75,6 +74,7 @@ export interface EmeraldAnalysisResult {
   symbols: EmeraldNativeSymbols;
   repelSymbols: RepelEngineSymbols;
   wallClockSymbols: WallClockSymbols;
+  trainerCardSidSymbols: TrainerCardSidSymbols;
   diagnosticSummary: string;
 }
 
@@ -491,13 +491,12 @@ export function analyzeEmeraldRom(
     gTasks = (gTasks - 8) >>> 0;
   }
 
-  // Exact Prompt hook site (Task_HandleInput + 0x20), Button A hook site, PlaySE, and exit epilogue
+  // Exact Prompt hook site (Task_HandleInput + 0x20), ChangeSummaryPokemon, Button A hook site, PlaySE, and exit epilogue
   let promptHookAddr = 0;
-  let inputGateHookAddr = 0;
+  let changeSummaryPokemon = 0;
   let buttonAHookAddr = 0;
   let taskHandleInputExitAddr = 0;
   let playSE = 0;
-  let summaryChangeMon = 0;
 
   if (summaryHandleInput >= 0x08000000) {
     const tOff = summaryHandleInput - 0x08000000;
@@ -512,27 +511,20 @@ export function analyzeEmeraldRom(
         readU16(bytes, cur + 6) === 0x2800
       ) {
         promptHookAddr = (0x08000000 + cur - 2) >>> 0;
+        // Directly decode `bl ChangeSummaryPokemon` right after DPAD_UP check (`promptHookAddr + 0x12`)
+        const directBl = decodeBlTarget(bytes, cur - 2 + 0x12);
+        if (directBl && directBl >= 0x081b0000 && directBl <= 0x081d0000) {
+          changeSummaryPokemon = directBl;
+        } else {
+          for (let k = cur + 8; k < Math.min(bytes.length - 4, cur + 0x24); k += 2) {
+            const bl = decodeBlTarget(bytes, k);
+            if (bl && bl >= 0x081b0000 && bl <= 0x081d0000) {
+              changeSummaryPokemon = bl;
+              break;
+            }
+          }
+        }
         break;
-      }
-    }
-
-    if (promptHookAddr >= 0x08000000) {
-      const gateOff = promptHookAddr - 0x08000000 - 0x16;
-      const ldrOff = gateOff + 8;
-      const ldr = readU16(bytes, ldrOff);
-      const literalOff = ((ldrOff + 4) & ~3) + ((ldr & 0xff) << 2);
-      if (
-        (gateOff & 3) === 2 &&
-        readU16(bytes, gateOff) === 0x0600 &&
-        readU16(bytes, gateOff + 2) === 0x0e00 &&
-        readU16(bytes, gateOff + 4) === 0x2801 &&
-        (readU16(bytes, gateOff + 6) & 0xff00) === 0xd000 &&
-        (ldr & 0xff00) === 0x4800 &&
-        readU16(bytes, gateOff + 10) === 0x79c1 &&
-        literalOff + 4 <= bytes.length &&
-        readU32(bytes, literalOff) === gPaletteFade
-      ) {
-        inputGateHookAddr = (0x08000000 + gateOff) >>> 0;
       }
     }
 
@@ -567,30 +559,6 @@ export function analyzeEmeraldRom(
           break;
         }
       }
-    }
-  }
-
-  // ChangeSummaryPokemon(u8 taskId, s8 delta) — verified on BPES (0x081C0224) & BPEE (0x081C0604).
-  // Must run AFTER promptHookAddr is resolved. In vanilla Task_HandleInput, right at promptHookAddr:
-  //   +0x04 mov r0,#0x40; +0x06 and r0,r1; +0x08 cmp r0,#0; +0x0A beq down
-  //   +0x0C mov r1,#1; +0x0E neg r1,r1; +0x10 add r0,r4,#0; +0x12 bl ChangeSummaryPokemon (delta -1)
-  //   +0x20 add r0,r2,#0  (r2=0x80); +0x22 and r0,r1; +0x24 cmp r0,#0; +0x26 beq exit
-  //   +0x28 add r0,r4,#0; +0x2A mov r1,#1; +0x2C bl ChangeSummaryPokemon (delta +1)
-  // Target prologue is `push {r4-r7, lr}` (0xB5F0). Requiring both BLs to agree avoids
-  // picking ChangePage (0x081C06AC / 0x081C0A8C), which shares a similar register setup.
-  if (promptHookAddr >= 0x08000000) {
-    const pOff = promptHookAddr - 0x08000000;
-    const upBl = decodeBlTarget(bytes, pOff + 0x12);
-    const downBl = decodeBlTarget(bytes, pOff + 0x2c);
-    if (
-      upBl && upBl === downBl &&
-      upBl >= 0x081c0000 && upBl < 0x081e0000 &&
-      readU16(bytes, pOff + 0x04) === 0x2040 &&
-      readU16(bytes, pOff + 0x10) === 0x1c20 &&
-      readU16(bytes, pOff + 0x28) === 0x1c20 &&
-      readU16(bytes, upBl - 0x08000000) === 0xb5f0
-    ) {
-      summaryChangeMon = upBl;
     }
   }
 
@@ -808,9 +776,41 @@ export function analyzeEmeraldRom(
   };
   loadPalette = scanLoadPalRange(0x09e000, 0x0a5000) || scanLoadPalRange(0x060000, 0x0d0000);
 
-  // Bonus modules: Reusable Repels & Auto-RTC Bedroom Wall Clock
+  // Resolve AddTextPrinterParameterized3 (immediately precedes AddTextPrinterParameterized4 in menu.o and calls the same AddTextPrinter)
+  let addTextPrinter3 = 0;
+  if (addTextPrinter4 >= 0x08000000) {
+    const p4Off = addTextPrinter4 - 0x08000000;
+    let coreAddTextPrinter = 0;
+    for (let q = p4Off; q < Math.min(bytes.length - 4, p4Off + 0x90); q += 2) {
+      const bl = decodeBlTarget(bytes, q);
+      if (bl && bl >= 0x08000000 && bl < 0x08040000) {
+        coreAddTextPrinter = bl;
+        break;
+      }
+    }
+    if (coreAddTextPrinter) {
+      const scanLo = Math.max(0, p4Off - 0x120);
+      for (let q = p4Off - 4; q >= scanLo; q -= 2) {
+        if (decodeBlTarget(bytes, q) !== coreAddTextPrinter) continue;
+        for (let b = 2; b <= 0x80 && q - b >= scanLo; b += 2) {
+          if ((readU16(bytes, q - b) & 0xff00) === 0xb500) {
+            addTextPrinter3 = (0x08000000 + q - b) >>> 0;
+            break;
+          }
+        }
+        if (addTextPrinter3) break;
+      }
+    }
+  }
+
+  // Bonus modules: Reusable Repels, Auto-RTC Bedroom Wall Clock & Trainer Card SID
   const repelSymbols = scanRepelEngineSymbols(bytes, 'pokeruby');
   const wallClockSymbols = scanWallClockSymbols(bytes, 'pokeemerald');
+  const trainerCardSidSymbols = scanTrainerCardSidSymbols(bytes, 'pokeemerald', {
+    convertIntToDecimalStringAddr: convertIntToDecimalString,
+    getMonDataAddr: getMonData,
+    addTextPrinter3Addr: addTextPrinter3 || undefined,
+  });
 
   const requiredMap: Array<[string, number]> = [
     ['gBaseStats', tables.gBaseStats],
@@ -836,8 +836,8 @@ export function analyzeEmeraldRom(
     ['ScheduleBgCopyTilemapToVram', scheduleBgCopyTilemapToVram],
     ['AddTextPrinterParameterized4', addTextPrinter4],
     ['Task_HandleInput', summaryHandleInput],
-    ['InputGateHookAddr', inputGateHookAddr],
     ['PromptHookAddr', promptHookAddr],
+    ['ChangeSummaryPokemon', changeSummaryPokemon],
     ['ButtonAHookAddr', buttonAHookAddr],
     ['Task_HandleInput_Exit', taskHandleInputExitAddr],
   ];
@@ -869,11 +869,10 @@ export function analyzeEmeraldRom(
     scheduleBgCopyTilemapToVram,
     addTextPrinter4,
     summaryHandleInput,
-    inputGateHookAddr,
     promptHookAddr,
+    changeSummaryPokemon,
     buttonAHookAddr,
     taskHandleInputExitAddr,
-    summaryChangeMon,
     patcherCalibrated,
     missingPatchSymbols,
   };
@@ -886,12 +885,13 @@ export function analyzeEmeraldRom(
     `CoreRAM: sMonSummaryScreenPtr=${formatHex(sMonSummaryScreenPtr)} gMain=${formatHex(gMain)} gTasks=${formatHex(gTasks)} gPaletteFade=${formatHex(gPaletteFade)} gWindows=${formatHex(gWindows)}`,
     `CoreFuncs: GetMonData=${formatHex(getMonData)} ConvInt=${formatHex(convertIntToDecimalString)} PlaySE=${formatHex(playSE)} LoadPalette=${formatHex(loadPalette)} AddTextPrinter4=${formatHex(addTextPrinter4)}`,
     `WindowAPI: AddWin=${formatHex(addWindow)} RemWin=${formatHex(removeWindow)} CopyToVram=${formatHex(copyWindowToVram)} PutTilemap=${formatHex(putWindowTilemap)} ClearTilemap=${formatHex(clearWindowTilemap)} FillRect=${formatHex(fillWindowPixelRect)} FillBuf=${formatHex(fillWindowPixelBuffer)} SchedBg=${formatHex(scheduleBgCopyTilemapToVram)}`,
-    `SummaryHook: TaskInput=${formatHex(summaryHandleInput)} InputGate=${formatHex(inputGateHookAddr)} PromptHook=${formatHex(promptHookAddr)} ButtonAHook=${formatHex(buttonAHookAddr)} Exit=${formatHex(taskHandleInputExitAddr)} ChangeMon=${formatHex(summaryChangeMon)}`,
+    `SummaryHook: TaskInput=${formatHex(summaryHandleInput)} PromptHook=${formatHex(promptHookAddr)} ChangeMon=${formatHex(changeSummaryPokemon)} ButtonAHook=${formatHex(buttonAHookAddr)} Exit=${formatHex(taskHandleInputExitAddr)}`,
     `RepelEngine: ${repelSymbols.ready ? `READY (Update=${formatHex(repelSymbols.updateRepelCounterAddr)} VarGet=${formatHex(repelSymbols.varGetAddr)} VarSet=${formatHex(repelSymbols.varSetAddr)} Setup=${formatHex(repelSymbols.scriptContextSetupAddr)} Vanilla=${formatHex(repelSymbols.vanillaRepelScriptAddr)})` : `NOT READY (${repelSymbols.diagnosticNote})`}`,
     `WallClockRtc: ${wallClockSymbols.ready ? `READY (${wallClockSymbols.diagnosticNote})` : `NOT READY (${wallClockSymbols.diagnosticNote})`}`,
+    `TrainerCardSid: ${trainerCardSidSymbols.ready ? `READY (${trainerCardSidSymbols.diagnosticNote})` : `NOT READY (${trainerCardSidSymbols.diagnosticNote})`}`,
     `FreeSpace: ${freeSpaceBlocks.slice(0, 4).map((b) => `${formatHex(b.gbaAddress)}(${Math.round(b.sizeBytes / 1024)}KB)`).join(', ')}`,
+    ...(!trainerCardSidSymbols.ready ? ['', ...trainerCardSidSymbols.diagnosticLines] : []),
   ];
-  lines.push(...buildTrainerCardForensics(bytes, [convertIntToDecimalString], [addTextPrinter4]));
 
   return {
     target,
@@ -901,6 +901,7 @@ export function analyzeEmeraldRom(
     symbols,
     repelSymbols,
     wallClockSymbols,
+    trainerCardSidSymbols,
     diagnosticSummary: lines.join('\n'),
   };
 }

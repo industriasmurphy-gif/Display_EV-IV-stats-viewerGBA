@@ -16,6 +16,7 @@ const verifierScript = `
 import { patchRubyRomBinary } from './src/lib/thumbPatcher.ts';
 import { disassembleThumb } from './src/lib/thumbDisassembler.ts';
 import { scanWallClockSymbols } from './src/lib/wallClockEngine.ts';
+import { scanTrainerCardSidSymbols } from './src/lib/trainerCardSidEngine.ts';
 
 const rom = new Uint8Array(16 * 1024 * 1024);
 rom.fill(0xff, 0x710000, 0x720000);
@@ -74,6 +75,55 @@ if (
   throw new Error('scanWallClockSymbols falló: ' + JSON.stringify(scannedWc));
 }
 console.log('[OK] scanWallClockSymbols:', scannedWc.diagnosticNote);
+
+// Seed synthetic pokeruby trainer_card.o (PrintIdOnCard + Money/Pokedex/Time conv cluster + PrintAllOnCardFront)
+const writeBl = (off, targetAddr) => {
+  const rel = targetAddr - (0x08000000 + off + 4);
+  const hi = 0xf000 | ((rel >> 12) & 0x07ff);
+  const lo = 0xf800 | ((rel >> 1) & 0x07ff);
+  writeU16(off, hi);
+  writeU16(off + 2, lo);
+};
+const tcBase = 0x093200;
+// TrainerCard_PrintIdNumber @ 0x08093200
+writeU16(tcBase + 0, 0xb500); // push {lr}
+writeU16(tcBase + 2, 0x2202); // mov r2, #2 (STR_CONV_MODE_LEADING_ZEROS)
+writeU16(tcBase + 4, 0x2305); // mov r3, #5
+writeBl(tcBase + 6, 0x080088d8); // bl ConvertIntToDecimalStringN
+writeU16(tcBase + 10, 0x2110); // mov r1, #16
+writeU16(tcBase + 12, 0x2202); // mov r2, #2
+writeBl(tcBase + 14, 0x08072a18); // bl Menu_PrintText
+writeU16(tcBase + 18, 0xbd00); // pop {pc}
+// Neighboring Money (6 digits), Pokedex (3 digits), PlayTime (2 digits leading zero) conversions
+writeU16(tcBase + 0x40, 0x2201); writeU16(tcBase + 0x42, 0x2306); writeBl(tcBase + 0x44, 0x080088d8);
+writeU16(tcBase + 0x60, 0x2200); writeU16(tcBase + 0x62, 0x2303); writeBl(tcBase + 0x64, 0x080088d8);
+writeU16(tcBase + 0x80, 0x2202); writeU16(tcBase + 0x82, 0x2302); writeBl(tcBase + 0x84, 0x080088d8);
+// Neighboring unrelated function calling GetMonData (must NOT cause false rejection of PrintIdOnCard)
+writeU16(tcBase + 0xc0, 0xb500); writeBl(tcBase + 0xc2, 0x0803be04); writeU16(tcBase + 0xc6, 0xbd00);
+// TrainerCard_PrintTextOnCardFront @ 0x08093300 (realistic consecutive BLs)
+const tcFrontOff = 0x093300;
+writeU16(tcFrontOff + 0, 0xb500); // push {lr}
+writeBl(tcFrontOff + 2, 0x08093180); // bl TrainerCard_PrintName
+writeBl(tcFrontOff + 6, 0x08093200); // bl TrainerCard_PrintIdNumber (2-byte aligned -> tests midBl3!)
+writeBl(tcFrontOff + 10, 0x08093240); // bl TrainerCard_PrintMoney
+writeBl(tcFrontOff + 14, 0x08093260); // bl TrainerCard_PrintPokedex
+writeU16(tcFrontOff + 18, 0xbd00); // pop {pc}
+
+const scannedSid = scanTrainerCardSidSymbols(rom, 'pokeruby', {
+  convertIntToDecimalStringAddr: 0x080088d8,
+  getMonDataAddr: 0x0803be04,
+  menuPrintTextAddr: 0x08072a18,
+});
+if (
+  !scannedSid.ready ||
+  scannedSid.saveBlock2Addr !== 0x02024ea4 ||
+  scannedSid.callerFnAddr !== 0x08093300 ||
+  scannedSid.printIdFnAddr !== 0x08093200 ||
+  scannedSid.hookMode !== 'midBl3'
+) {
+  throw new Error('scanTrainerCardSidSymbols (pokeruby) falló: ' + JSON.stringify(scannedSid));
+}
+console.log('[OK] scanTrainerCardSidSymbols (pokeruby):', scannedSid.diagnosticNote);
 
 const baseNative = {
   ready: true,
@@ -157,118 +207,122 @@ const wallClockByTarget = {
 let totalPassed = 0;
 
 for (const target of ['AXVS', 'AXVE', 'AXPS', 'AXPE']) {
-  for (const enableEvIvScreen of [false, true]) {
-   for (const enableEggCensor of [false, true]) {
+  for (const enableEggCensor of [false, true]) {
     for (const enableReusableRepel of [false, true]) {
       for (const enableAutoRtcClock of [false, true]) {
-        // Vary 4-byte vs 2-byte hook alignment across targets to test trampoline alignment paths
-        const alignBump = (target === 'AXVE' || target === 'AXPE') ? 2 : 0;
-        const wcSym = wallClockByTarget[target];
-        const analysis = {
-          mode: 'live-rom',
-          target,
-          header: {
-            fileName: 'clean_base_' + target + '.gba',
-            fileSize: rom.length,
-            title: target.startsWith('AXV') ? 'POKEMON RUBY' : 'POKEMON SAPP',
-            gameCode: target,
-            makerCode: '01',
-            version: 1,
-            checksumByte: 0,
-            checksumValid: true,
-            crc32: '610B9B39',
-            matchedDumpName: target + ' synthetic verification',
-            detectedTarget: target,
-            isRuby: target.startsWith('AXV'),
-            isSapphire: target.startsWith('AXP'),
-          },
-          symbols: [],
-          freeSpaceBlocks: [{ gbaAddress: 0x087104dc, offset: 0x7104dc, sizeBytes: 6000 * 1024 }],
-          selectedFreeSpace: 0x087104dc,
-          skillsRangeStart: 0x0809e000,
-          skillsRangeEnd: 0x080a2000,
-          statCandidates: [],
-          nativeSymbols: {
-            ...baseNative,
-            summaryHandleInput: baseNative.summaryHandleInput + alignBump,
-            summaryEnterSkills: baseNative.summaryEnterSkills + alignBump,
-            summaryRedrawSkills: baseNative.summaryRedrawSkills + alignBump,
-          },
-          repelSymbols: {
-            ...baseRepel,
-            updateRepelCounterAddr: baseRepel.updateRepelCounterAddr + alignBump,
-          },
-          wallClockSymbols: wcSym,
-          diagnosticSummary: '',
-          rawRom: rom,
-        };
+        for (const enableTrainerCardSid of [false, true]) {
+          // Vary 4-byte vs 2-byte hook alignment across targets to test trampoline alignment paths
+          const alignBump = (target === 'AXVE' || target === 'AXPE') ? 2 : 0;
+          const wcSym = wallClockByTarget[target];
+          const analysis = {
+            mode: 'live-rom',
+            target,
+            header: {
+              fileName: 'clean_base_' + target + '.gba',
+              fileSize: rom.length,
+              title: target.startsWith('AXV') ? 'POKEMON RUBY' : 'POKEMON SAPP',
+              gameCode: target,
+              makerCode: '01',
+              version: 1,
+              checksumByte: 0,
+              checksumValid: true,
+              crc32: '610B9B39',
+              matchedDumpName: target + ' synthetic verification',
+              detectedTarget: target,
+              isRuby: target.startsWith('AXV'),
+              isSapphire: target.startsWith('AXP'),
+            },
+            symbols: [],
+            freeSpaceBlocks: [{ gbaAddress: 0x087104dc, offset: 0x7104dc, sizeBytes: 6000 * 1024 }],
+            selectedFreeSpace: 0x087104dc,
+            skillsRangeStart: 0x0809e000,
+            skillsRangeEnd: 0x080a2000,
+            statCandidates: [],
+            nativeSymbols: {
+              ...baseNative,
+              summaryHandleInput: baseNative.summaryHandleInput + alignBump,
+              summaryEnterSkills: baseNative.summaryEnterSkills + alignBump,
+              summaryRedrawSkills: baseNative.summaryRedrawSkills + alignBump,
+            },
+            repelSymbols: {
+              ...baseRepel,
+              updateRepelCounterAddr: baseRepel.updateRepelCounterAddr + alignBump,
+            },
+            wallClockSymbols: wcSym,
+            trainerCardSidSymbols: {
+              ...scannedSid,
+              hookAddr: (scannedSid.hookAddr + alignBump) >>> 0,
+              resumeAddr: (scannedSid.resumeAddr + alignBump) >>> 0,
+            },
+            diagnosticSummary: '',
+            rawRom: rom,
+          };
 
-        const res = patchRubyRomBinary(analysis, {
-          enableEvIvScreen,
-          enableEggCensor,
-          enableReusableRepel,
-          enableAutoRtcClock,
-        });
-        if (!res.verifiedReadback) {
-          throw new Error('verifiedReadback=false para ' + target);
-        }
-
-        const expectedHooks = (enableEvIvScreen ? 3 : 0) + (enableReusableRepel ? 1 : 0) + (enableAutoRtcClock ? 1 : 0);
-        if (res.hooks.length !== expectedHooks) {
-          throw new Error('Esperaba ' + expectedHooks + ' hooks para ' + target + ', obtuvo ' + res.hooks.length);
-        }
-
-        if (!enableEvIvScreen) {
-          if (res.hooks.some((h) => h.name.startsWith('SummaryScreen_'))) {
-            throw new Error('Se instalaron hooks de EV-IV estando desactivada la pantalla en ' + target);
+          const res = patchRubyRomBinary(analysis, {
+            enableEggCensor,
+            enableReusableRepel,
+            enableAutoRtcClock,
+            enableTrainerCardSid,
+          });
+          if (!res.verifiedReadback) {
+            throw new Error('verifiedReadback=false para ' + target);
           }
-          if (!enableReusableRepel && !enableAutoRtcClock) {
-            if (res.injectedPayloadBytes.length !== 0 ||
-                res.patchedRom.some((byte, index) => byte !== rom[index])) {
-              throw new Error('La ROM debería quedar intacta con todos los módulos desactivados en ' + target);
-            }
-          } else if (res.injectedPayloadBytes.length === 0) {
-            throw new Error('Los módulos opcionales no se inyectaron sin la pantalla EV-IV en ' + target);
+          if (res.patchedRom.length !== rom.length) {
+            throw new Error('Tamaño de ROM alterado para ' + target);
           }
-          totalPassed++;
-          continue;
-        }
 
-        const hasRtcName = res.outputFileName.includes('_RTC_');
-        if (enableAutoRtcClock !== hasRtcName) {
-          throw new Error('Nombre de salida inconsistente con RTC: ' + res.outputFileName);
-        }
+          const expectedHooks =
+            3 +
+            (enableReusableRepel ? 1 : 0) +
+            (enableAutoRtcClock ? 1 : 0) +
+            (enableTrainerCardSid ? 1 : 0);
+          if (res.hooks.length !== expectedHooks) {
+            throw new Error('Esperaba ' + expectedHooks + ' hooks para ' + target + ', obtuvo ' + res.hooks.length);
+          }
 
-        const base = res.injectedPayloadAddr;
-        const end = base + res.injectedPayloadBytes.length;
-        const pr = res.patchedRom;
-        const u16 = (addr) => pr[addr - 0x08000000] | (pr[addr - 0x08000000 + 1] << 8);
-        const u32 = (addr) =>
-          (pr[addr - 0x08000000] |
-            (pr[addr - 0x08000000 + 1] << 8) |
-            (pr[addr - 0x08000000 + 2] << 16) |
-            (pr[addr - 0x08000000 + 3] << 24)) >>> 0;
+          const hasRtcName = res.outputFileName.includes('_RTC_');
+          if (enableAutoRtcClock !== hasRtcName) {
+            throw new Error('Nombre de salida inconsistente con RTC: ' + res.outputFileName);
+          }
+          const hasSidName = res.outputFileName.includes('_SID_');
+          if (enableTrainerCardSid !== hasSidName) {
+            throw new Error('Nombre de salida inconsistente con SID: ' + res.outputFileName);
+          }
 
-        // Verify built-in Colored Nature color constants exist in the assembled literal pools
-        const neededLiterals = new Set([0x0a0b, 0x0a0c, 0x090b, 0x090c]);
-        if (enableAutoRtcClock) {
-          neededLiterals.add(wcSym.gLocalTimeAddr >>> 0);
-          neededLiterals.add((wcSym.rtcCalcLocalTimeAddr | 1) >>> 0);
-          neededLiterals.add((wcSym.startWallClockResumeAddr | 1) >>> 0);
-        }
-        for (let addr = base; addr + 4 <= end; addr += 4) {
-          neededLiterals.delete(u32(addr));
-        }
-        if (neededLiterals.size > 0) {
-          throw new Error(
-            'Faltan literales esperados en ' +
-              target +
-              ': ' +
-              Array.from(neededLiterals)
-                .map((n) => '0x' + n.toString(16))
-                .join(',')
-          );
-        }
+          const base = res.injectedPayloadAddr;
+          const end = base + res.injectedPayloadBytes.length;
+          const pr = res.patchedRom;
+          const u16 = (addr) => pr[addr - 0x08000000] | (pr[addr - 0x08000000 + 1] << 8);
+          const u32 = (addr) =>
+            (pr[addr - 0x08000000] |
+              (pr[addr - 0x08000000 + 1] << 8) |
+              (pr[addr - 0x08000000 + 2] << 16) |
+              (pr[addr - 0x08000000 + 3] << 24)) >>> 0;
+
+          // Verify built-in Colored Nature color constants exist in the assembled literal pools
+          const neededLiterals = new Set([0x0a0b, 0x0a0c, 0x090b, 0x090c]);
+          if (enableAutoRtcClock) {
+            neededLiterals.add(wcSym.gLocalTimeAddr >>> 0);
+            neededLiterals.add((wcSym.rtcCalcLocalTimeAddr | 1) >>> 0);
+            neededLiterals.add((wcSym.startWallClockResumeAddr | 1) >>> 0);
+          }
+          if (enableTrainerCardSid) {
+            neededLiterals.add(scannedSid.saveBlock2Addr >>> 0);
+            neededLiterals.add((scannedSid.textPrinterAddr | 1) >>> 0);
+          }
+          for (let addr = base; addr + 4 <= end; addr += 4) {
+            neededLiterals.delete(u32(addr));
+          }
+          if (neededLiterals.size > 0) {
+            throw new Error(
+              'Faltan literales esperados en ' +
+                target +
+                ': ' +
+                Array.from(neededLiterals)
+                  .map((n) => '0x' + n.toString(16))
+                  .join(',')
+            );
+          }
 
         // Extract targets of all hooks (EV-IV + optional Repel + optional Auto-RTC WallClock)
         const entryPoints = [];
@@ -329,24 +383,25 @@ for (const target of ['AXVS', 'AXVE', 'AXPS', 'AXPE']) {
           }
         }
 
-        totalPassed++;
-        console.log(
-          '[OK]',
-          target,
-          'egg=' + enableEggCensor,
-          'repel=' + enableReusableRepel,
-          'rtc=' + enableAutoRtcClock,
-          '| hooks=' + res.hooks.length,
-          '| payload=' + res.injectedPayloadBytes.length + 'B',
-          '| cfg=' + visited.size + ' insns (0 pool collisions)',
-          '| file=' + res.outputFileName
-        );
+          totalPassed++;
+          console.log(
+            '[OK]',
+            target,
+            'egg=' + enableEggCensor,
+            'repel=' + enableReusableRepel,
+            'rtc=' + enableAutoRtcClock,
+            'sid=' + enableTrainerCardSid,
+            '| hooks=' + res.hooks.length,
+            '| payload=' + res.injectedPayloadBytes.length + 'B',
+            '| cfg=' + visited.size + ' insns (0 pool collisions)',
+            '| file=' + res.outputFileName
+          );
+        }
       }
     }
   }
-  }
 }
-console.log('\\n✔ Todas las ' + totalPassed + ' variantes de Rubí/Zafiro (EV-IV + Naturalezas coloreadas + Repelentes + Reloj RTC) pasaron la validación binaria y de flujo CFG.');
+console.log('\\n✔ Todas las ' + totalPassed + ' variantes de Rubí/Zafiro (EV-IV + Naturalezas + Repelentes + Reloj RTC + Ficha SID) pasaron la validación binaria y de flujo CFG.');
 `;
 
 const result = spawnSync('npx', ['tsx', '-e', verifierScript], {

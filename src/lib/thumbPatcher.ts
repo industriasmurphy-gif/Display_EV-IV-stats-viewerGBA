@@ -11,6 +11,7 @@
 import { computeCrc32, formatHex, RomAnalysisResult, RubyTargetId } from './gbaRomEngine';
 import { buildReusableRepelModule } from './reusableRepelEngine';
 import { buildWallClockRtcModule } from './wallClockEngine';
+import { buildTrainerCardSidModule } from './trainerCardSidEngine';
 
 export interface RubyRegionProfile {
   readonly target: RubyTargetId;
@@ -146,10 +147,11 @@ export const RUBY_REGION_PROFILES: Record<RubyTargetId, RubyRegionProfile> = {
 };
 
 export interface PatchOptions {
-  enableEvIvScreen?: boolean;
+  enableEvIvScreen?: boolean; // Include native EV-IV screen + Nature colors (default true)
   enableEggCensor: boolean; // Censor Egg EV/IV/BS/HP with '?' while showing Hatch Steps
   enableReusableRepel?: boolean; // Optional BW2-style Yes/No warning prompt when any Repel wears off
   enableAutoRtcClock?: boolean; // Optional Auto-RTC bedroom wall clock pre-fill (Ruby & Sapphire)
+  enableTrainerCardSid?: boolean; // Optional Secret ID (SID) display on Trainer Card
 }
 
 export interface HookSiteRecord {
@@ -2347,31 +2349,36 @@ function buildPatchedRubyBinary(
   // Assemble full EV-IV payload
   const evIvPayloadBytes = asm.finalize();
 
-  // Build the 3 core EV-IV hook trampolines pointing into our assembled free-space payload
   const includeEvIvScreen = options.enableEvIvScreen !== false;
-  const hooks: HookSiteRecord[] = includeEvIvScreen ? [
-    {
-      name: 'SummaryScreen_HandleInput (Botón A + Huevos)',
-      addr: ns.summaryHandleInput,
-      fileOffset: ns.summaryHandleInput - 0x08000000,
-      bytes: buildTrampoline(ns.summaryHandleInput, asm.getLabelGbaAddr('hook_summary_input')),
-    },
-    {
-      name: 'SummaryScreen_EnterSkillsPage (Botón A EV-IV)',
-      addr: ns.summaryEnterSkills,
-      fileOffset: ns.summaryEnterSkills - 0x08000000,
-      bytes: buildTrampoline(ns.summaryEnterSkills, asm.getLabelGbaAddr('hook_enter_skills')),
-    },
-    {
-      name: 'SummaryScreen_RedrawSkillsPage (Redibujo)',
-      addr: ns.summaryRedrawSkills,
-      fileOffset: ns.summaryRedrawSkills - 0x08000000,
-      bytes: buildTrampoline(ns.summaryRedrawSkills, asm.getLabelGbaAddr('hook_redraw_skills')),
-    },
-  ] : [];
+
+  // Build the 3 core EV-IV hook trampolines pointing into our assembled free-space payload (when enabled)
+  const hooks: HookSiteRecord[] = includeEvIvScreen
+    ? [
+        {
+          name: 'SummaryScreen_HandleInput (Botón A + Huevos)',
+          addr: ns.summaryHandleInput,
+          fileOffset: ns.summaryHandleInput - 0x08000000,
+          bytes: buildTrampoline(ns.summaryHandleInput, asm.getLabelGbaAddr('hook_summary_input')),
+        },
+        {
+          name: 'SummaryScreen_EnterSkillsPage (Botón A EV-IV)',
+          addr: ns.summaryEnterSkills,
+          fileOffset: ns.summaryEnterSkills - 0x08000000,
+          bytes: buildTrampoline(ns.summaryEnterSkills, asm.getLabelGbaAddr('hook_enter_skills')),
+        },
+        {
+          name: 'SummaryScreen_RedrawSkillsPage (Redibujo)',
+          addr: ns.summaryRedrawSkills,
+          fileOffset: ns.summaryRedrawSkills - 0x08000000,
+          bytes: buildTrampoline(ns.summaryRedrawSkills, asm.getLabelGbaAddr('hook_redraw_skills')),
+        },
+      ]
+    : [];
 
   // Optional Module 1: Reusable Repels with [!] Yes/No prompt (same repel or next available in bag)
-  let injectedPayloadBytes = includeEvIvScreen ? evIvPayloadBytes : new Uint8Array(0);
+  let injectedPayloadBytes: Uint8Array = includeEvIvScreen
+    ? evIvPayloadBytes
+    : new Uint8Array(0);
   const appendAlignedModule = (modBytes: Uint8Array): number => {
     const padLen = (4 - (injectedPayloadBytes.length & 3)) & 3;
     const modAddr = (freeSpaceAddr + injectedPayloadBytes.length + padLen) >>> 0;
@@ -2422,6 +2429,27 @@ function buildPatchedRubyBinary(
     }
   }
 
+  // Optional Module 3: Trainer Card Secret ID (ID SECRETO / SECRET ID)
+  if (options.enableTrainerCardSid) {
+    if (analysis.trainerCardSidSymbols?.ready) {
+      const isSpanish = analysis.target === 'AXVS' || analysis.target === 'AXPS';
+      const padLen = (4 - (injectedPayloadBytes.length & 3)) & 3;
+      const sidBaseAddr = (freeSpaceAddr + injectedPayloadBytes.length + padLen) >>> 0;
+      const sidMod = buildTrainerCardSidModule(analysis.trainerCardSidSymbols, sidBaseAddr, isSpanish);
+      appendAlignedModule(sidMod.payloadBytes);
+      hooks.push({
+        name: 'TrainerCard_PrintTextOnCardFront (ID Secreto / SID)',
+        addr: sidMod.hookAddr,
+        fileOffset: sidMod.hookFileOffset,
+        bytes: sidMod.hookBytes,
+      });
+    } else {
+      warnings.push(
+        'No se localizó TrainerCard_PrintTextOnCardFront en esta ROM; se omitió el módulo opcional de ID Secreto.'
+      );
+    }
+  }
+
   if (freeSpaceFileOff + injectedPayloadBytes.length > romCopy.length) {
     throw new Error(
       `El payload combinado (${injectedPayloadBytes.length} bytes) excede el tamaño de la ROM en ${formatHex(freeSpaceAddr)}.`
@@ -2429,7 +2457,9 @@ function buildPatchedRubyBinary(
   }
 
   // Write payload + all hook trampolines into ROM copy
-  romCopy.set(injectedPayloadBytes, freeSpaceFileOff);
+  if (injectedPayloadBytes.length > 0) {
+    romCopy.set(injectedPayloadBytes, freeSpaceFileOff);
+  }
   for (const h of hooks) {
     if (h.fileOffset < 0 || h.fileOffset + h.bytes.length > romCopy.length) {
       throw new Error(`Offset de hook fuera de rango: ${h.name} (${formatHex(h.addr)})`);
@@ -2446,14 +2476,15 @@ function buildPatchedRubyBinary(
   const cleanBaseName = analysis.header.fileName.replace(/\.gba$/i, '');
   const hasRepelHook = hooks.some((h) => h.name.startsWith('UpdateRepelCounter'));
   const hasClockHook = hooks.some((h) => h.name.startsWith('CB2_StartWallClock'));
-  const featureSuffix = [
+  const hasSidHook = hooks.some((h) => h.name.startsWith('TrainerCard_PrintTextOnCardFront'));
+  const featureParts = [
     includeEvIvScreen ? 'EV_IV' : null,
     hasRepelHook ? 'REPEL' : null,
     hasClockHook ? 'RTC' : null,
-    includeEvIvScreen && !hasRepelHook && !hasClockHook ? 'v2' : null,
-  ]
-    .filter(Boolean)
-    .join('_') || 'PATCH';
+    hasSidHook ? 'SID' : null,
+    includeEvIvScreen && !hasRepelHook && !hasClockHook && !hasSidHook ? 'v2' : null,
+  ].filter(Boolean);
+  const featureSuffix = featureParts.length > 0 ? featureParts.join('_') : 'MOD';
   const outputFileName = `${cleanBaseName}_${featureSuffix}_${analysis.target}.gba`;
 
   return {

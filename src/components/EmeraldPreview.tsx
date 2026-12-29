@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { EmeraldTargetId } from '../lib/emeraldRomEngine';
 import { UiLang } from '../lib/i18n';
+import { drawTrainerCardPreview } from './trainerCardPreviewHelper';
 
-export type EmeraldPreviewView = 'window' | 'egg' | 'repel' | 'clock';
+export type EmeraldPreviewView = 'window' | 'egg' | 'repel' | 'clock' | 'card';
 
 interface EmeraldPreviewProps {
   target: EmeraldTargetId;
@@ -239,12 +240,14 @@ export const EmeraldPreview: React.FC<EmeraldPreviewProps> = ({
           egg: 'Huevo',
           repel: 'Repelente',
           clock: 'Reloj RTC',
+          card: 'Ficha SID',
         }
       : {
           window: 'EV-IV (A)',
           egg: 'Egg',
           repel: 'Repel',
           clock: 'RTC Clock',
+          card: 'Card SID',
         };
 
   useEffect(() => {
@@ -253,6 +256,11 @@ export const EmeraldPreview: React.FC<EmeraldPreviewProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.imageSmoothingEnabled = false;
+
+    if (view === 'card') {
+      drawTrainerCardPreview(ctx, 'emerald', isES);
+      return;
+    }
 
     if (view === 'repel') {
       // Hoenn Emerald Route 101 Overworld + Native Emerald Repel YES/NO Prompt
@@ -491,7 +499,8 @@ export const EmeraldPreview: React.FC<EmeraldPreviewProps> = ({
         ctx.fillStyle = '#A8B858';
         ctx.fillRect(rx + 7, rowY + 8, 148, 1);
       }
-      drawText(ctx, r.lbl, rx + 10, rowY, '#FFFFFF', '#636163', 7);
+      const lblCol = !isEgg && r.mod > 0 ? '#F02828' : !isEgg && r.mod < 0 ? '#2088F8' : '#FFFFFF';
+      drawText(ctx, r.lbl, rx + 10, rowY, lblCol, '#636163', 7);
       if (!isEgg && r.mod !== 0) {
         const signX = rx + 10 + r.lbl.length * 4.7 + 1;
         drawText(
@@ -555,20 +564,21 @@ export const EmeraldPreview: React.FC<EmeraldPreviewProps> = ({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
         {(
           [
             ['window', tabLabels.window],
             ['egg', tabLabels.egg],
             ['repel', tabLabels.repel],
             ['clock', tabLabels.clock],
+            ['card', tabLabels.card],
           ] as Array<[EmeraldPreviewView, string]>
-        ).map(([id, label]) => (
+        ).map(([id, label], idx) => (
           <button
             key={id}
             type="button"
             onClick={() => setView(id)}
-            className={`px-2 py-2 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
+            className={`${idx === 4 ? 'col-span-2 sm:col-span-1 ' : ''}px-2 py-2 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
               view === id
                 ? 'bg-[#059669] border-[#059669] text-white'
                 : 'bg-[#121720] border-[#252E3E] text-[#9BA8BE] hover:text-white'
