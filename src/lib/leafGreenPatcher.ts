@@ -426,8 +426,7 @@ export function buildLeafGreenPatch(
   const SP_MONPTR = 0x2c;
   const SP_WINA = 0x30;
   const SP_WINB = 0x34;
-  const SP_EVTOT = 0x38;
-  const SP_IVTOT = 0x3c;
+  const SP_SPECIES = 0x38;
   const SP_NATURE = 0x40;
   const SP_ISEGG = 0x44;
   const SP_HPBITS = 0x48; // low byte = typeBits, high byte = powBits
@@ -1438,10 +1437,15 @@ export function buildLeafGreenPatch(
   a.bl('DivMod');
   a.strSp(1, SP_NATURE); // remainder (0..24)
 
-  // Zero totals & HP bit accumulators
+  // Query species = GetMonData(monPtr, MON_DATA_SPECIES = 11, 0) for gBaseStats lookup
+  a.ldrSp(0, SP_MONPTR);
+  a.movImm(1, 11);
+  a.movImm(2, 0);
+  a.callRom(sym.getMonData);
+  a.strSp(0, SP_SPECIES);
+
+  // Zero HP bit accumulator
   a.movImm(0, 0);
-  a.strSp(0, SP_EVTOT);
-  a.strSp(0, SP_IVTOT);
   a.strSp(0, SP_HPBITS);
 
   // Print portrait bottom FEL:XX% (normal Mon) or PASOS:XXXX (Egg) inside WinC beside Poké Ball
@@ -1493,12 +1497,12 @@ export function buildLeafGreenPatch(
 
   a.label('PortraitInfoDone');
 
-  // Draw Window A Header: slate pill badge at y=5..14 (textY=2), EV / IV / TOTAL dark on yellow stripes
+  // Draw Window A Header: slate pill badge at y=5..14 (textY=2), BS / EV / IV dark on yellow stripes
   a.ldrSp(0, SP_ISEGG);
   a.cmpImm(0, 0);
   a.bne('HeaderEgg');
 
-  // Normal header: [ESTAD./STAT] badge + EV + IV + TOTAL
+  // Normal header: [ESTAD./STAT] badge + BS + EV + IV
   a.ldrSp(0, SP_WINA);
   a.movImm(1, 4); // slate pill (x=4..37, w=34)
   a.ldrLit(2, (5 << 8) | 4);
@@ -1514,24 +1518,24 @@ export function buildLeafGreenPatch(
   a.ldrSp(0, SP_WINA);
   a.ldrLit(1, (2 << 8) | 51);
   a.ldrLabel(2, 'ColDarkYellow');
-  a.ldrLabel(3, 'StrHdrEv');
+  a.ldrLabel(3, 'StrHdrBs');
   a.bl('DrawStr');
 
   a.ldrSp(0, SP_WINA);
   a.ldrLit(1, (2 << 8) | 76);
   a.ldrLabel(2, 'ColDarkYellow');
-  a.ldrLabel(3, 'StrHdrIv');
+  a.ldrLabel(3, 'StrHdrEv');
   a.bl('DrawStr');
 
   a.ldrSp(0, SP_WINA);
-  a.ldrLit(1, (2 << 8) | 92);
+  a.ldrLit(1, (2 << 8) | 101);
   a.ldrLabel(2, 'ColDarkYellow');
-  a.ldrLabel(3, 'StrHdrTotal');
+  a.ldrLabel(3, 'StrHdrIv');
   a.bl('DrawStr');
   a.b('HeaderDone');
 
   a.label('HeaderEgg');
-  // Egg header: [HUEVO/EGG] badge + CICL/CYC. + IV + TOTAL
+  // Egg header: [HUEVO/EGG] badge + BS + CICL./CYC. + IV
   a.ldrSp(0, SP_WINA);
   a.movImm(1, 4);
   a.ldrLit(2, (5 << 8) | 4);
@@ -1545,21 +1549,21 @@ export function buildLeafGreenPatch(
   a.bl('DrawStr');
 
   a.ldrSp(0, SP_WINA);
-  a.ldrLit(1, (2 << 8) | 46);
+  a.ldrLit(1, (2 << 8) | 51);
+  a.ldrLabel(2, 'ColDarkYellow');
+  a.ldrLabel(3, 'StrHdrBs');
+  a.bl('DrawStr');
+
+  a.ldrSp(0, SP_WINA);
+  a.ldrLit(1, (2 << 8) | 71);
   a.ldrLabel(2, 'ColDarkYellow');
   a.ldrLabel(3, 'StrEggCyclesHdr');
   a.bl('DrawStr');
 
   a.ldrSp(0, SP_WINA);
-  a.ldrLit(1, (2 << 8) | 76);
+  a.ldrLit(1, (2 << 8) | 101);
   a.ldrLabel(2, 'ColDarkYellow');
   a.ldrLabel(3, 'StrHdrIv');
-  a.bl('DrawStr');
-
-  a.ldrSp(0, SP_WINA);
-  a.ldrLit(1, (2 << 8) | 92);
-  a.ldrLabel(2, 'ColDarkYellow');
-  a.ldrLabel(3, 'StrHdrTotal');
   a.bl('DrawStr');
 
   a.label('HeaderDone');
@@ -1568,9 +1572,9 @@ export function buildLeafGreenPatch(
   // =========================================================================
   // 5. STAT LOOP (r4 = 0..5: HP, ATK, DEF, SPA, SPD, SPE)
   // Each row: slate pill (x=4..37, w=34), RED '+' / BLUE '-' (x=38/39),
-  //           EV cream box (x=45..67, w=23),
-  //           IV cream box (x=70..89, w=20, nature-colored),
-  //           TOTAL cream box (x=92..116, w=25, value = EV + IV)
+  //           BS cream box (x=45..67, w=23, real species base stat),
+  //           EV cream box (x=70..92, w=23),
+  //           IV cream box (x=95..116, w=22, nature-colored)
   // =========================================================================
   a.movImm(4, 0);
   a.label('StatLoop');
@@ -1639,28 +1643,69 @@ export function buildLeafGreenPatch(
   a.bl('DrawStr');
   a.label('StatNatSignDone');
 
-  // 3. Read EV = GetMonData(monPtr, EvFieldIds[r4], 0), accumulate total & keep in r7 for row TOTAL
+  // 3. Column 1 — BS (Base Stat from gBaseStats[species], stride 28): cream box (x=45..67, w=23)
+  a.movReg(2, 6);
+  a.addImm8(2, 3);
+  a.lslImm(2, 2, 8);
+  a.addImm8(2, 45);
+  a.ldrLit(3, (10 << 8) | 23);
+  a.ldrSp(0, SP_WINA);
+  a.movImm(1, 3);
+  a.bl('DrawRoundedBox');
+
+  if (options.censorEggIv) {
+    a.ldrSp(0, SP_ISEGG);
+    a.cmpImm(0, 0);
+    a.beq('PrintRealBs');
+
+    a.ldrSp(0, SP_WINA);
+    a.lslImm(1, 6, 8);
+    a.addImm8(1, 54);
+    a.ldrLabel(2, 'ColDark');
+    a.ldrLabel(3, 'StrQuestion');
+    a.bl('DrawStr');
+    a.b('BsPrintDone');
+  }
+
+  a.label('PrintRealBs');
+  a.ldrSp(0, SP_SPECIES);
+  a.movImm(1, 28);
+  a.mulReg(0, 1);
+  a.ldrLit(1, sym.gBaseStats);
+  a.addReg(0, 0, 1);
+  a.ldrLabel(2, 'BaseStatOffTable');
+  a.ldrbReg(2, 2, 4);
+  a.ldrbReg(1, 0, 2); // r1 = gBaseStats[species].baseStat
+  a.addRegSp(0, SP_STRBUF);
+  a.movImm(2, 1); // STR_CONV_MODE_RIGHT_ALIGN
+  a.movImm(3, 3); // 3 digits
+  a.callRom(sym.convertIntToDecimalString);
+
+  a.ldrSp(0, SP_WINA);
+  a.lslImm(1, 6, 8);
+  a.addImm8(1, 49);
+  a.ldrLabel(2, 'ColDark');
+  a.addRegSp(3, SP_STRBUF);
+  a.bl('DrawStr');
+
+  a.label('BsPrintDone');
+
+  // 4. Column 2 — EV = GetMonData(monPtr, EvFieldIds[r4], 0): cream box (x=70..92, w=23)
+  a.ldrSp(0, SP_ISEGG);
+  a.cmpImm(0, 0);
+  a.bne('SkipEvPrint');
+
   a.ldrLabel(0, 'EvFieldIds');
   a.ldrbReg(1, 0, 4);
   a.ldrSp(0, SP_MONPTR);
   a.movImm(2, 0);
   a.callRom(sym.getMonData);
   a.movReg(5, 0); // r5 = EV value
-  a.movReg(7, 0); // r7 = EV value (preserved across IV query for EV + IV column!)
-
-  a.ldrSp(1, SP_EVTOT);
-  a.addReg(1, 1, 5);
-  a.strSp(1, SP_EVTOT);
-
-  // If NOT Egg: draw EV cream box (x=45, y=r6+3, w=23, h=10) & print right-aligned EV at x=49
-  a.ldrSp(0, SP_ISEGG);
-  a.cmpImm(0, 0);
-  a.bne('SkipEvPrint');
 
   a.movReg(2, 6);
   a.addImm8(2, 3);
   a.lslImm(2, 2, 8);
-  a.addImm8(2, 45);
+  a.addImm8(2, 70);
   a.ldrLit(3, (10 << 8) | 23);
   a.ldrSp(0, SP_WINA);
   a.movImm(1, 3); // cream box
@@ -1674,24 +1719,20 @@ export function buildLeafGreenPatch(
 
   a.ldrSp(0, SP_WINA);
   a.lslImm(1, 6, 8);
-  a.addImm8(1, 49);
+  a.addImm8(1, 74);
   a.ldrLabel(2, 'ColDark');
   a.addRegSp(3, SP_STRBUF);
   a.bl('DrawStr');
 
   a.label('SkipEvPrint');
 
-  // 4. Read IV = GetMonData(monPtr, IvFieldIds[r4], 0) & accumulate total + HP bits
+  // 5. Column 3 — IV = GetMonData(monPtr, IvFieldIds[r4], 0) & accumulate HP bits
   a.ldrLabel(0, 'IvFieldIds');
   a.ldrbReg(1, 0, 4);
   a.ldrSp(0, SP_MONPTR);
   a.movImm(2, 0);
   a.callRom(sym.getMonData);
   a.movReg(5, 0); // r5 = IV value (0..31)
-
-  a.ldrSp(1, SP_IVTOT);
-  a.addReg(1, 1, 5);
-  a.strSp(1, SP_IVTOT);
 
   // Accumulate Hidden Power LSB bits using HpBitShiftTable[r4]
   a.ldrLabel(0, 'HpBitShiftTable');
@@ -1710,26 +1751,17 @@ export function buildLeafGreenPatch(
   a.orrReg(3, 0);
   a.strSp(3, SP_HPBITS);
 
-  // 5. Draw IV cream box (x=70, y=r6+3, w=20, h=10) & TOTAL cream box (x=92, y=r6+3, w=25, h=10)
+  // Draw IV cream box (x=95..116, y=r6+3, w=22, h=10)
   a.movReg(2, 6);
   a.addImm8(2, 3);
   a.lslImm(2, 2, 8);
-  a.addImm8(2, 70);
-  a.ldrLit(3, (10 << 8) | 20);
+  a.addImm8(2, 95);
+  a.ldrLit(3, (10 << 8) | 22);
   a.ldrSp(0, SP_WINA);
   a.movImm(1, 3);
   a.bl('DrawRoundedBox');
 
-  a.movReg(2, 6);
-  a.addImm8(2, 3);
-  a.lslImm(2, 2, 8);
-  a.addImm8(2, 92);
-  a.ldrLit(3, (10 << 8) | 25);
-  a.ldrSp(0, SP_WINA);
-  a.movImm(1, 3);
-  a.bl('DrawRoundedBox');
-
-  // 6. Print IV & Row TOTAL (EV + IV) — or '?' if Egg and censorEggIv is enabled
+  // Print IV — or '?' if Egg and censorEggIv is enabled
   if (options.censorEggIv) {
     a.ldrSp(0, SP_ISEGG);
     a.cmpImm(0, 0);
@@ -1737,14 +1769,7 @@ export function buildLeafGreenPatch(
 
     a.ldrSp(0, SP_WINA);
     a.lslImm(1, 6, 8);
-    a.addImm8(1, 78);
-    a.ldrLabel(2, 'ColDark');
-    a.ldrLabel(3, 'StrQuestion');
-    a.bl('DrawStr');
-
-    a.ldrSp(0, SP_WINA);
-    a.lslImm(1, 6, 8);
-    a.addImm8(1, 102);
+    a.addImm8(1, 104);
     a.ldrLabel(2, 'ColDark');
     a.ldrLabel(3, 'StrQuestion');
     a.bl('DrawStr');
@@ -1783,21 +1808,7 @@ export function buildLeafGreenPatch(
   a.movReg(2, 3);
   a.ldrSp(0, SP_WINA);
   a.lslImm(1, 6, 8);
-  a.addImm8(1, 75);
-  a.addRegSp(3, SP_STRBUF);
-  a.bl('DrawStr');
-
-  // Print Row TOTAL = EV (r7) + IV (r5), right-aligned 3 digits at x=97
-  a.addRegSp(0, SP_STRBUF);
-  a.addReg(1, 7, 5); // r1 = EV + IV
-  a.movImm(2, 1);    // RIGHT_ALIGN
-  a.movImm(3, 3);    // 3 digits
-  a.callRom(sym.convertIntToDecimalString);
-
-  a.ldrSp(0, SP_WINA);
-  a.lslImm(1, 6, 8);
-  a.addImm8(1, 97);
-  a.ldrLabel(2, 'ColDark');
+  a.addImm8(1, 101);
   a.addRegSp(3, SP_STRBUF);
   a.bl('DrawStr');
 
@@ -1811,7 +1822,7 @@ export function buildLeafGreenPatch(
   a.flushPool(true);
 
   // =========================================================================
-  // 6. EGG CYCLES BOX IN WINDOW A EV COLUMN (Row 0: x=45..67, y=16..25)
+  // 6. EGG CYCLES BOX IN WINDOW A MIDDLE COLUMN (Row 0: x=70..92, y=16..25)
   // =========================================================================
   a.ldrSp(0, SP_ISEGG);
   a.cmpImm(0, 0);
@@ -1819,7 +1830,7 @@ export function buildLeafGreenPatch(
 
   a.ldrSp(0, SP_WINA);
   a.movImm(1, 3);
-  a.ldrLit(2, (16 << 8) | 45);
+  a.ldrLit(2, (16 << 8) | 70);
   a.ldrLit(3, (10 << 8) | 23);
   a.bl('DrawRoundedBox');
 
@@ -1830,7 +1841,7 @@ export function buildLeafGreenPatch(
   a.callRom(sym.convertIntToDecimalString);
 
   a.ldrSp(0, SP_WINA);
-  a.ldrLit(1, (13 << 8) | 49);
+  a.ldrLit(1, (13 << 8) | 74);
   a.ldrLabel(2, 'ColBlue');
   a.addRegSp(3, SP_STRBUF);
   a.bl('DrawStr');
@@ -1839,138 +1850,49 @@ export function buildLeafGreenPatch(
 
   // =========================================================================
   // 7. WINDOW B: FULL-WIDTH YELLOW-STRIPED BOTTOM PANEL (240x56 px)
-  // Left half (x=6..129):
-  //   [DATOS] -> cream card with [NAT]:<Nature> and [PO]:<Type> <Pow>
-  //   [VERSIÓN] -> cream card with "ESTADO: BETA VER.: 2.3"
-  // Right half (x=118..236):
-  //   [TOTAL] -> cream bar with "<evTot>/510  <ivTot>/186  <evTot+ivTot>"
-  //   Bottom-right cream pill: (B) SALIR / EXIT
+  // Clean 2-column layout (bottom totals bar removed):
+  //   Left  (x=6..115,   y=4..48): [DATOS] card with [NAT]:<Nature> and [PO]:<Type> <Pow>
+  //   Right (x=120..236, y=4..28): [VERSIÓN] bar with "ESTADO: BETA VER.: 2.3"
+  //   Right (x=175..236, y=35..48): (B) SALIR / EXIT pill
   // =========================================================================
   a.label('DrawWindowB');
 
-  // --- A. RIGHT TOP: [TOTAL] pill (x=114..143, y=2..11) + Cream bar (x=144..237, y=2..11) ---
+  // --- A. LEFT: [DATOS] pill (y=4..13) + Spacious Cream card (y=14..48) ---
   a.ldrSp(0, SP_WINB);
   a.movImm(1, 4);
-  a.ldrLit(2, (2 << 8) | 114);
-  a.ldrLit(3, (10 << 8) | 30);
-  a.bl('DrawPillBadge');
-
-  a.ldrSp(0, SP_WINB);
-  a.ldrLit(1, (0 << 8) | 117);
-  a.ldrLabel(2, 'ColBadgeWhite');
-  a.ldrLabel(3, 'StrHdrTotal');
-  a.bl('DrawStr');
-
-  a.ldrSp(0, SP_WINB);
-  a.movImm(1, 3);
-  a.ldrLit(2, (2 << 8) | 144);
-  a.ldrLit(3, (10 << 8) | 94);
-  a.bl('DrawRoundedBox');
-
-  // EV Total: "<evTot>/510" at (x=146, y=0)
-  a.addRegSp(0, SP_STRBUF);
-  a.ldrSp(1, SP_EVTOT);
-  a.movImm(2, 0); // LEFT_ALIGN
-  a.movImm(3, 3);
-  a.callRom(sym.convertIntToDecimalString);
-  a.ldrLabel(1, 'StrSlash510');
-  a.bl('AppendStr');
-
-  a.ldrSp(0, SP_WINB);
-  a.ldrLit(1, (0 << 8) | 146);
-  a.ldrLabel(2, 'ColDark');
-  a.addRegSp(3, SP_STRBUF);
-  a.bl('DrawStr');
-
-  // IV Total ("<ivTot>/186") & Grand Total ("<evTot+ivTot>") — or "???" if censored Egg
-  if (options.censorEggIv) {
-    a.ldrSp(1, SP_ISEGG);
-    a.cmpImm(1, 0);
-    a.beq('WinBRealTotals');
-
-    a.ldrSp(0, SP_WINB);
-    a.ldrLit(1, (0 << 8) | 192);
-    a.ldrLabel(2, 'ColDark');
-    a.ldrLabel(3, 'StrTripleQ');
-    a.bl('DrawStr');
-
-    a.ldrSp(0, SP_WINB);
-    a.ldrLit(1, (0 << 8) | 221);
-    a.ldrLabel(2, 'ColDark');
-    a.ldrLabel(3, 'StrTripleQ');
-    a.bl('DrawStr');
-    a.b('WinBDrawDatos');
-  }
-
-  a.label('WinBRealTotals');
-  a.addRegSp(0, SP_STRBUF);
-  a.ldrSp(1, SP_IVTOT);
-  a.movImm(2, 0); // LEFT_ALIGN
-  a.movImm(3, 3);
-  a.callRom(sym.convertIntToDecimalString);
-  a.ldrLabel(1, 'StrSlash186');
-  a.bl('AppendStr');
-
-  a.ldrSp(0, SP_WINB);
-  a.ldrLit(1, (0 << 8) | 184);
-  a.ldrLabel(2, 'ColDark');
-  a.addRegSp(3, SP_STRBUF);
-  a.bl('DrawStr');
-
-  // Grand Total = evTot + ivTot, right-aligned 3 digits at (x=221, y=0)
-  a.addRegSp(0, SP_STRBUF);
-  a.ldrSp(1, SP_EVTOT);
-  a.ldrSp(2, SP_IVTOT);
-  a.addReg(1, 1, 2);
-  a.movImm(2, 1); // RIGHT_ALIGN
-  a.movImm(3, 3);
-  a.callRom(sym.convertIntToDecimalString);
-
-  a.ldrSp(0, SP_WINB);
-  a.ldrLit(1, (0 << 8) | 221);
-  a.ldrLabel(2, 'ColDark');
-  a.addRegSp(3, SP_STRBUF);
-  a.bl('DrawStr');
-
-  a.flushPool(true);
-
-  // --- B. LEFT TOP: [DATOS] pill + Cream card ([NAT] & [PO]) [x=6..110, y=2..31] ---
-  a.label('WinBDrawDatos');
-  a.ldrSp(0, SP_WINB);
-  a.movImm(1, 4);
-  a.ldrLit(2, (2 << 8) | 6);
+  a.ldrLit(2, (4 << 8) | 6);
   a.ldrLit(3, (10 << 8) | 34);
   a.bl('DrawPillBadge');
 
   a.ldrSp(0, SP_WINB);
-  a.ldrLit(1, (0 << 8) | (isES ? 10 : 13));
+  a.ldrLit(1, (1 << 8) | (isES ? 10 : 13));
   a.ldrLabel(2, 'ColBadgeWhite');
   a.ldrLabel(3, 'StrDatosBadge');
   a.bl('DrawStr');
 
-  // Cream card for NAT + PO (x=6..110, y=12..31, h=20)
+  // Cream card for NAT + PO (x=6..115, y=14..48, h=35)
   a.ldrSp(0, SP_WINB);
   a.movImm(1, 3);
-  a.ldrLit(2, (12 << 8) | 6);
-  a.ldrLit(3, (20 << 8) | 105);
+  a.ldrLit(2, (14 << 8) | 6);
+  a.ldrLit(3, (35 << 8) | 110);
   a.bl('DrawRoundedBox');
 
-  // Subtle 1px cream-shadow divider between NAT and PO (y=22, x=9..107)
+  // Subtle 1px cream-shadow divider between NAT and PO (y=31, x=9..112)
   a.ldrSp(0, SP_WINB);
   a.movImm(1, 8);
-  a.ldrLit(2, (22 << 8) | 9);
-  a.ldrLit(3, (1 << 8) | 99);
+  a.ldrLit(2, (31 << 8) | 9);
+  a.ldrLit(3, (1 << 8) | 104);
   a.bl('FillRect');
 
-  // Row 1 inside DATOS: [NAT] pill (y=13..21) + ": <Nature>"
+  // Row 1 inside DATOS: [NAT] pill (y=18..27) + ": <Nature>"
   a.ldrSp(0, SP_WINB);
   a.movImm(1, 4);
-  a.ldrLit(2, (13 << 8) | 8);
-  a.ldrLit(3, (9 << 8) | 24);
+  a.ldrLit(2, (18 << 8) | 9);
+  a.ldrLit(3, (10 << 8) | 24);
   a.bl('DrawPillBadge');
 
   a.ldrSp(0, SP_WINB);
-  a.ldrLit(1, (10 << 8) | 13);
+  a.ldrLit(1, (15 << 8) | 14);
   a.ldrLabel(2, 'ColBadgeWhite');
   a.ldrLabel(3, 'StrNatBadge');
   a.bl('DrawStr');
@@ -1995,20 +1917,20 @@ export function buildLeafGreenPatch(
 
   a.label('WinBPrintNat');
   a.ldrSp(0, SP_WINB);
-  a.ldrLit(1, (10 << 8) | 33);
+  a.ldrLit(1, (15 << 8) | 34);
   a.ldrLabel(2, 'ColDark');
   a.addRegSp(3, SP_STRBUF);
   a.bl('DrawStr');
 
-  // Row 2 inside DATOS: [PO/HP] pill (y=23..31) + ": <Type> <Pow>"
+  // Row 2 inside DATOS: [PO/HP] pill (y=35..44) + ": <Type> <Pow>"
   a.ldrSp(0, SP_WINB);
   a.movImm(1, 4);
-  a.ldrLit(2, (23 << 8) | 8);
-  a.ldrLit(3, (9 << 8) | 24);
+  a.ldrLit(2, (35 << 8) | 9);
+  a.ldrLit(3, (10 << 8) | 24);
   a.bl('DrawPillBadge');
 
   a.ldrSp(0, SP_WINB);
-  a.ldrLit(1, (20 << 8) | 15);
+  a.ldrLit(1, (32 << 8) | 16);
   a.ldrLabel(2, 'ColBadgeWhite');
   a.ldrLabel(3, 'StrHpBadge');
   a.bl('DrawStr');
@@ -2064,72 +1986,72 @@ export function buildLeafGreenPatch(
 
   a.label('WinBPrintHp');
   a.ldrSp(0, SP_WINB);
-  a.ldrLit(1, (20 << 8) | 33);
+  a.ldrLit(1, (32 << 8) | 34);
   a.ldrLabel(2, 'ColDark');
   a.addRegSp(3, SP_STRBUF);
   a.bl('DrawStr');
 
   a.flushPool(true);
 
-  // --- C. LEFT BOTTOM: [VERSIÓN] pill (y=32..41) + Cream card ("ESTADO: BETA VER.: 2.3") ---
+  // --- B. RIGHT TOP: [VERSIÓN] pill (y=4..13) + Cream bar (y=14..28) ---
   a.ldrSp(0, SP_WINB);
   a.movImm(1, 4);
-  a.ldrLit(2, (32 << 8) | 6);
+  a.ldrLit(2, (4 << 8) | 120);
   a.ldrLit(3, (10 << 8) | 42);
   a.bl('DrawPillBadge');
 
   a.ldrSp(0, SP_WINB);
-  a.ldrLit(1, (30 << 8) | 10);
+  a.ldrLit(1, (2 << 8) | 124);
   a.ldrLabel(2, 'ColBadgeWhite');
   a.ldrLabel(3, 'StrVersionBadge');
   a.bl('DrawStr');
 
   a.ldrSp(0, SP_WINB);
   a.movImm(1, 3);
-  a.ldrLit(2, (41 << 8) | 6);
-  a.ldrLit(3, (11 << 8) | 124);
+  a.ldrLit(2, (14 << 8) | 120);
+  a.ldrLit(3, (15 << 8) | 117);
   a.bl('DrawRoundedBox');
 
   a.ldrSp(0, SP_WINB);
-  a.ldrLit(1, (39 << 8) | 10);
+  a.ldrLit(1, (15 << 8) | 124);
   a.ldrLabel(2, 'ColDark');
   a.ldrLabel(3, 'StrVersionStatus');
   a.bl('DrawStr');
 
-  // --- D. RIGHT BOTTOM: Cream pill + Red circle (B) + SALIR / EXIT [x=176..236, y=39..51] ---
+  // --- C. RIGHT BOTTOM: Cream pill + Red circle (B) + SALIR / EXIT [x=175..236, y=35..48] ---
   a.ldrSp(0, SP_WINB);
   a.movImm(1, 3);
-  a.ldrLit(2, (39 << 8) | 176);
-  a.ldrLit(3, (13 << 8) | 61);
+  a.ldrLit(2, (35 << 8) | 175);
+  a.ldrLit(3, (14 << 8) | 62);
   a.bl('DrawRoundedBox');
 
-  const bCircleX = isES ? 186 : 190;
+  const bCircleX = isES ? 185 : 189;
   a.ldrSp(0, SP_WINB);
   a.movImm(1, 9); // Palette 14 color 9 = #E70808 crisp red
-  a.ldrLit(2, (40 << 8) | (bCircleX + 3));
+  a.ldrLit(2, (36 << 8) | (bCircleX + 3));
   a.ldrLit(3, (11 << 8) | 5);
   a.bl('FillRect');
 
   a.ldrSp(0, SP_WINB);
   a.movImm(1, 9);
-  a.ldrLit(2, (41 << 8) | (bCircleX + 1));
+  a.ldrLit(2, (37 << 8) | (bCircleX + 1));
   a.ldrLit(3, (9 << 8) | 9);
   a.bl('FillRect');
 
   a.ldrSp(0, SP_WINB);
   a.movImm(1, 9);
-  a.ldrLit(2, (43 << 8) | bCircleX);
+  a.ldrLit(2, (39 << 8) | bCircleX);
   a.ldrLit(3, (5 << 8) | 11);
   a.bl('FillRect');
 
   a.ldrSp(0, SP_WINB);
-  a.ldrLit(1, (38 << 8) | (bCircleX + 3));
+  a.ldrLit(1, (34 << 8) | (bCircleX + 3));
   a.ldrLabel(2, 'ColWhiteNoShadow');
   a.ldrLabel(3, 'StrLetterB');
   a.bl('DrawStr');
 
   a.ldrSp(0, SP_WINB);
-  a.ldrLit(1, (38 << 8) | (bCircleX + 14));
+  a.ldrLit(1, (34 << 8) | (bCircleX + 14));
   a.ldrLabel(2, 'ColDark');
   a.ldrLabel(3, 'StrBackHint');
   a.bl('DrawStr');
@@ -2289,6 +2211,10 @@ export function buildLeafGreenPatch(
   a.emitBytes([0, 1, 2, 0]);
 
   // Display order tables: [HP, ATK, DEF, SPA, SPD, SPE]
+  a.label('BaseStatOffTable');
+  // struct BaseStats offsets: baseHP=0, baseAttack=1, baseDefense=2, baseSpeed=3, baseSpAttack=4, baseSpDefense=5
+  a.emitBytes([0, 1, 2, 4, 5, 3, 0, 0]);
+
   a.label('EvFieldIds');
   a.emitBytes([26, 27, 28, 30, 31, 29, 0, 0]);
 
@@ -2331,12 +2257,12 @@ export function buildLeafGreenPatch(
 
   a.label('StrHdrStat');
   a.emitBytes(encodeGen3Str(isES ? 'ESTAD.' : 'STAT'));
+  a.label('StrHdrBs');
+  a.emitBytes(encodeGen3Str('BS'));
   a.label('StrHdrEv');
   a.emitBytes(encodeGen3Str('EV'));
   a.label('StrHdrIv');
   a.emitBytes(encodeGen3Str('IV'));
-  a.label('StrHdrTotal');
-  a.emitBytes(encodeGen3Str('TOTAL'));
 
   a.label('StrEggTitle');
   a.emitBytes(encodeGen3Str(isES ? 'HUEVO' : 'EGG'));
@@ -2357,10 +2283,6 @@ export function buildLeafGreenPatch(
 
   a.label('StrColon');
   a.emitBytes(encodeGen3Str(':'));
-  a.label('StrSlash510');
-  a.emitBytes(encodeGen3Str('/510'));
-  a.label('StrSlash186');
-  a.emitBytes(encodeGen3Str('/186'));
   a.label('StrNatBadge');
   a.emitBytes(encodeGen3Str('NAT'));
   a.label('StrHpBadge');
