@@ -2499,6 +2499,8 @@ function buildPatchedRubyBinary(
     .label('oei_section3')
     .ldrLiteral(0, (104 << 8) | 11).ldrLiteral(1, (9 << 8) | 51).bl('draw_gold_tab')
     .ldrLiteral(0, (105 << 8) | 16).ldrLiteral(1, (C_MSHD << 8) | C_WHITE).ldrLabel(2, 'str_TOTALS_TAB').bl('draw_str')
+    // Version status badge in free header strip right-aligned above the totals card
+    .ldrLiteral(0, (105 << 8) | 97).ldrLiteral(1, (C_DARK << 8) | C_WHITE).ldrLabel(2, 'str_VERSION_STATUS').bl('draw_str')
 
     // Rounded mint container (x=6..155, y=113..133, w=150, h=21)
     .ldrLiteral(0, (113 << 8) | 6).ldrLiteral(1, (21 << 8) | 150).movImm(2, C_MINT).bl('draw_rounded_box')
@@ -2604,6 +2606,7 @@ function buildPatchedRubyBinary(
   asm.addData('str_TOT_IV', encodeGen3(profile.totalIvLabel));
   asm.addData('str_EXIT_WORD', encodeGen3(profile.exitWord));
   asm.addData('str_QMARK', encodeGen3('?'));
+  asm.addData('str_VERSION_STATUS', encodeGen3('BETA VER. 2.3'));
 
   profile.statLabels.forEach((lbl, idx) => {
     asm.addData(`str_stat_${idx}`, encodeGen3(lbl));

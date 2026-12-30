@@ -2164,6 +2164,8 @@ export function patchEmeraldRom(
 
   a.movReg(0, 4); a.ldrLit(1, (106 << 8) | 11); a.ldrLit(2, (9 << 8) | 51); a.bl('DrawGoldTab');
   a.movReg(0, 4); a.ldrLit(1, (107 << 8) | 16); a.ldrLit(2, (C_SHD << 8) | C_WHITE); a.ldrLabel(3, 'StrTotalsTab'); a.bl('DrawStr');
+  // Version status badge in free header strip right-aligned above the totals card
+  a.movReg(0, 4); a.ldrLit(1, (107 << 8) | 97); a.ldrLit(2, (C_SHD << 8) | C_WHITE); a.ldrLabel(3, 'StrVersionStatus'); a.bl('DrawStr');
 
   // Olive rounded container (x=6..155, y=115..136, w=150, h=22)
   a.movReg(0, 4); a.movImm(1, C_OLIVE); a.ldrLit(2, (115 << 8) | 6); a.ldrLit(3, (22 << 8) | 150); a.bl('DrawRoundedBox');
@@ -2354,8 +2356,9 @@ export function patchEmeraldRom(
   a.label('StrTotBs');     a.emitBytes(encodeGen3Str('TOTAL BS'));
   a.label('StrTotIv');     a.emitBytes(encodeGen3Str('TOTAL IV:'));
   a.label('StrTotEv');     a.emitBytes(encodeGen3Str('TOTAL EV:'));
-  a.label('StrExitWord');  a.emitBytes(encodeGen3Str(isSpanish ? 'SALIR' : 'EXIT'));
-  a.label('StrQmark');     a.emitBytes(encodeGen3Str('?'));
+  a.label('StrExitWord');      a.emitBytes(encodeGen3Str(isSpanish ? 'SALIR' : 'EXIT'));
+  a.label('StrQmark');         a.emitBytes(encodeGen3Str('?'));
+  a.label('StrVersionStatus'); a.emitBytes(encodeGen3Str('BETA VER. 2.3'));
 
   const evIvPayload = a.finalize();
   const promptSyncThumb = (a.getLabelAddr('PromptSyncHook') | 1) >>> 0;
