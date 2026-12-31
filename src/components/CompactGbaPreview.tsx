@@ -4,7 +4,7 @@ import { UI_COPY, UiLang } from '../lib/i18n';
 import { drawTrainerCardPreview } from './trainerCardPreviewHelper';
 import { useCustomPreviewImage } from './previewAssetHelper';
 
-export type NativePreviewView = 'page2' | 'window' | 'egg' | 'repel' | 'card';
+export type NativePreviewView = 'page2' | 'window' | 'egg' | 'repel' | 'clock' | 'card';
 
 interface CompactGbaPreviewProps {
   target: RubyTargetId;
@@ -150,9 +150,12 @@ export const CompactGbaPreview: React.FC<CompactGbaPreviewProps> = ({
   const isES = target === 'AXVS' || target === 'AXPS';
   const tabs = UI_COPY[uiLang].previewTabs;
 
-  // Automatically loads `public/previews/hoenn/{es|en}-{view}.png` if present,
+  const isSapphire = target === 'AXPS' || target === 'AXPE';
+  const editionFolder = isSapphire ? 'sapphire' : 'ruby';
+
+  // Automatically loads matching capture from `public/previews/{ruby|sapphire|hoenn}/` if present,
   // falling back cleanly to the live 240x160 pixel-art canvas otherwise.
-  const staticPreviewSrc = useCustomPreviewImage('hoenn', isES ? 'es' : 'en', view);
+  const staticPreviewSrc = useCustomPreviewImage('hoenn', isES ? 'es' : 'en', view, editionFolder);
 
   useEffect(() => {
     if (staticPreviewSrc) return;
@@ -163,8 +166,89 @@ export const CompactGbaPreview: React.FC<CompactGbaPreviewProps> = ({
     ctx.imageSmoothingEnabled = false;
 
     if (view === 'card') {
-      const cardTheme = target === 'AXPS' || target === 'AXPE' ? 'sapphire' : 'ruby';
+      const cardTheme = isSapphire ? 'sapphire' : 'ruby';
       drawTrainerCardPreview(ctx, cardTheme, isES);
+      return;
+    }
+
+    if (view === 'clock') {
+      // Ruby/Sapphire Bedroom Wall Clock Auto-Synced to Real RTC Time
+      ctx.fillStyle = isSapphire ? '#1E3A6E' : '#6E1E2B';
+      ctx.fillRect(0, 0, 240, 160);
+      ctx.fillStyle = isSapphire ? '#295092' : '#8C2939';
+      for (let y = 0; y < 160; y += 8) ctx.fillRect(0, y, 240, 4);
+
+      ctx.fillStyle = '#332B27';
+      ctx.beginPath();
+      ctx.arc(120, 70, 44, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#F8F8F8';
+      ctx.beginPath();
+      ctx.arc(120, 70, 39, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#303030';
+      for (let h = 0; h < 12; h++) {
+        const ang = (h * Math.PI) / 6;
+        const tx = Math.round(120 + Math.sin(ang) * 32);
+        const ty = Math.round(70 - Math.cos(ang) * 32);
+        ctx.fillRect(tx - 1, ty - 1, 3, 3);
+      }
+
+      const now = new Date();
+      const hrs = now.getHours() % 12;
+      const mins = now.getMinutes();
+      const isPm = now.getHours() >= 12;
+      const hrAng = ((hrs + mins / 60) * Math.PI) / 6;
+      const minAng = (mins * Math.PI) / 30;
+
+      ctx.strokeStyle = '#303030';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(120, 70);
+      ctx.lineTo(120 + Math.sin(hrAng) * 20, 70 - Math.cos(hrAng) * 20);
+      ctx.stroke();
+
+      ctx.strokeStyle = isSapphire ? '#2563EB' : '#D92D4B';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(120, 70);
+      ctx.lineTo(120 + Math.sin(minAng) * 30, 70 - Math.cos(minAng) * 30);
+      ctx.stroke();
+
+      ctx.fillStyle = '#D93838';
+      ctx.fillRect(118, 68, 4, 4);
+
+      ctx.fillStyle = isPm ? '#1E40AF' : '#B45309';
+      ctx.fillRect(104, 86, 32, 12);
+      drawText(ctx, isPm ? 'PM' : 'AM', 120, 88, '#FFFFFF', '#0F172A', 7, 'center');
+
+      ctx.fillStyle = '#332B27';
+      ctx.fillRect(8, 120, 224, 34);
+      ctx.fillStyle = '#F8F8F8';
+      ctx.fillRect(11, 123, 218, 28);
+      const hh = String(now.getHours()).padStart(2, '0');
+      const mm = String(mins).padStart(2, '0');
+      drawText(
+        ctx,
+        isES ? `RTC Auto-Sync: ${hh}:${mm} (${isPm ? 'PM' : 'AM'})` : `Auto-RTC Sync: ${hh}:${mm} (${isPm ? 'PM' : 'AM'})`,
+        120,
+        127,
+        isSapphire ? '#1D4ED8' : '#BE123C',
+        '#D0D0D0',
+        7,
+        'center'
+      );
+      drawText(
+        ctx,
+        isES ? 'Hora real del sistema precargada' : 'Real system time pre-loaded',
+        120,
+        139,
+        '#303030',
+        '#D0D0D0',
+        7,
+        'center'
+      );
       return;
     }
 
@@ -527,62 +611,32 @@ export const CompactGbaPreview: React.FC<CompactGbaPreviewProps> = ({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-        <button
-          type="button"
-          onClick={() => setView('page2')}
-          className={`px-2 py-2 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
-            view === 'page2'
-              ? 'bg-[#D92D4B] border-[#D92D4B] text-white'
-              : 'bg-[#121720] border-[#252E3E] text-[#9BA8BE] hover:text-white'
-          }`}
-        >
-          {tabs.page2}
-        </button>
-        <button
-          type="button"
-          onClick={() => setView('window')}
-          className={`px-2 py-2 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
-            view === 'window'
-              ? 'bg-[#D92D4B] border-[#D92D4B] text-white'
-              : 'bg-[#121720] border-[#252E3E] text-[#9BA8BE] hover:text-white'
-          }`}
-        >
-          {tabs.pokemon}
-        </button>
-        <button
-          type="button"
-          onClick={() => setView('egg')}
-          className={`px-2 py-2 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
-            view === 'egg'
-              ? 'bg-[#D92D4B] border-[#D92D4B] text-white'
-              : 'bg-[#121720] border-[#252E3E] text-[#9BA8BE] hover:text-white'
-          }`}
-        >
-          {tabs.egg}
-        </button>
-        <button
-          type="button"
-          onClick={() => setView('repel')}
-          className={`px-2 py-2 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
-            view === 'repel'
-              ? 'bg-[#D92D4B] border-[#D92D4B] text-white'
-              : 'bg-[#121720] border-[#252E3E] text-[#9BA8BE] hover:text-white'
-          }`}
-        >
-          {tabs.repel}
-        </button>
-        <button
-          type="button"
-          onClick={() => setView('card')}
-          className={`col-span-2 sm:col-span-1 px-2 py-2 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
-            view === 'card'
-              ? 'bg-[#D92D4B] border-[#D92D4B] text-white'
-              : 'bg-[#121720] border-[#252E3E] text-[#9BA8BE] hover:text-white'
-          }`}
-        >
-          {tabs.card}
-        </button>
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+        {(
+          [
+            ['page2', tabs.page2],
+            ['window', tabs.pokemon],
+            ['egg', tabs.egg],
+            ['repel', tabs.repel],
+            ['clock', tabs.clock],
+            ['card', tabs.card],
+          ] as Array<[NativePreviewView, string]>
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setView(id)}
+            className={`px-2 py-2 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
+              view === id
+                ? isSapphire
+                  ? 'bg-[#2563EB] border-[#2563EB] text-white'
+                  : 'bg-[#D92D4B] border-[#D92D4B] text-white'
+                : 'bg-[#121720] border-[#252E3E] text-[#9BA8BE] hover:text-white'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
       </div>
     </div>
   );

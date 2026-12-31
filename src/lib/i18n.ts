@@ -121,6 +121,7 @@ export interface UiCopy {
     pokemon: string;
     egg: string;
     repel: string;
+    clock: string;
     card: string;
   };
   errors: {
@@ -256,6 +257,7 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
       pokemon: 'Pokémon (A)',
       egg: 'Huevo (A)',
       repel: 'Repelente',
+      clock: 'Reloj RTC',
       card: 'Ficha SID',
     },
     errors: {
@@ -509,6 +511,7 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
       pokemon: 'Pokémon (A)',
       egg: 'Egg (A)',
       repel: 'Repel',
+      clock: 'RTC Clock',
       card: 'Card SID',
     },
     errors: {

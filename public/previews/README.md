@@ -1,34 +1,47 @@
 # Vistas previas del emulador (`public/previews/`)
 
-La aplicación busca automáticamente tus capturas reales del emulador GBA (formato **PNG**, resolución recomendada **240×160** o proporción **3:2**) dentro de esta carpeta usando rutas relativas compatibles con GitHub Pages.
+La aplicación **detecta automáticamente** todas las imágenes colocadas aquí tanto en desarrollo como al compilar para GitHub Pages (sin tocar nada de código).
 
-Si un archivo `.png` existe en la ruta correspondiente, se muestra tu captura real; si todavía no lo has subido, la app muestra automáticamente la vista previa simulada en `<canvas>` sin errores ni imágenes rotas.
+### Reglas automáticas
+- **Formatos aceptados:** `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.bmp` (en mayúsculas o minúsculas).
+- **Idioma:**
+  - Con prefijo `es-` / `en-` (ej. `es-page2.png`, `en-window.png`) se muestra solo en ese idioma.
+  - Sin prefijo (ej. `page2.png`, `pagina2.png`, `ev-iv.png`) funciona como captura general para ambos idiomas.
+- **Carpetas por región o por edición individual:**
+  - Puedes usar las carpetas compartidas **`hoenn/`**, **`emerald/`** y **`kanto/`**, o separarlas por juego (**`ruby/`**, **`sapphire/`**, **`emerald/`**, **`firered/`**, **`leafgreen/`**; también acepta nombres en español como `rubi/`, `zafiro/`, `esmeralda/`, `rojo-fuego/`, `verde-hoja/`).
+  - Si no existe una captura para una pestaña, la app muestra automáticamente la vista previa dibujada en `<canvas>`.
 
-## Estructura de carpetas y nombres exactos
+---
 
-### 1. Rubí y Zafiro — `public/previews/hoenn/`
-| Pestaña | Español (AXVS / AXPS) | Inglés (AXVE / AXPE) |
-|---|---|---|
-| Página 2 | `public/previews/hoenn/es-page2.png` | `public/previews/hoenn/en-page2.png` |
-| EV-IV (A) | `public/previews/hoenn/es-window.png` | `public/previews/hoenn/en-window.png` |
-| Huevo | `public/previews/hoenn/es-egg.png` | `public/previews/hoenn/en-egg.png` |
-| Repelente | `public/previews/hoenn/es-repel.png` | `public/previews/hoenn/en-repel.png` |
-| Ficha SID | `public/previews/hoenn/es-card.png` | `public/previews/hoenn/en-card.png` |
+## Estructura recomendada y nombres estándar
 
-### 2. Pokémon Esmeralda — `public/previews/emerald/`
-| Pestaña | Español (BPES) | Inglés (BPEE) |
-|---|---|---|
-| EV-IV (A) | `public/previews/emerald/es-window.png` | `public/previews/emerald/en-window.png` |
-| Huevo | `public/previews/emerald/es-egg.png` | `public/previews/emerald/en-egg.png` |
-| Repelente | `public/previews/emerald/es-repel.png` | `public/previews/emerald/en-repel.png` |
-| Reloj RTC | `public/previews/emerald/es-clock.png` | `public/previews/emerald/en-clock.png` |
-| Ficha SID | `public/previews/emerald/es-card.png` | `public/previews/emerald/en-card.png` |
+### 1. Rubí y Zafiro — `public/previews/hoenn/` *(o `ruby/` / `sapphire/`)*
+| Pestaña | Español (AXVS / AXPS) | Inglés (AXVE / AXPE) | Alias aceptados |
+|---|---|---|---|
+| Página 2 | `es-page2.png` | `en-page2.png` | `pagina2`, `pag2`, `pantalla2` |
+| Pokémon (A) | `es-window.png` | `en-window.png` | `ev-iv`, `eviv`, `pantalla`, `pokemon` |
+| Huevo (A) | `es-egg.png` | `en-egg.png` | `huevo` |
+| Repelente | `es-repel.png` | `en-repel.png` | `repelente` |
+| Reloj RTC | `es-clock.png` | `en-clock.png` | `reloj`, `rtc` |
+| Ficha SID | `es-card.png` | `en-card.png` | `ficha`, `sid`, `ficha-sid` |
 
-### 3. Verde Hoja y Rojo Fuego — `public/previews/kanto/`
-| Pestaña | Español (BPGS / BPRS) | Inglés (BPGE / BPRE) |
-|---|---|---|
-| Página 2 | `public/previews/kanto/es-page2.png` | `public/previews/kanto/en-page2.png` |
-| EV-IV (A) | `public/previews/kanto/es-window.png` | `public/previews/kanto/en-window.png` |
-| Huevo | `public/previews/kanto/es-egg.png` | `public/previews/kanto/en-egg.png` |
-| Repelente | `public/previews/kanto/es-repel.png` | `public/previews/kanto/en-repel.png` |
-| Ficha SID | `public/previews/kanto/es-card.png` | `public/previews/kanto/en-card.png` |
+### 2. Pokémon Esmeralda — `public/previews/emerald/` *(o `esmeralda/`)*
+| Pestaña | Español (BPES) | Inglés (BPEE) | Alias aceptados |
+|---|---|---|---|
+| Página 2 | `es-page2.png` | `en-page2.png` | `pagina2`, `pag2`, `pantalla2` |
+| Pokémon (A) | `es-window.png` | `en-window.png` | `ev-iv`, `eviv`, `pantalla`, `pokemon` |
+| Huevo (A) | `es-egg.png` | `en-egg.png` | `huevo` |
+| Repelente | `es-repel.png` | `en-repel.png` | `repelente` |
+| Reloj RTC | `es-clock.png` | `en-clock.png` | `reloj`, `rtc` |
+| Ficha SID | `es-card.png` | `en-card.png` | `ficha`, `sid`, `ficha-sid` |
+
+### 3. Rojo Fuego y Verde Hoja — `public/previews/kanto/` *(o `firered/` / `leafgreen/`)*
+| Pestaña | Español (BPRS / BPGS) | Inglés (BPRE / BPGE) | Alias aceptados |
+|---|---|---|---|
+| Página 2 | `es-page2.png` | `en-page2.png` | `pagina2`, `pag2`, `pantalla2` |
+| Pokémon (A) | `es-window.png` | `en-window.png` | `ev-iv`, `eviv`, `pantalla`, `pokemon` |
+| Huevo (A) | `es-egg.png` | `en-egg.png` | `huevo` |
+| Repelente | `es-repel.png` | `en-repel.png` | `repelente` |
+| Ficha SID | `es-card.png` | `en-card.png` | `ficha`, `sid`, `ficha-sid` |
+
+> **Nota para GitHub Pages:** Después de añadir o reemplazar imágenes en tu computador dentro de `public/previews/`, recuerda hacer `git add public/previews`, `git commit` y `git push` a la rama `main` para que GitHub Actions vuelva a compilar la web con tus nuevas capturas.

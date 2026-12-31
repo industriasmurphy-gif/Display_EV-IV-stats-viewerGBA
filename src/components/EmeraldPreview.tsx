@@ -1,10 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { EmeraldTargetId } from '../lib/emeraldRomEngine';
-import { UiLang } from '../lib/i18n';
+import { UI_COPY, UiLang } from '../lib/i18n';
 import { drawTrainerCardPreview } from './trainerCardPreviewHelper';
 import { useCustomPreviewImage } from './previewAssetHelper';
 
-export type EmeraldPreviewView = 'window' | 'egg' | 'repel' | 'clock' | 'card';
+export type EmeraldPreviewView = 'page2' | 'window' | 'egg' | 'repel' | 'clock' | 'card';
 
 interface EmeraldPreviewProps {
   target: EmeraldTargetId;
@@ -234,24 +234,8 @@ export const EmeraldPreview: React.FC<EmeraldPreviewProps> = ({
   const [view, setView] = useState<EmeraldPreviewView>('window');
   const isES = target === 'BPES';
 
-  const tabLabels =
-    uiLang === 'es'
-      ? {
-          window: 'EV-IV (A)',
-          egg: 'Huevo',
-          repel: 'Repelente',
-          clock: 'Reloj RTC',
-          card: 'Ficha SID',
-        }
-      : {
-          window: 'EV-IV (A)',
-          egg: 'Egg',
-          repel: 'Repel',
-          clock: 'RTC Clock',
-          card: 'Card SID',
-        };
-
-  const staticPreviewSrc = useCustomPreviewImage('emerald', isES ? 'es' : 'en', view);
+  const tabs = UI_COPY[uiLang].previewTabs;
+  const staticPreviewSrc = useCustomPreviewImage('emerald', isES ? 'es' : 'en', view, 'emerald');
 
   useEffect(() => {
     if (staticPreviewSrc) return;
@@ -431,6 +415,61 @@ export const EmeraldPreview: React.FC<EmeraldPreviewProps> = ({
     ctx.fillRect(rx, ry + 4, 160, 2);
     ctx.fillRect(rx, ry + 4, 2, 140);
 
+    if (view === 'page2') {
+      // Native Vanilla Emerald Page 2 (OBJETO, CINTAS, CARACTERIS., EXPERIENCIA) with (A) EV-IV on top bar
+      drawGoldTab(ctx, rx + 11, ry + 7, 59, 9);
+      drawText(ctx, isES ? 'OBJETO' : 'ITEM', rx + 22, ry + 8, '#FFFFFF', '#636163', 7);
+      drawRoundedBox(ctx, rx + 6, ry + 16, 73, 14, '#CEDB7B');
+      drawRoundedBox(ctx, rx + 7, ry + 17, 71, 12, '#F7FBEF');
+      drawText(ctx, isES ? 'NO TIENE' : 'NONE', rx + 12, ry + 19, '#282828', '#D4D8CC', 7);
+
+      drawGoldTab(ctx, rx + 91, ry + 7, 57, 9);
+      drawText(ctx, isES ? 'CINTAS' : 'RIBBONS', rx + 100, ry + 8, '#FFFFFF', '#636163', 7);
+      drawRoundedBox(ctx, rx + 83, ry + 16, 73, 14, '#CEDB7B');
+      drawRoundedBox(ctx, rx + 84, ry + 17, 71, 12, '#F7FBEF');
+      drawText(ctx, isES ? 'NO TIENE' : 'NONE', rx + 89, ry + 19, '#282828', '#D4D8CC', 7);
+
+      drawGoldTab(ctx, rx + 11, ry + 32, 67, 9);
+      drawText(ctx, isES ? 'CARACTERIS.' : 'STATS', rx + 16, ry + 33, '#FFFFFF', '#636163', 7);
+      drawRoundedBox(ctx, rx + 6, ry + 41, 150, 50, '#CEDB7B');
+      ctx.fillStyle = '#F7FBEF';
+      ctx.fillRect(rx + 48, ry + 43, 36, 46);
+      ctx.fillRect(rx + 124, ry + 43, 30, 46);
+
+      drawText(ctx, isES ? 'PS' : 'HP', rx + 18, ry + 46, '#FFFFFF', '#636163', 7);
+      drawText(ctx, isES ? 'ATAQUE' : 'ATTACK', rx + 9, ry + 61, '#FFFFFF', '#636163', 7);
+      drawText(ctx, isES ? 'DEFENSA' : 'DEFENSE', rx + 9, ry + 76, '#FFFFFF', '#636163', 7);
+      drawText(ctx, '23/23', rx + 82, ry + 46, '#282828', '#D4D8CC', 7, 'right');
+      drawText(ctx, '12', rx + 80, ry + 61, '#282828', '#D4D8CC', 7, 'right');
+      drawText(ctx, '10', rx + 80, ry + 76, '#282828', '#D4D8CC', 7, 'right');
+
+      drawText(ctx, isES ? 'AT.ESP' : 'SP.ATK', rx + 87, ry + 46, '#FFFFFF', '#636163', 7);
+      drawText(ctx, isES ? 'DF.ESP' : 'SP.DEF', rx + 87, ry + 61, '#FFFFFF', '#636163', 7);
+      drawText(ctx, isES ? 'VELOC.' : 'SPEED', rx + 87, ry + 76, '#FFFFFF', '#636163', 7);
+      drawText(ctx, '14', rx + 150, ry + 46, '#282828', '#D4D8CC', 7, 'right');
+      drawText(ctx, '13', rx + 150, ry + 61, '#282828', '#D4D8CC', 7, 'right');
+      drawText(ctx, '15', rx + 150, ry + 76, '#282828', '#D4D8CC', 7, 'right');
+
+      drawGoldTab(ctx, rx + 11, ry + 95, 67, 9);
+      drawText(ctx, isES ? 'EXPERIENCIA' : 'EXP. POINTS', rx + 15, ry + 96, '#FFFFFF', '#636163', 7);
+      drawRoundedBox(ctx, rx + 6, ry + 104, 150, 29, '#CEDB7B');
+      ctx.fillStyle = '#F7FBEF';
+      ctx.fillRect(rx + 84, ry + 106, 70, 25);
+      drawText(ctx, isES ? 'PUNTOS EXP.' : 'EXP. POINTS', rx + 10, ry + 108, '#FFFFFF', '#636163', 7);
+      drawText(ctx, isES ? 'SIG. NIVEL' : 'NEXT LV.', rx + 10, ry + 120, '#FFFFFF', '#636163', 7);
+      drawText(ctx, '270', rx + 150, ry + 108, '#282828', '#D4D8CC', 7, 'right');
+      drawText(ctx, '45', rx + 150, ry + 120, '#282828', '#D4D8CC', 7, 'right');
+
+      drawText(ctx, 'EXP', rx + 66, ry + 135, '#F8B800', '#4A3939', 6.5);
+      ctx.fillStyle = '#F7FBEF';
+      ctx.fillRect(rx + 84, ry + 135, 70, 6);
+      ctx.fillStyle = '#4A4139';
+      ctx.fillRect(rx + 85, ry + 136, 68, 4);
+      ctx.fillStyle = '#50C8F8';
+      ctx.fillRect(rx + 85, ry + 136, 30, 4);
+      return;
+    }
+
     // --- SECTION 1: TOP GOLDEN TABS & CREAM VALUE BOXES (P. OCULTO / POTENCIA) ---
     drawGoldTab(ctx, rx + 11, ry + 7, 59, 9);
     drawText(ctx, isES ? 'P. OCULTO' : 'H. POWER', rx + 16, ry + 8, '#FFFFFF', '#636163', 7);
@@ -532,6 +571,7 @@ export const EmeraldPreview: React.FC<EmeraldPreviewProps> = ({
     // --- SECTION 3: BOTTOM TOTALS CARD (TOTALES / TOTALS) ---
     drawGoldTab(ctx, rx + 11, ry + 113, 51, 9);
     drawText(ctx, isES ? 'TOTALES' : 'TOTALS', rx + 16, ry + 114, '#FFFFFF', '#636163', 7);
+    drawText(ctx, 'BETA VER. 2.3', rx + 97, ry + 114, '#FFFFFF', '#636163', 6.5);
 
     drawRoundedBox(ctx, rx + 6, ry + 122, 150, 21, '#CEDB7B');
     ctx.fillStyle = '#F7FBEF';
@@ -577,21 +617,22 @@ export const EmeraldPreview: React.FC<EmeraldPreviewProps> = ({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
         {(
           [
-            ['window', tabLabels.window],
-            ['egg', tabLabels.egg],
-            ['repel', tabLabels.repel],
-            ['clock', tabLabels.clock],
-            ['card', tabLabels.card],
+            ['page2', tabs.page2],
+            ['window', tabs.pokemon],
+            ['egg', tabs.egg],
+            ['repel', tabs.repel],
+            ['clock', tabs.clock],
+            ['card', tabs.card],
           ] as Array<[EmeraldPreviewView, string]>
-        ).map(([id, label], idx) => (
+        ).map(([id, label]) => (
           <button
             key={id}
             type="button"
             onClick={() => setView(id)}
-            className={`${idx === 4 ? 'col-span-2 sm:col-span-1 ' : ''}px-2 py-2 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
+            className={`px-2 py-2 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
               view === id
                 ? 'bg-[#059669] border-[#059669] text-white'
                 : 'bg-[#121720] border-[#252E3E] text-[#9BA8BE] hover:text-white'

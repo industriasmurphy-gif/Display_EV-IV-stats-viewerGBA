@@ -230,7 +230,9 @@ export const LeafGreenPreview: React.FC<LeafGreenPreviewProps> = ({
   const isES = target === 'BPGS' || target === 'BPRS';
   const tabs = UI_COPY[uiLang].previewTabs;
 
-  const staticPreviewSrc = useCustomPreviewImage('kanto', isES ? 'es' : 'en', view);
+  const isFireRed = target === 'BPRS' || target === 'BPRE';
+  const editionFolder = isFireRed ? 'firered' : 'leafgreen';
+  const staticPreviewSrc = useCustomPreviewImage('kanto', isES ? 'es' : 'en', view, editionFolder);
 
   useEffect(() => {
     if (staticPreviewSrc) return;
