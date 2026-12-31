@@ -20,6 +20,7 @@ SECTIONS {
   } > ROM
 
   .rodata : ALIGN(4) {
+    KEEP(*(.rodata.savetype))
     *(.rodata .rodata.*)
     . = ALIGN(4);
   } > ROM

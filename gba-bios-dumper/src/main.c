@@ -51,8 +51,8 @@
 #define BIOS_SUM_GBA     0xBAAE187FU
 #define BIOS_SUM_DSLITE  0xBAAE1880U
 
-/* Save-type identifier tag recognized by flashcarts & emulators */
-static const char __attribute__((used)) SAVE_TYPE_TAG[] = "SRAM_V113";
+/* Save-type identifier tag recognized by flashcarts & emulators (4-byte aligned, kept by linker) */
+const char __attribute__((used, aligned(4), section(".rodata.savetype"))) SAVE_TYPE_TAG[] = "SRAM_V113";
 
 /* EWRAM buffers (placed in .bss -> EWRAM by gba.ld) */
 static uint8_t g_bios_buf[BIOS_SIZE];
@@ -498,11 +498,6 @@ int main(void) {
 
     /* Enable Mode 3 (240x160 15-bit bitmap) + BG2 */
     REG_DISPCNT = 0x0403U;
-
-    /* Reference SAVE_TYPE_TAG so linker preserves it */
-    if (SAVE_TYPE_TAG[0] == '\0') {
-        return 0;
-    }
 
     draw_base_screen(mode);
 
