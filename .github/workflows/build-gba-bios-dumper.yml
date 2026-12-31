@@ -1,0 +1,49 @@
+name: Build GBA BIOS Dumper (.gba)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'gba-bios-dumper/**'
+      - '.github/workflows/build-gba-bios-dumper.yml'
+
+jobs:
+  build-gba:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install ARM7TDMI toolchain (gcc-arm-none-eabi)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-arm-none-eabi binutils-arm-none-eabi python3
+
+      - name: Build gba-bios-dumper.gba
+        working-directory: gba-bios-dumper
+        run: |
+          make clean
+          make
+          ls -lh gba-bios-dumper.gba
+
+      - name: Verify GBA header & 256 KB NOR-ready layout
+        working-directory: gba-bios-dumper
+        run: |
+          python3 -c '
+          from pathlib import Path
+          b = Path("gba-bios-dumper.gba").read_bytes()
+          assert len(b) == 0x40000, f"Unexpected ROM size: {len(b)}"
+          assert b[0xB2] == 0x96, "Invalid GBA fixed byte 0xB2"
+          chk = (-(sum(b[0xA0:0xBD]) + 0x19)) & 0xFF
+          assert b[0xBD] == chk, f"Invalid header checksum: 0x{b[0xBD]:02X} != 0x{chk:02X}"
+          assert b"SRAM_V113" in b[:0x20000], "Missing SRAM_V113 tag"
+          assert all(x == 0xFF for x in b[0x20000:]), "NOR sector 0x20000..0x3FFFF is not clean 0xFF"
+          print(f"Verified gba-bios-dumper.gba ({len(b)} bytes, checksum=0x{chk:02X})")
+          '
+
+      - name: Upload gba-bios-dumper.gba artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: gba-bios-dumper-rom
+          path: gba-bios-dumper/gba-bios-dumper.gba
+          if-no-files-found: error

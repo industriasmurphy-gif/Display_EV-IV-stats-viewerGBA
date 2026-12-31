@@ -334,7 +334,7 @@ function scanSaveBlock2(
 function matchConvIntArgs(bytes: Uint8Array, blOff: number, mode: number | null, digits: number): boolean {
   let sawMode = mode === null;
   let sawDigits = false;
-  for (let b = 2; b <= 24 && blOff - b >= 0; b += 2) {
+  for (let b = 2; b <= 40 && blOff - b >= 0; b += 2) {
     const pos = blOff - b;
     const hw = readU16(bytes, pos);
     // Stop if we crossed into a previous function prologue or previous BL
@@ -490,15 +490,19 @@ export function scanTrainerCardSidSymbols(
     score: number;
     details: string;
   }> = [];
+  const nearMisses: string[] = [];
 
   for (let off = scanStart; off < scanEnd; off += 2) {
     const bl = decodeBlTarget(bytes, off);
     if (bl !== convAddr) continue;
-    if (!matchConvIntArgs(bytes, off, 2, 5)) continue;
 
-    // Walk back to enclosing push {..., lr} (up to 0xA0 bytes)
+    const exactMode2 = matchConvIntArgs(bytes, off, 2, 5);
+    const anyMode5 = exactMode2 || matchConvIntArgs(bytes, off, null, 5);
+    if (!anyMode5) continue;
+
+    // Walk back to enclosing push {..., lr} (up to 0x100 bytes)
     let fnOff = -1;
-    for (let b = 2; b <= 0xa0 && off - b >= 0; b += 2) {
+    for (let b = 2; b <= 0x100 && off - b >= 0; b += 2) {
       const hw = readU16(bytes, off - b);
       if ((hw & 0xff00) === 0xb500) {
         fnOff = off - b;
@@ -510,8 +514,8 @@ export function scanTrainerCardSidSymbols(
       continue;
     }
 
-    // Determine end of candidate PrintIdOnCard function (up to +0x140 bytes after BL)
-    let fnEnd = Math.min(bytes.length - 4, off + 0x140);
+    // Determine end of candidate PrintIdOnCard function (up to +0x160 bytes after BL)
+    let fnEnd = Math.min(bytes.length - 4, off + 0x160);
     for (let cur = off + 4; cur < fnEnd; cur += 2) {
       const hw = readU16(bytes, cur);
       if ((hw & 0xff00) === 0xb500) {
@@ -522,24 +526,39 @@ export function scanTrainerCardSidSymbols(
 
     // Reject ONLY if GetMonData is called INSIDE this same function (Summary Screen OT ID calls GetMonData; PrintIdOnCard never does)
     let fnCallsGetMonData = false;
-    if (getMonAddr) {
-      for (let cur = fnOff; cur < fnEnd - 2; cur += 2) {
-        const fbl = decodeBlTarget(bytes, cur);
-        if (fbl === getMonAddr) {
+    let fnCallsMenuPrintText = false;
+    for (let cur = fnOff; cur < fnEnd - 2; cur += 2) {
+      const fbl = decodeBlTarget(bytes, cur);
+      if (fbl !== null) {
+        if (getMonAddr && fbl === getMonAddr) {
           fnCallsGetMonData = true;
           break;
         }
-        if (fbl !== null) cur += 2;
+        if (engine === 'pokeruby' && hints.menuPrintTextAddr && fbl === hints.menuPrintTextAddr) {
+          fnCallsMenuPrintText = true;
+        }
+        cur += 2;
       }
     }
     if (fnCallsGetMonData) {
+      if (nearMisses.length < 12) {
+        nearMisses.push(`  skip(GetMonData) fn=${fmtHex(0x08000000 + fnOff)} bl=${fmtHex(0x08000000 + off)} mode2=${exactMode2}`);
+      }
+      off += 2;
+      continue;
+    }
+
+    if (!exactMode2 && !(engine === 'pokeruby' && fnCallsMenuPrintText)) {
+      if (nearMisses.length < 12) {
+        nearMisses.push(`  skip(mode!=2) fn=${fmtHex(0x08000000 + fnOff)} bl=${fmtHex(0x08000000 + off)} menuPrint=${fnCallsMenuPrintText}`);
+      }
       off += 2;
       continue;
     }
 
     // Score surrounding trainer_card.o neighborhood for sibling Money/Pokédex/PlayTime conversions
-    const winStart = Math.max(0, off - 0xa00);
-    const winEnd = Math.min(bytes.length - 4, off + 0xe00);
+    const winStart = Math.max(0, off - 0x1200);
+    const winEnd = Math.min(bytes.length - 4, off + 0x1400);
     let hasDigits3 = false;
     let hasMin2 = false;
     let hasMoney67 = false;
@@ -558,6 +577,8 @@ export function scanTrainerCardSidSymbols(
     }
 
     let score = 0;
+    if (exactMode2) score += 2;
+    if (fnCallsMenuPrintText) score += 3;
     if (hasDigits3) score += 3;
     if (hasMin2) score += 3;
     if (hasMoney67) score += 2;
@@ -576,14 +597,21 @@ export function scanTrainerCardSidSymbols(
         fnOff,
         fnEnd,
         score,
-        details: `score=${score} d3=${hasDigits3} m2=${hasMin2} money=${hasMoney67} conv=${hasOtherConv}`,
+        details: `score=${score} m2_id=${exactMode2} menu=${fnCallsMenuPrintText} d3=${hasDigits3} m2=${hasMin2} money=${hasMoney67} conv=${hasOtherConv}`,
       });
+    } else if (nearMisses.length < 12) {
+      nearMisses.push(`  lowScore(${score}) fn=${fmtHex(0x08000000 + fnOff)} bl=${fmtHex(0x08000000 + off)} m2_id=${exactMode2} menu=${fnCallsMenuPrintText} conv=${hasOtherConv}`);
     }
     off += 2;
   }
 
   candidates.sort((a, b) => b.score - a.score);
   if (candidates.length === 0) {
+    if (nearMisses.length > 0) {
+      diagLines.push('ConvInt(digits=5) near misses:', ...nearMisses);
+    } else {
+      diagLines.push(`No ConvInt(${fmtHex(convAddr)}) calls with digits=5 found in 0x030000..0x220000.`);
+    }
     return makeEmpty('PrintIdOnCard no localizado en trainer_card.o');
   }
 

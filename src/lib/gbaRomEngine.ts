@@ -7,6 +7,7 @@ import { disassembleThumb } from './thumbDisassembler';
 import { RepelEngineSymbols, scanRepelEngineSymbols } from './reusableRepelEngine';
 import { scanWallClockDissection, WallClockSymbols } from './wallClockEngine';
 import { scanTrainerCardSidSymbols, TrainerCardSidSymbols } from './trainerCardSidEngine';
+import { buildTrainerCardForensics } from './trainerCardForensics';
 import { DaycareStepCounterSymbol, scanDaycareStepCounter } from './daycareStepScanner';
 
 export type GameEditionId = 'RUBY' | 'SAPPHIRE';
@@ -1371,7 +1372,11 @@ export function analyzeGbaRom(
 
   diagnosticLines.push('', ...wallClockDissection.diagnosticLines);
   if (!trainerCardSidSymbols.ready) {
-    diagnosticLines.push('', ...trainerCardSidSymbols.diagnosticLines);
+    diagnosticLines.push(
+      '',
+      ...trainerCardSidSymbols.diagnosticLines,
+      ...buildTrainerCardForensics(bytes, [convertIntAddr], [menuPrintText])
+    );
   }
 
   return {
