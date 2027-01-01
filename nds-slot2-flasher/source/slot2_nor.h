@@ -1,0 +1,71 @@
+#ifndef SLOT2_NOR_H
+#define SLOT2_NOR_H
+
+#include <stdint.h>
+#include <stdbool.h>
+
+typedef enum {
+    S2_FLASH_NONE = 0,
+    S2_FLASH_AMD_555 = 1,   /* AMD / Spansion S29GL / Micron M29EW (JS28F128M29EWL) / Macronix */
+    S2_FLASH_INTEL = 2,     /* Intel / Sharp / Numonyx 28F StrataFlash */
+    S2_FLASH_AMD_5555 = 3   /* SST / Legacy AMD */
+} Slot2FlashKind;
+
+typedef struct {
+    bool cart_present;
+    bool writable;
+    Slot2FlashKind kind;
+    uint16_t manf_id;
+    uint16_t dev_id;
+    uint16_t ext_id1;
+    uint16_t ext_id2;
+    bool cfi_valid;
+    uint32_t total_size;       /* bytes (e.g. 16 MB = 0x01000000) */
+    uint32_t sector_size;      /* bytes (e.g. 128 KB = 0x00020000) */
+    uint32_t write_buf_words;  /* halfwords per buffer write (e.g. 32 on M29EW, 1 if single-word) */
+    char chip_name[36];
+    char rom_title[14];
+    char rom_code[6];
+    bool rom_header_valid;
+} Slot2CartInfo;
+
+typedef void (*Slot2ProgressFn)(int percent, const char *phase, uint32_t done_bytes, uint32_t total_bytes);
+
+void slot2_init_bus(void);
+void slot2_probe_cart(Slot2CartInfo *info);
+
+/* Erase a single NOR sector at byte offset `byte_off` (must be sector-aligned) */
+bool slot2_erase_sector(const Slot2CartInfo *info, uint32_t byte_off);
+
+/* Flash an entire .gba file from SD card onto Slot-2 NOR Flash with sector-by-sector verify */
+bool slot2_flash_gba_file(
+    const Slot2CartInfo *info,
+    const char *file_path,
+    uint32_t file_size,
+    Slot2ProgressFn progress_cb,
+    char *err_out,
+    int err_out_len
+);
+
+/* Dump Slot-2 GBA ROM (`dump_size` bytes) to a file on SD card */
+bool slot2_dump_rom_to_file(
+    const char *out_path,
+    uint32_t dump_size,
+    Slot2ProgressFn progress_cb,
+    char *err_out,
+    int err_out_len
+);
+
+/* Erase the last 256 KB batteryless save region (0x08FC0000..0x08FFFFFF) */
+bool slot2_erase_batteryless_save(
+    const Slot2CartInfo *info,
+    Slot2ProgressFn progress_cb,
+    char *err_out,
+    int err_out_len
+);
+
+/* Backup / Restore 64 KB Slot-2 SRAM (0x0A000000 on Nintendo DS) */
+bool slot2_backup_sram(const char *out_path, Slot2ProgressFn progress_cb, char *err_out, int err_out_len);
+bool slot2_restore_sram(const char *in_path, Slot2ProgressFn progress_cb, char *err_out, int err_out_len);
+
+#endif /* SLOT2_NOR_H */

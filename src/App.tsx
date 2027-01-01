@@ -45,6 +45,7 @@ import { LeafGreenPreview } from './components/LeafGreenPreview';
 import { EmeraldPage } from './components/EmeraldPage';
 import { EmeraldPreview } from './components/EmeraldPreview';
 import { EmeraldMark, FireRedMark } from './components/ExpansionDissectorPanel';
+import { BatterylessDownloadBox } from './components/BatterylessDownloadBox';
 import { detectInitialUiLang, UI_COPY, UiLang } from './lib/i18n';
 
 type WorldRegionId = 'HOENN' | 'KANTO';
@@ -1662,6 +1663,12 @@ export default function App() {
                                     {t.downloadIps}
                                   </button>
                                 </div>
+
+                                <BatterylessDownloadBox
+                                  patchedRom={slot.patchReport.patchedRom}
+                                  baseFileName={slot.patchReport.outputFileName}
+                                  uiLang={uiLang}
+                                />
 
                                 {slot.showPatchAsm && (
                                   <div className="bg-[#08120F] border border-[#1E4737] rounded-lg p-3 font-mono text-[11px] leading-5 overflow-x-auto max-h-56 overflow-y-auto">

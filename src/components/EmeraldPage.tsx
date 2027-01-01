@@ -24,6 +24,7 @@ import {
 import { EmeraldPatchResult, patchEmeraldRom } from '../lib/emeraldPatcher';
 import { UiLang } from '../lib/i18n';
 import { EmeraldPreview } from './EmeraldPreview';
+import { BatterylessDownloadBox } from './BatterylessDownloadBox';
 
 interface EmeraldSlotState {
   analysis: EmeraldAnalysisResult | null;
@@ -958,6 +959,12 @@ export const EmeraldPage: React.FC<EmeraldPageProps> = ({
                                         {t.downloadIps}
                                       </button>
                                     </div>
+
+                                    <BatterylessDownloadBox
+                                      patchedRom={slot.patchResult.patchedRom}
+                                      baseFileName={slot.patchResult.outputFileName}
+                                      uiLang={uiLang}
+                                    />
                                   </div>
                                 )}
                               </div>

@@ -1,0 +1,39 @@
+name: Build Murphy Games Slot-2 GBA Flasher (.nds)
+
+on:
+  push:
+    paths:
+      - 'nds-slot2-flasher/**'
+      - '.github/workflows/build-nds-slot2-flasher.yml'
+  workflow_dispatch:
+
+jobs:
+  build-nds:
+    runs-on: ubuntu-latest
+    container:
+      image: devkitpro/devkitarm:latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build murphy-gba-flasher.nds
+        working-directory: nds-slot2-flasher
+        run: make clean && make
+
+      - name: Verify NDS ROM header & binary integrity
+        working-directory: nds-slot2-flasher
+        run: |
+          test -f murphy-gba-flasher.nds
+          SIZE=$(stat -c%s murphy-gba-flasher.nds)
+          echo "Generated murphy-gba-flasher.nds ($SIZE bytes)"
+          test "$SIZE" -gt 65536
+          BANNER_OFF=$(od -An -t u4 -j 104 -N 4 murphy-gba-flasher.nds | tr -d ' ')
+          echo "NDS Banner offset: $BANNER_OFF"
+          test "$BANNER_OFF" -gt 0
+
+      - name: Upload murphy-gba-flasher.nds artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: murphy-gba-flasher-nds
+          path: nds-slot2-flasher/murphy-gba-flasher.nds
+          if-no-files-found: error

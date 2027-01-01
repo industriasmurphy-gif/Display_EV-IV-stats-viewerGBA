@@ -28,6 +28,7 @@ import {
 import { buildLeafGreenPatch, LeafGreenPatchResult } from '../lib/leafGreenPatcher';
 import { UiLang } from '../lib/i18n';
 import { LeafGreenPreview } from './LeafGreenPreview';
+import { BatterylessDownloadBox } from './BatterylessDownloadBox';
 
 interface LeafGreenSlotState {
   analysis: LeafGreenAnalysisResult | null;
@@ -1184,6 +1185,12 @@ export const LeafGreenPage: React.FC<LeafGreenPageProps> = ({
                                         {t.downloadIps}
                                       </button>
                                     </div>
+
+                                    <BatterylessDownloadBox
+                                      patchedRom={slot.patchResult.patchedRom}
+                                      baseFileName={`${slot.analysis.header.fileName.replace(/\.gba$/i, '')}${buildDownloadSuffix(slot.patchResult.verificationLog, regionId)}.gba`}
+                                      uiLang={uiLang}
+                                    />
                                   </div>
                                 )}
                               </div>

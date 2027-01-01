@@ -275,8 +275,12 @@ nor_flash_save_bios(
     iwram_fill_bar(bar_x, bar_y, bar_w, bar_h, bar_color);
 
 cleanup:
-    base[0] = 0x00F0U;
-    base[0] = 0x00FFU;
+    if (kind == FLASH_INTEL) {
+        base[0] = 0x00FFU;
+    } else {
+        base[0] = 0x00FFU;
+        base[0] = 0x00F0U;
+    }
     iwram_delay(32);
     REG_WAITCNT = saved_waitcnt;
     REG_IME = saved_ime;

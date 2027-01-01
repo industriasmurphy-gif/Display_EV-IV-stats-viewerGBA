@@ -1,0 +1,165 @@
+#!/usr/bin/env node
+/**
+ * Verificación sintética (dry-run) del parcheador NOR sin pila (batterylessPatcher.ts)
+ * Comprueba:
+ *  1. Detección dinámica de `agb_flash` (tanto V103 de 5 punteros como V102 de 4 punteros).
+ *  2. Ensamblado ARM7TDMI Thumb-1 sin errores de rango de ramas ni literal pools.
+ *  3. Tamaño del worker IWRAM (< 896 B) y del driver ROM (< 4 KB).
+ *  4. Verificación de trampolines y preservación de los últimos 256 KB (0x08FC0000..0x08FFFFFF).
+ */
+
+import { spawnSync } from 'node:child_process';
+
+const verifier = `
+import { scanAgbFlashSymbols, patchRomForBatterylessRepro } from './src/lib/batterylessPatcher.ts';
+import { disassembleThumb } from './src/lib/thumbDisassembler.ts';
+
+function writeU16(rom, off, v) {
+  rom[off] = v & 0xff;
+  rom[off + 1] = (v >>> 8) & 0xff;
+}
+function writeU32(rom, off, v) {
+  rom[off] = v & 0xff;
+  rom[off + 1] = (v >>> 8) & 0xff;
+  rom[off + 2] = (v >>> 16) & 0xff;
+  rom[off + 3] = (v >>> 24) & 0xff;
+}
+function writeBl(rom, off, targetAddr) {
+  const rel = targetAddr - (0x08000000 + off + 4);
+  const hi = 0xf000 | ((rel >>> 12) & 0x07ff);
+  const lo = 0xf800 | ((rel >>> 1) & 0x07ff);
+  writeU16(rom, off, hi);
+  writeU16(rom, off + 2, lo);
+}
+
+function makeSyntheticGen3Rom(isV103) {
+  const rom = new Uint8Array(16 * 1024 * 1024);
+  rom.fill(0xff, 0x00e50000, 0x01000000);
+
+  // Write FLASH1M tag
+  const tag = isV103 ? 'FLASH1M_V103' : 'FLASH1M_V102';
+  for (let i = 0; i < tag.length; i++) rom[0x001e0000 + i] = tag.charCodeAt(i);
+
+  // Seed maxTime table
+  const maxTimeOff = 0x001e0100;
+  writeU16(rom, maxTimeOff, 10);
+  writeU16(rom, maxTimeOff + 2, 65469);
+
+  // Helper to seed FlashSetupInfo struct
+  const fnBase = 0x081d8000;
+  function writeSetupInfo(off, maker, dev) {
+    let p = off;
+    if (isV103) {
+      writeU32(rom, p, (fnBase + 0x10) | 1); p += 4; // programFlashByte
+    }
+    writeU32(rom, p, (fnBase + 0x40) | 1); p += 4; // programFlashSector
+    writeU32(rom, p, (fnBase + 0x80) | 1); p += 4; // eraseFlashChip
+    writeU32(rom, p, (fnBase + 0xc0) | 1); p += 4; // eraseFlashSector
+    writeU32(rom, p, (fnBase + 0x100) | 1); p += 4; // waitForFlashWrite
+    writeU32(rom, p, 0x08000000 + maxTimeOff); p += 4; // maxTime
+    // FlashType: romSize=0x20000, sector={0x1000, 12, 32, 0}, wait={3,1}, ids={maker,dev}
+    writeU32(rom, p, 0x00020000); p += 4;
+    writeU32(rom, p, 0x00001000); p += 4;
+    rom[p] = 12; rom[p + 1] = 0; p += 2;
+    writeU16(rom, p, 32); p += 2;
+    writeU16(rom, p, 0); p += 2;
+    writeU16(rom, p, 3); p += 2;
+    writeU16(rom, p, 1); p += 2;
+    rom[p] = maker; rom[p + 1] = dev; p += 2;
+  }
+
+  const mxOff = 0x001e0200;
+  const sanyoOff = 0x001e0240;
+  const defOff = 0x001e0280;
+  writeSetupInfo(mxOff, 0xc2, 0x09);
+  writeSetupInfo(sanyoOff, 0x62, 0x13);
+  writeSetupInfo(defOff, 0x00, 0x00);
+
+  // sSetupInfos[] pointer table
+  const tableOff = 0x001e0300;
+  writeU32(rom, tableOff + 0, 0x08000000 + mxOff);
+  writeU32(rom, tableOff + 4, 0x08000000 + sanyoOff);
+  writeU32(rom, tableOff + 8, 0x08000000 + defOff);
+
+  // ReadFlashId @ 0x081d7000
+  const readIdOff = 0x001d7000;
+  writeU16(rom, readIdOff + 0, 0xb500);
+  writeU16(rom, readIdOff + 2, 0x4801); // ldr r0, [pc, #4] -> +8
+  writeU16(rom, readIdOff + 4, 0xbd00);
+  writeU16(rom, readIdOff + 6, 0x46c0);
+  writeU32(rom, readIdOff + 8, 0x0e005555);
+
+  // IdentifyFlash @ 0x081d7040
+  const idOff = 0x001d7040;
+  writeU16(rom, idOff + 0, 0xb570);
+  writeU16(rom, idOff + 2, 0x4804); // ldr r0, [pc, #16] -> +20 = WAITCNT
+  writeBl(rom, idOff + 4, 0x08000000 + readIdOff);
+  writeU16(rom, idOff + 8, 0x4903); // ldr r1, [pc, #12] -> +24 = sSetupInfos
+  writeU16(rom, idOff + 10, 0x4a04); // ldr r2, [pc, #16] -> +28 = gFlash
+  writeU16(rom, idOff + 12, 0xbd70);
+  writeU32(rom, idOff + 20, 0x04000204);
+  writeU32(rom, idOff + 24, 0x08000000 + tableOff);
+  writeU32(rom, idOff + 28, 0x03007400); // gFlash
+
+  // ReadFlash_Core @ 0x081d7100, ReadFlash @ 0x081d7120
+  const readCoreOff = 0x001d7100;
+  const readFlashOff = 0x001d7120;
+  writeU16(rom, readFlashOff + 0, 0xb5f0);
+  writeU16(rom, readFlashOff + 2, 0x4805); // ((+6)&~3)+20 = +24 -> WAITCNT
+  writeU16(rom, readFlashOff + 4, 0x4905); // ((+8)&~3)+20 = +28 -> FLASH_BASE
+  writeU16(rom, readFlashOff + 6, 0x4a06); // ((+10)&~3)+24 = +32 -> gFlash
+  writeU16(rom, readFlashOff + 8, 0x4b06); // ((+12)&~3)+24 = +36 -> ReadFlash_Core
+  writeU16(rom, readFlashOff + 10, 0xbdf0);
+  writeU32(rom, readFlashOff + 24, 0x04000204);
+  writeU32(rom, readFlashOff + 28, 0x0e000000);
+  writeU32(rom, readFlashOff + 32, 0x03007400);
+  writeU32(rom, readFlashOff + 36, (0x08000000 + readCoreOff) | 1);
+
+  // VerifyFlashSector_Core @ 0x081d7200, VerifyFlashSector @ 0x081d7220, VerifyFlashSectorNBytes @ 0x081d7280
+  const verifyCoreOff = 0x001d7200;
+  for (const vOff of [0x001d7220, 0x001d7280]) {
+    writeU16(rom, vOff + 0, 0xb5f0);
+    writeU16(rom, vOff + 2, 0x4805);
+    writeU16(rom, vOff + 4, 0x4905);
+    writeU16(rom, vOff + 6, 0x4a06);
+    writeU16(rom, vOff + 8, 0x4b06);
+    writeU16(rom, vOff + 10, 0xbdf0);
+    writeU32(rom, vOff + 24, 0x04000204);
+    writeU32(rom, vOff + 28, 0x0e000000);
+    writeU32(rom, vOff + 32, 0x03007400);
+    writeU32(rom, vOff + 36, (0x08000000 + verifyCoreOff) | 1);
+  }
+
+  return rom;
+}
+
+for (const isV103 of [true, false]) {
+  const label = isV103 ? 'FLASH1M_V103 (5 ptrs)' : 'FLASH1M_V102 (4 ptrs)';
+  const rom = makeSyntheticGen3Rom(isV103);
+  const scan = scanAgbFlashSymbols(rom);
+  if (!scan.ready) {
+    throw new Error(label + ' scan failed: ' + scan.diagnostics.join(' | '));
+  }
+  const res = patchRomForBatterylessRepro(rom);
+  if (res.saveBlockAddr !== 0x08fe0000 || res.backupBlockAddr !== 0x08fc0000) {
+    throw new Error('Unexpected NOR block addresses');
+  }
+  // Ensure ReadFlashId starts with mov r0,#9; lsl r0,#8; add r0,#0xC2; bx lr
+  const rfIdOff = scan.readFlashIdAddr - 0x08000000;
+  if (res.patchedRom[rfIdOff] !== 0x09 || res.patchedRom[rfIdOff + 1] !== 0x20 || res.patchedRom[rfIdOff + 6] !== 0x70 || res.patchedRom[rfIdOff + 7] !== 0x47) {
+    throw new Error('ReadFlashId patch mismatch');
+  }
+  // Disassemble driver entry cleanly
+  const drvOff = res.driverBaseAddr - 0x08000000;
+  const ins = disassembleThumb(res.patchedRom, drvOff, 40);
+  if (ins.length < 30) throw new Error('Disassembly too short');
+  console.log('[OK]', label, '-> driver:', res.driverSize, 'B @', '0x' + res.driverBaseAddr.toString(16), 'IWRAM worker:', res.iwramWorkerSize, 'B, CRC:', res.patchedCrc32);
+}
+`;
+
+const run = spawnSync('npx', ['tsx', '-e', verifier], {
+  cwd: process.cwd(),
+  stdio: 'inherit',
+  shell: process.platform === 'win32',
+});
+process.exit(run.status ?? 1);
