@@ -59,8 +59,8 @@ export function BatterylessDownloadBox({
           </div>
           <p className="text-[11px] text-[#B8D8CA] leading-relaxed">
             {isEs
-              ? 'Preconfigura esta misma ROM parcheada para guardar los 128 KB directamente dentro de la Flash NOR del cartucho (compatible con JS28F128M29EWL / M29EW, Spansion, Macronix, SST e Intel 28F) sin pila ni reloj interno.'
-              : 'Pre-configures this exact patched ROM to store the 128 KB save directly inside the cartridge NOR Flash (compatible with JS28F128M29EWL / M29EW, Spansion, Macronix, SST & Intel 28F) with no coin battery required.'}
+              ? 'Usa SIEMPRE este botón para tu cartucho pirata sin pila (no uses el botón verde de emulador): guarda los 128 KB directo en la Flash NOR (JS28F128M29EWL / Spansion 227E / Macronix / Intel 28F) y elimina el aviso de pila agotada / reloj interno.'
+              : 'Always use this button for batteryless repro carts (not the emulator button): stores the 128 KB save directly in NOR Flash (JS28F128M29EWL / Spansion 227E / Macronix / Intel 28F) and suppresses the dry-battery RTC warning.'}
           </p>
         </div>
       </div>
@@ -84,7 +84,13 @@ export function BatterylessDownloadBox({
           <span className="font-mono leading-relaxed">
             {isEs ? 'Lista para grabar en Slot-2' : 'Ready to flash to Slot-2'} · CRC{' '}
             {result.patchedCrc32} · Save {formatHex(result.saveBlockAddr)} · Backup{' '}
-            {formatHex(result.backupBlockAddr)} ({result.driverSize} B)
+            {formatHex(result.backupBlockAddr)}
+            {result.noRtc.applicable
+              ? result.noRtc.patched
+                ? ' · No-RTC OK'
+                : ' · No-RTC N/A'
+              : ''}{' '}
+            ({result.driverSize} B)
           </span>
         </div>
       )}

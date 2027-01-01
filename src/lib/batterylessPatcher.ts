@@ -58,6 +58,16 @@ export interface AgbFlashScanResult {
   diagnostics: string[];
 }
 
+export interface NoRtcPatchInfo {
+  applicable: boolean;
+  patched: boolean;
+  rtcCalcLocalTimeAddr: number | null;
+  rtcGetErrorStatusAddr: number | null;
+  rtcInitAddr: number | null;
+  sErrorStatusAddr: number | null;
+  note: string;
+}
+
 export interface BatterylessPatchResult {
   patchedRom: Uint8Array;
   originalCrc32: string;
@@ -68,6 +78,7 @@ export interface BatterylessPatchResult {
   backupBlockAddr: number;
   saveBlockAddr: number;
   scan: AgbFlashScanResult;
+  noRtc: NoRtcPatchInfo;
   verificationLog: string[];
 }
 
@@ -1241,7 +1252,7 @@ function buildIwramNorWorker(): Uint8Array {
   //   0 = Not detected (read-only ROM / emulator)
   a.label('nor_detect');
   a.push(0xf0, true); // push {r4-r7, lr}
-  a.subSp(4); // [sp+0] = orig2 (*(u16*)0x08000004)
+  a.subSp(8); // [sp+0] = orig2 (*(u16*)0x08000004), [sp+4] = saved id0
   a.ldrLit(4, GBA_ROM_BASE);
   // Ensure clean Read Array state before reading baseline header words
   a.movImm(0, 0xff);
@@ -1288,19 +1299,64 @@ function buildIwramNorWorker(): Uint8Array {
   a.movImm(0, 0x90);
   a.strhReg(0, 4, 2);
   a.nop();
+  a.nop();
   a.ldrhImm(0, 4, 0); // id0 (maker)
   a.ldrhImm(1, 4, 4); // id1 (shifted A0 device ID @ +0x04)
+  a.ldrhImm(3, 4, 2); // alt id1 (@ +0x02)
   a.movImm(7, 0xf0);
   a.strhImm(7, 4, 0);
 
-  // Compare against orig0 (r5) and orig2 ([sp+0])
+  // Check +0x04 vs orig2 first, then +0x02 vs orig1 (preserving id0 across bl!)
+  a.strSp(0, 4);  // save id0
   a.movReg(7, 6); // save orig1 in r7
   a.ldrSp(6, 0);  // load orig2 into r6
   a.bl('nor_id_changed');
   a.movReg(6, 7); // restore orig1
   a.cmpImm(0, 0);
-  a.beq('det_try_intel');
+  a.bne('det_hit_amd_aaa');
+  a.ldrSp(0, 4);  // restore id0
+  a.movReg(1, 3); // test alt id1 @ +0x02 vs orig1
+  a.bl('nor_id_changed');
+  a.cmpImm(0, 0);
+  a.beq('det_try_amd_aa8');
+  a.label('det_hit_amd_aaa');
   a.movImm(7, 4); // FLASH_AMD_AAA_1554
+  a.b('det_check_cfi');
+
+  // 2b) Probe AMD/Spansion shifted-A0 x16 (0x1554 / 0x0AA8)
+  a.label('det_try_amd_aa8');
+  a.movImm(0, 0xf0);
+  a.strhImm(0, 4, 0);
+  a.ldrLit(2, 0x00001554);
+  a.ldrLit(3, 0x00000aa8);
+  a.movImm(0, 0xaa);
+  a.strhReg(0, 4, 2);
+  a.movImm(0, 0x55);
+  a.strhReg(0, 4, 3);
+  a.movImm(0, 0x90);
+  a.strhReg(0, 4, 2);
+  a.nop();
+  a.nop();
+  a.ldrhImm(0, 4, 0);
+  a.ldrhImm(1, 4, 4);
+  a.ldrhImm(3, 4, 2);
+  a.movImm(7, 0xf0);
+  a.strhImm(7, 4, 0);
+
+  a.strSp(0, 4);  // save id0
+  a.movReg(7, 6);
+  a.ldrSp(6, 0);
+  a.bl('nor_id_changed');
+  a.movReg(6, 7);
+  a.cmpImm(0, 0);
+  a.bne('det_hit_amd_aa8');
+  a.ldrSp(0, 4);  // restore id0
+  a.movReg(1, 3); // test alt id1 @ +0x02 vs orig1
+  a.bl('nor_id_changed');
+  a.cmpImm(0, 0);
+  a.beq('det_try_intel');
+  a.label('det_hit_amd_aa8');
+  a.movImm(7, 5); // FLASH_AMD_AAA_1554_AA8
   a.b('det_check_cfi');
 
   // 3) Probe Intel/Sharp 28F (0x90 @ 0x0000)
@@ -1344,10 +1400,10 @@ function buildIwramNorWorker(): Uint8Array {
   a.beq('det_none');
   a.movImm(7, 3); // FLASH_AMD_5555
 
-  // 5) Query CFI (0x98 @ +0xAA for kinds 1/2/3, or @ +0x154 for kind 4) to detect 64 KB vs 128 KB blocks
+  // 5) Query CFI (0x98 @ +0xAA for kinds 1/2/3, or @ +0x154 for kinds 4/5) to detect 64 KB vs 128 KB blocks
   a.label('det_check_cfi');
   a.cmpImm(7, 4);
-  a.beq('cfi_shifted');
+  a.bcs('cfi_shifted');
   a.movImm(2, 0xaa);
   a.movImm(0, 0x98);
   a.strhReg(0, 4, 2);
@@ -1399,7 +1455,7 @@ function buildIwramNorWorker(): Uint8Array {
   a.movImm(7, 0);
   a.label('det_done');
   a.movReg(0, 7);
-  a.addSp(4);
+  a.addSp(8);
   a.pop(0xf0, false);
   a.pop(0x02, false);
   a.bx(1);
@@ -1430,6 +1486,8 @@ function buildIwramNorWorker(): Uint8Array {
   a.beq('ua_555');
   a.cmpImm(0, 4);
   a.beq('ua_1554');
+  a.cmpImm(0, 5);
+  a.beq('ua_1554_aa8');
   a.ldrLit(2, 0x0000aaaa);
   a.ldrLit(3, 0x00005554);
   a.bx(14);
@@ -1440,6 +1498,10 @@ function buildIwramNorWorker(): Uint8Array {
   a.label('ua_1554');
   a.ldrLit(2, 0x00001554);
   a.ldrLit(3, 0x00000aaa);
+  a.bx(14);
+  a.label('ua_1554_aa8');
+  a.ldrLit(2, 0x00001554);
+  a.ldrLit(3, 0x00000aa8);
   a.bx(14);
 
   // Helper: nor_erase_block(r0=blockAddr, r1=kindFlags) -> r0 (0=ok, 1=err)
@@ -1585,6 +1647,11 @@ function buildIwramNorWorker(): Uint8Array {
   // Helper: nor_amd_wait(r0=addr, r1=expected) -> r0 (0=ok, 1=err)
   a.label('nor_amd_wait');
   a.push(0x30, false); // push {r4, r5}
+  // Allow tBUSY entry (~90ns on M29EW/S29GL) before first DQ6 poll
+  a.nop();
+  a.nop();
+  a.nop();
+  a.nop();
   a.ldrLit(2, 0x00400000); // timeout
   a.label('aw_loop');
   a.ldrhImm(3, 0, 0); // a
@@ -1627,6 +1694,10 @@ function buildIwramNorWorker(): Uint8Array {
 
   // Helper: nor_intel_wait(r0=addr) -> r0 (0=ok, 1=err)
   a.label('nor_intel_wait');
+  a.nop();
+  a.nop();
+  a.nop();
+  a.nop();
   a.ldrLit(2, 0x00400000);
   a.label('iw_loop');
   a.ldrhImm(1, 0, 0);
@@ -1673,6 +1744,218 @@ function writeRegSafeTrampoline(rom: Uint8Array, origOff: number, targetAddr: nu
     writeU16(rom, origOff + 8, 0x4760); // bx   r12
     writeU32(rom, origOff + 10, targetThumb);
   }
+}
+
+/**
+ * Dynamically locates and neutralizes Hoenn (Ruby / Sapphire / Emerald — ES & EN, all revisions)
+ * hardware RTC boot probing & dry-battery warning (`rtc.o`):
+ *  1. Patches `RtcGetErrorStatus()` -> `mov r0, #0; bx lr` so `Task_MainMenuCheckBattery()` NEVER
+ *     displays "La pila interna está agotada" / "The internal battery has run dry".
+ *  2. Patches `RtcInit()` -> sets `sErrorStatus = 1` and returns immediately WITHOUT calling
+ *     `SiiRtcProbe()` or writing to GPIO `0x080000C4/C6/C8` on the NOR Flash bus at boot.
+ *     Because `sErrorStatus` is non-zero, `RtcGetInfo()` safely copies `sRtcDummy` instead of
+ *     calling `RtcGetRawInfo()` (preventing rogue GPIO writes into ROM space during gameplay too).
+ *
+ * Safely skipped on FireRed/LeafGreen (which have no `siirtc.o` GPIO references).
+ */
+function scanAndPatchHoennNoRtc(rom: Uint8Array, log: string[]): NoRtcPatchInfo {
+  const gpioHits = findU32Occurrences(rom, 0x080000c4);
+  if (gpioHits.length < 4) {
+    return {
+      applicable: false,
+      patched: false,
+      rtcCalcLocalTimeAddr: null,
+      rtcGetErrorStatusAddr: null,
+      rtcInitAddr: null,
+      sErrorStatusAddr: null,
+      note: 'ROM sin reloj RTC físico (Kanto / no aplicable)',
+    };
+  }
+
+  // Locate siirtc.o address range from GPIO 0x080000C4 literals
+  const siiMin = (GBA_ROM_BASE + Math.max(0, gpioHits[0] - 0x200)) >>> 0;
+  const siiMax = (GBA_ROM_BASE + Math.min(rom.length, gpioHits[gpioHits.length - 1] + 0x900)) >>> 0;
+
+  function readLdrPcVal(insOff: number): number | null {
+    const hw = readU16(rom, insOff);
+    if ((hw & 0xf800) !== 0x4800) return null;
+    const poolOff = (((insOff + 4) & ~3) + (hw & 0xff) * 4) >>> 0;
+    if (poolOff + 4 > rom.length) return null;
+    return readU32(rom, poolOff);
+  }
+
+  // 1. Locate RtcCalcLocalTime() in rtc.o (supports both pokeemerald and pokeruby)
+  let rtcCalcOff: number | null = null;
+  const emEnd = Math.min(rom.length - 0x30, 0x060000);
+  for (let p = 0x002000; p < emEnd; p += 2) {
+    if (readU16(rom, p) !== 0xb510) continue; // push {r4, lr}
+    if ((readU16(rom, p + 2) & 0xff00) !== 0x4c00) continue; // ldr r4, =sRtc
+    if (readU16(rom, p + 4) !== 0x1c20) continue; // mov r0, r4
+    const bl1 = decodeBlTarget(rom, p + 6);
+    if (!bl1) continue;
+    if ((readU16(rom, p + 10) & 0xff00) !== 0x4900) continue; // ldr r1, =gLocalTime
+
+    // pokeemerald variant: ldr r0,=gSaveBlock2Ptr; ldr r2,[r0]; add r2,#0x98; mov r0,r4; bl; pop {r4}
+    if (
+      (readU16(rom, p + 12) & 0xff00) === 0x4800 &&
+      readU16(rom, p + 14) === 0x6802 &&
+      readU16(rom, p + 16) === 0x3298 &&
+      readU16(rom, p + 18) === 0x1c20 &&
+      decodeBlTarget(rom, p + 20) !== null &&
+      readU16(rom, p + 24) === 0xbc10
+    ) {
+      const sRtc = readLdrPcVal(p + 2);
+      const localTime = readLdrPcVal(p + 10);
+      if (sRtc && isIwramAddr(sRtc) && localTime && isIwramAddr(localTime) && sRtc !== localTime) {
+        rtcCalcOff = p;
+        break;
+      }
+    }
+
+    // pokeruby variant: ldr r2,=localTimeOffset; mov r0,r4; bl; pop {r4}
+    if (
+      (readU16(rom, p + 12) & 0xff00) === 0x4a00 &&
+      readU16(rom, p + 14) === 0x1c20 &&
+      decodeBlTarget(rom, p + 16) !== null &&
+      readU16(rom, p + 20) === 0xbc10
+    ) {
+      const sRtc = readLdrPcVal(p + 2);
+      const localTime = readLdrPcVal(p + 10);
+      const offPtr = readLdrPcVal(p + 12);
+      if (
+        sRtc &&
+        isIwramAddr(sRtc) &&
+        localTime &&
+        isIwramAddr(localTime) &&
+        sRtc !== localTime &&
+        offPtr &&
+        offPtr >= 0x02020000 &&
+        offPtr < 0x02040000
+      ) {
+        rtcCalcOff = p;
+        break;
+      }
+    }
+  }
+
+  if (rtcCalcOff === null) {
+    log.push('No-RTC: RtcCalcLocalTime no localizado (aviso de pila no parcheado).');
+    return {
+      applicable: true,
+      patched: false,
+      rtcCalcLocalTimeAddr: null,
+      rtcGetErrorStatusAddr: null,
+      rtcInitAddr: null,
+      sErrorStatusAddr: null,
+      note: 'No se localizó RtcCalcLocalTime en rtc.o',
+    };
+  }
+
+  // 2. Inside rtc.o around RtcCalcLocalTime, locate RtcGetErrorStatus() and RtcInit()
+  const winStart = Math.max(0, rtcCalcOff - 0x500);
+  const winEnd = Math.min(rom.length - 0x20, rtcCalcOff + 0x300);
+
+  let rtcGetErrorStatusOff: number | null = null;
+  let sErrorStatusAddr: number | null = null;
+  let rtcInitOff: number | null = null;
+
+  // Candidate RtcGetErrorStatus(): `ldr r0, =sErrorStatus (IWRAM); ldrh r0, [r0, #0]; bx lr`
+  const errStatusCandidates: Array<{ off: number; iwram: number }> = [];
+  for (let p = winStart; p < winEnd; p += 2) {
+    const ins0 = readU16(rom, p);
+    const ins1 = readU16(rom, p + 2);
+    const ins2 = readU16(rom, p + 4);
+    if ((ins0 & 0xff00) === 0x4800 && ins1 === 0x8800 && ins2 === 0x4770) {
+      const val = readLdrPcVal(p);
+      if (val !== null && isIwramAddr(val)) {
+        errStatusCandidates.push({ off: p, iwram: val });
+      }
+    }
+  }
+
+  // Match the candidate whose IWRAM `sErrorStatus` is written by RtcInit() (which calls into siirtc.o)
+  for (const cand of errStatusCandidates) {
+    let matchedInit: number | null = null;
+    for (let p = winStart; p < winEnd; p += 2) {
+      if ((readU16(rom, p) & 0xff00) !== 0xb500) continue; // push {..., lr}
+      const poolVals = Array.from(collectFunctionLiteralPool(rom, p, 0x160).values());
+      if (!poolVals.includes(cand.iwram)) continue;
+
+      // Verify this function calls into siirtc.o (SiiRtcUnprotect / SiiRtcProbe / SiiRtcGetStatus)
+      let siiCalls = 0;
+      for (let q = p; q < Math.min(rom.length - 4, p + 0xe0); q += 2) {
+        if (q > p + 4 && (readU16(rom, q) & 0xff00) === 0xb500) break;
+        const tgt = decodeBlTarget(rom, q);
+        if (tgt !== null && tgt >= siiMin && tgt <= siiMax) {
+          siiCalls++;
+          q += 2;
+        }
+      }
+      if (siiCalls >= 2) {
+        matchedInit = p;
+        break;
+      }
+    }
+    if (matchedInit !== null) {
+      rtcGetErrorStatusOff = cand.off;
+      sErrorStatusAddr = cand.iwram;
+      rtcInitOff = matchedInit;
+      break;
+    }
+  }
+
+  // Fallback: if RtcGetErrorStatus was uniquely found even without siiCalls>=2, still patch it
+  if (rtcGetErrorStatusOff === null && errStatusCandidates.length === 1) {
+    rtcGetErrorStatusOff = errStatusCandidates[0].off;
+    sErrorStatusAddr = errStatusCandidates[0].iwram;
+  }
+
+  let patchedAny = false;
+  if (rtcGetErrorStatusOff !== null) {
+    // mov r0, #0; bx lr; nop -> RtcGetErrorStatus() always returns 0 (never shows dry-battery screen!)
+    writeU16(rom, rtcGetErrorStatusOff + 0, 0x2000);
+    writeU16(rom, rtcGetErrorStatusOff + 2, 0x4770);
+    writeU16(rom, rtcGetErrorStatusOff + 4, 0x46c0);
+    patchedAny = true;
+    log.push(
+      `No-RTC: Patched RtcGetErrorStatus @ ${formatHex(GBA_ROM_BASE + rtcGetErrorStatusOff)} -> return 0 (aviso de pila agotada eliminado)`
+    );
+  }
+
+  if (rtcInitOff !== null && sErrorStatusAddr !== null) {
+    // Patch RtcInit() -> sErrorStatus = 1 (RTC_INIT_ERROR); return immediately without probing GPIO 0x080000C4!
+    // This guarantees ZERO stray writes to NOR Flash ROM space at boot or during gameplay (RtcGetInfo uses sRtcDummy).
+    if ((rtcInitOff & 3) === 0) {
+      writeU16(rom, rtcInitOff + 0, 0x2001); // mov  r0, #1
+      writeU16(rom, rtcInitOff + 2, 0x4901); // ldr  r1, [pc, #4] -> rtcInitOff + 8
+      writeU16(rom, rtcInitOff + 4, 0x8008); // strh r0, [r1, #0]
+      writeU16(rom, rtcInitOff + 6, 0x4770); // bx   lr
+      writeU32(rom, rtcInitOff + 8, sErrorStatusAddr);
+    } else {
+      writeU16(rom, rtcInitOff + 0, 0x2001); // mov  r0, #1
+      writeU16(rom, rtcInitOff + 2, 0x4901); // ldr  r1, [pc, #4] -> rtcInitOff + 10
+      writeU16(rom, rtcInitOff + 4, 0x8008); // strh r0, [r1, #0]
+      writeU16(rom, rtcInitOff + 6, 0x4770); // bx   lr
+      writeU16(rom, rtcInitOff + 8, 0x46c0); // nop
+      writeU32(rom, rtcInitOff + 10, sErrorStatusAddr);
+    }
+    patchedAny = true;
+    log.push(
+      `No-RTC: Patched RtcInit @ ${formatHex(GBA_ROM_BASE + rtcInitOff)} -> sErrorStatus(${formatHex(sErrorStatusAddr)})=1 sin escrituras GPIO 0x080000C4`
+    );
+  }
+
+  return {
+    applicable: true,
+    patched: patchedAny,
+    rtcCalcLocalTimeAddr: (GBA_ROM_BASE + rtcCalcOff) >>> 0,
+    rtcGetErrorStatusAddr: rtcGetErrorStatusOff !== null ? (GBA_ROM_BASE + rtcGetErrorStatusOff) >>> 0 : null,
+    rtcInitAddr: rtcInitOff !== null ? (GBA_ROM_BASE + rtcInitOff) >>> 0 : null,
+    sErrorStatusAddr,
+    note: patchedAny
+      ? 'No-RTC OK (sin aviso de pila agotada ni escrituras GPIO en NOR)'
+      : 'No se pudo localizar RtcGetErrorStatus en rtc.o',
+  };
 }
 
 /**
@@ -1764,6 +2047,8 @@ export function patchRomForBatterylessRepro(inputRom: Uint8Array): BatterylessPa
   // 1. bl_read_flash(r0=sectorNum, r1=offset, r2=dest, r3=size) — entered with lr on stack
   drv.label('bl_read_flash');
   drv.push(0x30, false); // push {r4, r5}
+  drv.movImm(4, 0x1f);
+  drv.andReg(0, 4); // clamp sectorNum 0..31 (protects against dirty upper bits in u16)
   drv.lslImm(0, 0, 12);
   drv.ldrLit(4, saveBlockAddr);
   drv.addReg(0, 0, 4);
@@ -1791,6 +2076,8 @@ export function patchRomForBatterylessRepro(inputRom: Uint8Array): BatterylessPa
   // 3. bl_verify_flash_sector_nbytes(r0=sectorNum, r1=src, r2=nBytes) — entered with lr on stack
   drv.label('bl_verify_flash_sector_nbytes');
   drv.push(0x30, false); // push {r4, r5}
+  drv.movImm(4, 0x1f);
+  drv.andReg(0, 4); // clamp sectorNum 0..31
   drv.lslImm(0, 0, 12);
   drv.ldrLit(4, saveBlockAddr);
   drv.addReg(0, 0, 4);
@@ -2035,6 +2322,9 @@ export function patchRomForBatterylessRepro(inputRom: Uint8Array): BatterylessPa
   log.push(
     `Hooked ReadFlash (${formatHex(scan.readFlashAddr!)}), VerifyFlashSector (${formatHex(scan.verifyFlashSectorAddr!)}), VerifyFlashSectorNBytes (${formatHex(scan.verifyFlashSectorNBytesAddr!)})`
   );
+  // Hook 4: Suppress Hoenn dry-battery warning & prevent rogue boot/gameplay GPIO writes to NOR Flash
+  const noRtc = scanAndPatchHoennNoRtc(rom, log);
+
   log.push(
     `Batteryless NOR Driver @ ${formatHex(driverBaseAddr)} (${driverBytes.length} B, IWRAM worker ${iwramWorker.length} B)`
   );
@@ -2052,6 +2342,7 @@ export function patchRomForBatterylessRepro(inputRom: Uint8Array): BatterylessPa
     backupBlockAddr,
     saveBlockAddr,
     scan,
+    noRtc,
     verificationLog: log,
   };
 }

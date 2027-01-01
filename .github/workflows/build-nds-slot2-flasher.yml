@@ -30,6 +30,11 @@ jobs:
           BANNER_OFF=$(od -An -t u4 -j 104 -N 4 murphy-gba-flasher.nds | tr -d ' ')
           echo "NDS Banner offset: $BANNER_OFF"
           test "$BANNER_OFF" -gt 0
+          if [ -f "$DEVKITPRO/calico/include/calico/nds/gbacart.h" ]; then
+            echo "Checking calico gbacartOpen linkage in ELF..."
+            arm-none-eabi-nm murphy-gba-flasher.elf | grep -E 'gbacartOpen|slot2_probe_cart'
+            arm-none-eabi-nm murphy-gba-flasher.elf | grep -q 'gbacartOpen'
+          fi
 
       - name: Upload murphy-gba-flasher.nds artifact
         uses: actions/upload-artifact@v4

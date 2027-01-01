@@ -8,9 +8,104 @@ static uint16_t s_top_fb[SCREEN_W * SCREEN_H];
 static uint16_t s_sub_fb[SCREEN_W * SCREEN_H];
 static uint16_t *s_top_vram = NULL;
 static uint16_t *s_sub_vram = NULL;
+static bool s_colorblind = false;
+static UiScreenMode s_screen_mode = UI_SCREEN_DUAL;
+
+/* Default Murphy Games Deep Indigo + Neon theme (matches Murphy Games Save Sync) */
+static const UiPalette PAL_STANDARD = {
+    .bg_top     = MG_RGB(12, 24, 62),
+    .bg_mid     = MG_RGB(22, 44, 102),
+    .bg_bot     = MG_RGB(10, 20, 52),
+    .panel_bg   = MG_RGB(14, 30, 72),
+    .panel_dark = MG_RGB(9, 20, 50),
+    .border     = MG_RGB(72, 168, 255),
+    .border_dim = MG_RGB(48, 104, 178),
+    .accent     = MG_RGB(96, 232, 255),
+    .tab_act_t  = MG_RGB(34, 184, 255),
+    .tab_act_b  = MG_RGB(16, 98, 196),
+    .tab_idle_t = MG_RGB(24, 48, 108),
+    .tab_idle_b = MG_RGB(15, 32, 76),
+    .row_sel_t  = MG_RGB(26, 136, 240),
+    .row_sel_b  = MG_RGB(16, 82, 180),
+    .header_bar = MG_RGB(20, 96, 172),
+    .white      = MG_RGB(245, 250, 255),
+    .text_soft  = MG_RGB(182, 214, 255),
+    .cyan       = MG_RGB(96, 234, 255),
+    .yellow     = MG_RGB(255, 212, 74),
+    .green      = MG_RGB(78, 240, 142),
+    .red        = MG_RGB(255, 96, 112),
+    .btn_a_bdr  = MG_RGB(235, 132, 48),
+    .btn_x_bdr  = MG_RGB(56, 204, 118),
+    .btn_y_bdr  = MG_RGB(168, 106, 245),
+    .btn_b_bdr  = MG_RGB(76, 168, 255)
+};
+
+/* Okabe-Ito colorblind-safe high-contrast palette over deep slate-indigo */
+static const UiPalette PAL_OKABE_ITO = {
+    .bg_top     = MG_RGB(12, 20, 44),
+    .bg_mid     = MG_RGB(20, 34, 70),
+    .bg_bot     = MG_RGB(10, 16, 36),
+    .panel_bg   = MG_RGB(16, 26, 56),
+    .panel_dark = MG_RGB(10, 18, 40),
+    .border     = MG_RGB(86, 180, 233),  /* Okabe-Ito Sky Blue (#56B4E9) */
+    .border_dim = MG_RGB(0, 114, 178),   /* Okabe-Ito Blue (#0072B2) */
+    .accent     = MG_RGB(240, 228, 66),  /* Okabe-Ito Yellow (#F0E442) */
+    .tab_act_t  = MG_RGB(0, 114, 178),   /* Okabe-Ito Blue */
+    .tab_act_b  = MG_RGB(0, 74, 128),
+    .tab_idle_t = MG_RGB(24, 38, 76),
+    .tab_idle_b = MG_RGB(16, 26, 54),
+    .row_sel_t  = MG_RGB(0, 114, 178),
+    .row_sel_b  = MG_RGB(0, 78, 132),
+    .header_bar = MG_RGB(0, 92, 148),
+    .white      = MG_RGB(252, 252, 252),
+    .text_soft  = MG_RGB(200, 224, 245),
+    .cyan       = MG_RGB(86, 180, 233),  /* Sky Blue */
+    .yellow     = MG_RGB(240, 228, 66),  /* Yellow */
+    .green      = MG_RGB(0, 184, 134),   /* Bright Bluish Green (Okabe-Ito) */
+    .red        = MG_RGB(230, 159, 0),   /* Okabe-Ito Orange (#E69F00) for alert contrast */
+    .btn_a_bdr  = MG_RGB(213, 94, 0),    /* Okabe-Ito Vermilion (#D55E00) */
+    .btn_x_bdr  = MG_RGB(86, 180, 233),  /* Okabe-Ito Sky Blue */
+    .btn_y_bdr  = MG_RGB(204, 121, 167), /* Okabe-Ito Reddish Purple (#CC79A7) */
+    .btn_b_bdr  = MG_RGB(240, 228, 66)   /* Okabe-Ito Yellow */
+};
+
+const UiPalette *ui_pal(void) {
+    return s_colorblind ? &PAL_OKABE_ITO : &PAL_STANDARD;
+}
+
+void ui_set_colorblind(bool enabled) {
+    s_colorblind = enabled;
+}
+
+bool ui_get_colorblind(void) {
+    return s_colorblind;
+}
+
+void ui_set_screen_mode(UiScreenMode mode) {
+    if (mode > UI_SCREEN_TOP_ONLY) mode = UI_SCREEN_DUAL;
+    s_screen_mode = mode;
+
+    /* Always keep MAIN on Top and SUB on Bottom for predictable touch coordinates */
+    lcdMainOnTop();
+
+#if defined(PM_BACKLIGHT_TOP) && defined(PM_BACKLIGHT_BOTTOM)
+    if (mode == UI_SCREEN_DUAL) {
+        powerOn(PM_BACKLIGHT_TOP | PM_BACKLIGHT_BOTTOM);
+    } else if (mode == UI_SCREEN_BOTTOM_ONLY) {
+        powerOff(PM_BACKLIGHT_TOP);
+        powerOn(PM_BACKLIGHT_BOTTOM);
+    } else {
+        powerOn(PM_BACKLIGHT_TOP);
+        powerOff(PM_BACKLIGHT_BOTTOM);
+    }
+#endif
+}
+
+UiScreenMode ui_get_screen_mode(void) {
+    return s_screen_mode;
+}
 
 void ui_init_video(void) {
-    /* Put MAIN engine on Top Screen and SUB engine on Bottom (Touch) Screen */
     lcdMainOnTop();
 
     videoSetMode(MODE_5_2D);
@@ -25,8 +120,9 @@ void ui_init_video(void) {
     s_top_vram = bgGetGfxPtr(bg_top);
     s_sub_vram = bgGetGfxPtr(bg_sub);
 
-    memset(s_top_fb, 0, sizeof(s_top_fb));
-    memset(s_sub_fb, 0, sizeof(s_sub_fb));
+    ui_clear_fb(s_top_fb, 0x8000U);
+    ui_clear_fb(s_sub_fb, 0x8000U);
+    ui_set_screen_mode(UI_SCREEN_DUAL);
     ui_present_both();
 }
 
@@ -38,9 +134,20 @@ uint16_t *ui_sub_fb(void) {
     return s_sub_fb;
 }
 
+void ui_clear_fb(uint16_t *fb, uint16_t col) {
+    for (int i = 0; i < SCREEN_W * SCREEN_H; i++) {
+        fb[i] = col;
+    }
+}
+
 void ui_present_top(void) {
     DC_FlushRange(s_top_fb, sizeof(s_top_fb));
     dmaCopy(s_top_fb, s_top_vram, sizeof(s_top_fb));
+}
+
+void ui_present_sub(void) {
+    DC_FlushRange(s_sub_fb, sizeof(s_sub_fb));
+    dmaCopy(s_sub_fb, s_sub_vram, sizeof(s_sub_fb));
 }
 
 void ui_present_both(void) {
@@ -61,12 +168,13 @@ static inline uint16_t lerp_rgb15(uint16_t c0, uint16_t c1, int num, int den) {
 }
 
 void ui_draw_bg_gradient(uint16_t *fb) {
+    const UiPalette *p = ui_pal();
     for (int y = 0; y < SCREEN_H; y++) {
         uint16_t col;
         if (y < SCREEN_H / 2) {
-            col = lerp_rgb15(COL_BG_TOP, COL_BG_MID, y, SCREEN_H / 2);
+            col = lerp_rgb15(p->bg_top, p->bg_mid, y, SCREEN_H / 2);
         } else {
-            col = lerp_rgb15(COL_BG_MID, COL_BG_BOT, y - SCREEN_H / 2, SCREEN_H / 2);
+            col = lerp_rgb15(p->bg_mid, p->bg_bot, y - SCREEN_H / 2, SCREEN_H / 2);
         }
         uint16_t *row = fb + y * SCREEN_W;
         for (int x = 0; x < SCREEN_W; x++) {
@@ -159,7 +267,7 @@ void ui_draw_text(uint16_t *fb, int x, int y, const char *s, uint16_t col) {
     int cx = x;
     while (*s) {
         ui_draw_char(fb, cx, y, *s++, col);
-        cx += 7; /* Slight 7px tracking matches crisp DS UI density */
+        cx += 7;
     }
 }
 
@@ -184,6 +292,19 @@ void ui_draw_text_compact(uint16_t *fb, int x, int y, const char *s, uint16_t co
     }
 }
 
+void ui_draw_text_compact_clip(uint16_t *fb, int x, int y, const char *s, int max_chars, uint16_t col) {
+    int cx = x;
+    int len = (int)strlen(s);
+    for (int i = 0; i < len && i < max_chars; i++) {
+        if (len > max_chars && i == max_chars - 1) {
+            ui_draw_char(fb, cx, y, '~', col);
+            break;
+        }
+        ui_draw_char(fb, cx, y, s[i], col);
+        cx += 6;
+    }
+}
+
 void ui_draw_badge(uint16_t *fb, int x, int y, int w, int h, const char *label, uint16_t bg, uint16_t bdr, uint16_t txt) {
     ui_draw_panel(fb, x, y, w, h, bg, bdr);
     int len = (int)strlen(label);
@@ -201,4 +322,111 @@ void ui_draw_progress_bar(uint16_t *fb, int x, int y, int w, int h, int percent,
     if (inner_w > 0) {
         ui_fill_rect(fb, x + 2, y + 2, inner_w, h - 4, fill_col);
     }
+}
+
+/* Graphical shoulder button glyph (13x11) matching Murphy Games Save Sync */
+void ui_draw_glyph_lr(uint16_t *fb, int x, int y, char letter) {
+    uint16_t fill = MG_RGB(162, 184, 214);
+    uint16_t hi   = MG_RGB(224, 238, 252);
+    uint16_t dark = MG_RGB(26, 42, 74);
+    /* Chamfered shoulder key cap */
+    ui_fill_rect(fb, x + 1, y, 11, 1, hi);
+    ui_fill_rect(fb, x, y + 1, 13, 9, fill);
+    ui_fill_rect(fb, x + 1, y + 10, 11, 1, dark);
+    ui_fill_rect(fb, x + 1, y + 1, 11, 1, hi);
+    ui_draw_char(fb, x + 3, y + 2, letter, dark);
+}
+
+/* Crisp triangular arrow (5x7) for carousel / pagination */
+void ui_draw_glyph_arrow(uint16_t *fb, int x, int y, bool right, uint16_t col) {
+    for (int r = 0; r < 7; r++) {
+        int span = (r <= 3) ? (r + 1) : (7 - r);
+        if (right) {
+            ui_fill_rect(fb, x, y + r, span, 1, col);
+        } else {
+            ui_fill_rect(fb, x + (4 - span), y + r, span, 1, col);
+        }
+    }
+}
+
+/* Paired left/right D-Pad directional triangles (13x7) */
+void ui_draw_glyph_dpad_lr(uint16_t *fb, int x, int y) {
+    ui_draw_glyph_arrow(fb, x, y, false, COL_CYAN);
+    ui_draw_glyph_arrow(fb, x + 8, y, true, COL_CYAN);
+}
+
+/* Compact graphical START pill (31x11) */
+void ui_draw_glyph_start(uint16_t *fb, int x, int y) {
+    uint16_t bg  = MG_RGB(48, 72, 118);
+    uint16_t bdr = COL_BORDER;
+    ui_fill_rect(fb, x + 2, y, 27, 11, bg);
+    ui_fill_rect(fb, x + 1, y + 1, 29, 9, bg);
+    ui_fill_rect(fb, x + 2, y, 27, 1, bdr);
+    ui_fill_rect(fb, x + 2, y + 10, 27, 1, bdr);
+    ui_fill_rect(fb, x, y + 2, 1, 7, bdr);
+    ui_fill_rect(fb, x + 30, y + 2, 1, 7, bdr);
+    ui_draw_text_compact(fb, x + 2, y + 2, "START", COL_WHITE);
+}
+
+/* Crisp 16x16 Power / Exit icon (matches EXIT tab icon in Murphy Games Save Sync) */
+void ui_draw_glyph_power(uint16_t *fb, int x, int y, uint16_t col) {
+    static const uint16_t rows[16] = {
+        0x0180U, /* .......##....... */
+        0x0180U, /* .......##....... */
+        0x0180U, /* .......##....... */
+        0x0DB0U, /* ....##.##.##.... */
+        0x1998U, /* ...##..##..##... */
+        0x318CU, /* ..##...##...##.. */
+        0x6186U, /* .##....##....##. */
+        0x6186U, /* .##....##....##. */
+        0x6006U, /* .##..........##. */
+        0x6006U, /* .##..........##. */
+        0x6006U, /* .##..........##. */
+        0x300CU, /* ..##........##.. */
+        0x1818U, /* ...##......##... */
+        0x0FF0U, /* ....########.... */
+        0x03C0U, /* ......####...... */
+        0x0000U
+    };
+    for (int r = 0; r < 16; r++) {
+        uint16_t mask = rows[r];
+        int yy = y + r;
+        if (yy < 0 || yy >= SCREEN_H) continue;
+        uint16_t *dst = fb + yy * SCREEN_W;
+        for (int c = 0; c < 16; c++) {
+            if ((mask & (0x8000U >> c)) != 0U) {
+                int xx = x + c;
+                if (xx >= 0 && xx < SCREEN_W) {
+                    dst[xx] = col;
+                }
+            }
+        }
+    }
+}
+
+/* Face button glyph: uses official Murphy Games sprite in standard mode,
+ * or high-contrast Okabe-Ito circular cap in colorblind mode */
+void ui_draw_glyph_face_btn(uint16_t *fb, int x, int y, char letter, const uint16_t *sprite12) {
+    if (!s_colorblind && sprite12 != NULL) {
+        ui_draw_sprite(fb, x, y, 12, 12, sprite12);
+        return;
+    }
+    const UiPalette *p = ui_pal();
+    uint16_t fill = p->btn_a_bdr;
+    uint16_t txt  = p->white;
+    if (letter == 'B') {
+        fill = p->btn_b_bdr;
+        txt  = MG_RGB(12, 18, 36);
+    } else if (letter == 'X') {
+        fill = p->btn_x_bdr;
+        txt  = MG_RGB(12, 18, 36);
+    } else if (letter == 'Y') {
+        fill = p->btn_y_bdr;
+        txt  = p->white;
+    }
+    /* Rounded 12x12 circle cap */
+    ui_fill_rect(fb, x + 3, y, 6, 12, fill);
+    ui_fill_rect(fb, x + 1, y + 1, 10, 10, fill);
+    ui_fill_rect(fb, x, y + 3, 12, 6, fill);
+    ui_draw_char(fb, x + 3, y + 2, letter, txt);
 }

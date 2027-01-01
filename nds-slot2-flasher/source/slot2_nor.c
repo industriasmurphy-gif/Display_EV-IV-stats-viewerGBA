@@ -21,6 +21,7 @@
 /* Chunk buffer for SD <-> Slot-2 streaming (32 KB fits comfortably in NDS 4 MB main RAM) */
 static uint8_t s_io_buf[32768];
 static bool s_gbacart_opened = false;
+static uint16_t s_active_timing = 0x0000U;
 
 static inline void bus_delay(int cycles) {
     for (volatile int i = 0; i < cycles; i++) {
@@ -29,20 +30,40 @@ static inline void bus_delay(int cycles) {
 }
 
 /*
- * Re-assert ARM9 Slot-2 ownership and ultra-safe 18/6 cycle waitstates.
+ * Swap bits D0 and D1 on command halfwords for D0/D1-swapped bootleg PCBs
+ * (e.g., 0x00AA -> 0x00A9, 0x0055 -> 0x0056, 0x00A0 -> 0x00A0, 0x0080 -> 0x0080).
+ */
+static inline uint16_t amd_cmd_word(Slot2FlashKind kind, uint16_t cmd) {
+    if (kind != S2_FLASH_AMD_555_SWAP) return cmd;
+    uint16_t b0 = (cmd & 0x0001U) << 1;
+    uint16_t b1 = (cmd & 0x0002U) >> 1;
+    return (uint16_t)((cmd & ~0x0003U) | b0 | b1);
+}
+
+/*
+ * Re-assert ARM9 Slot-2 ownership and waitstates.
  * Must be called after SD card fread()/fwrite() because some R4 DLDI drivers
  * overwrite REG_EXMEMCNT during Slot-1 transfers.
  */
-static inline void slot2_reassert_bus(void) {
+static inline void slot2_apply_timing(uint16_t timing) {
+    s_active_timing = (uint16_t)(timing & 0x001FU);
     /*
      * REG_EXMEMCNT (0x04000204):
-     *   bits 0..1 = 3 (SRAM 18 cycles)
-     *   bits 2..3 = 3 (ROM 1st access 18 cycles - safest for slow 70-110ns bootleg NOR!)
-     *   bit  4    = 0 (ROM 2nd access 6 cycles)
+     *   bits 0..4 = SRAM/ROM waitstates (0x0000 = Burn2Slot 10/6 cycles; 0x000F = slow 18/6 cycles)
      *   bit  7    = 0 (ARM9 owns GBA Slot-2; 1 = ARM7!)
      */
-    REG_EXMEMCNT = (REG_EXMEMCNT & ~0x009FU) | 0x000FU;
+    REG_EXMEMCNT = (uint16_t)((REG_EXMEMCNT & ~0x009FU) | s_active_timing);
     bus_delay(32);
+}
+
+static inline void slot2_reassert_bus(const Slot2CartInfo *info) {
+    uint16_t t = info ? info->exmem_timing : s_active_timing;
+    slot2_apply_timing(t);
+}
+
+static inline void slot2_flush_probe_cache(void) {
+    DC_FlushAll();
+    DC_InvalidateRange((void *)0x08000000U, 0x4000U);
 }
 
 void slot2_init_bus(void) {
@@ -54,7 +75,8 @@ void slot2_init_bus(void) {
     sysSetCartOwner(BUS_OWNER_ARM9);
     s_gbacart_opened = true;
 #endif
-    slot2_reassert_bus();
+    /* Start with Burn2Slot-exact timing (0x0000 = 10/6 cycles, ARM9 owns Slot-2) */
+    slot2_apply_timing(s_active_timing);
     bus_delay(64);
 }
 
@@ -78,17 +100,33 @@ static inline bool is_amd_family(Slot2FlashKind kind) {
     return (kind == S2_FLASH_AMD_555 ||
             kind == S2_FLASH_AMD_AAA ||
             kind == S2_FLASH_AMD_AAA_554 ||
-            kind == S2_FLASH_AMD_5555);
+            kind == S2_FLASH_AMD_5555 ||
+            kind == S2_FLASH_AMD_555_SWAP);
 }
 
-static void nor_reset_all(void) {
+/*
+ * Clean AMD/Spansion-only Read Array reset (NO Intel 0x50/0xFF writes that
+ * could confuse Spansion S29GL / Micron M29EW state machines before Autoselect).
+ */
+static void nor_reset_amd(void) {
+    volatile uint16_t *base = GBA_ROM_U16;
+    base[0] = 0x00F0U;
+    bus_delay(32);
+    base[0x0555U] = 0x00AAU;
+    base[0x02AAU] = 0x0055U;
+    base[0x0555U] = 0x00F0U;
+    bus_delay(48);
+    base[0] = 0x00F0U;
+    bus_delay(32);
+    slot2_flush_probe_cache();
+}
+
+static void nor_reset_intel(void) {
     volatile uint16_t *base = GBA_ROM_U16;
     base[0] = 0x0050U;
     base[0] = 0x00FFU;
-    base[0] = 0x00F0U;
-    base[0x0555U] = 0x00F0U;
-    base[0x0AAAU] = 0x00F0U;
-    bus_delay(96);
+    bus_delay(48);
+    slot2_flush_probe_cache();
 }
 
 static void nor_reset_read(Slot2FlashKind kind) {
@@ -143,15 +181,16 @@ static void identify_chip_label(Slot2CartInfo *info) {
 
     if (is_amd_family(info->kind) && info->kind != S2_FLASH_AMD_5555) {
         const char *tag =
-            (info->kind == S2_FLASH_AMD_AAA)     ? " AAA" :
-            (info->kind == S2_FLASH_AMD_AAA_554) ? " A54" : "";
-        if ((m == 0x0089U || m == 0x0020U) && d == 0x227EU) {
+            (info->kind == S2_FLASH_AMD_AAA)      ? " AAA" :
+            (info->kind == S2_FLASH_AMD_AAA_554)  ? " A54" :
+            (info->kind == S2_FLASH_AMD_555_SWAP) ? " SWP" : "";
+        if ((m == 0x0089U || m == 0x0020U) && (d == 0x227EU || d == 0x227DU)) {
             if (e1 == 0x2221U || info->total_size == 16U * 1024U * 1024U) {
                 snprintf(info->chip_name, sizeof(info->chip_name), "JS28F128M29EWL%s", tag);
             } else {
                 snprintf(info->chip_name, sizeof(info->chip_name), "Micron M29EW%s", tag);
             }
-        } else if (d == 0x227EU) {
+        } else if (d == 0x227EU || d == 0x227DU) {
             snprintf(info->chip_name, sizeof(info->chip_name), "Spansion S29GL 227E%s", tag);
         } else if (m == 0x00C2U) {
             snprintf(info->chip_name, sizeof(info->chip_name), "Macronix MX29GL%s", tag);
@@ -226,16 +265,24 @@ static bool probe_amd_pair(
     uint32_t c2,
     uint16_t orig0,
     uint16_t orig1,
-    uint16_t orig2
+    uint16_t orig2,
+    uint16_t *diag_id0,
+    uint16_t *diag_id1
 ) {
     volatile uint16_t *base = GBA_ROM_U16;
-    base[0] = 0x00F0U;
+    uint16_t w_aa = amd_cmd_word(kind, 0x00AAU);
+    uint16_t w_55 = amd_cmd_word(kind, 0x0055U);
+    uint16_t w_90 = amd_cmd_word(kind, 0x0090U);
+    uint16_t w_f0 = amd_cmd_word(kind, 0x00F0U);
+
+    base[0] = w_f0;
     bus_delay(32);
 
-    base[c1] = 0x00AAU;
-    base[c2] = 0x0055U;
-    base[c1] = 0x0090U;
+    base[c1] = w_aa;
+    base[c2] = w_55;
+    base[c1] = w_90;
     bus_delay(64);
+    slot2_flush_probe_cache();
 
     uint16_t id0 = base[0];
     uint16_t id1 = base[1];
@@ -245,14 +292,18 @@ static bool probe_amd_pair(
     uint16_t ext1_s = base[0x1CU];
     uint16_t ext2_s = base[0x1EU];
 
-    base[0] = 0x00F0U;
+    base[0] = w_f0;
     bus_delay(48);
+    slot2_flush_probe_cache();
 
-    bool shifted_227e = (id2 == 0x227EU && id1 != 0x227EU);
+    bool shifted_227e = ((id2 == 0x227EU || id2 == 0x227DU) && id1 != 0x227EU && id1 != 0x227DU);
     uint16_t dev = shifted_227e ? id2 : id1;
 
+    if (diag_id0) *diag_id0 = id0;
+    if (diag_id1) *diag_id1 = dev;
+
     /* Instant match for Spansion / Micron / Macronix 0x227E (Burn2Slot signature!) */
-    bool is_227e = (dev == 0x227EU);
+    bool is_227e = (dev == 0x227EU || dev == 0x227DU);
     bool changed = (id0 != orig0 || id1 != orig1 || (shifted_227e && id2 != orig2));
     bool non_trivial = !(id0 == 0xFFFFU && dev == 0xFFFFU) && !(id0 == 0x0000U && dev == 0x0000U);
 
@@ -266,7 +317,7 @@ static bool probe_amd_pair(
         info->ext_id2 = shifted_227e ? ext2_s : ext2;
 
         /* Infer default size from extended ID for 0x227E chips in case CFI isn't read */
-        if (dev == 0x227EU) {
+        if (is_227e) {
             if (info->ext_id1 == 0x2222U || info->ext_id1 == 0x2223U) {
                 info->total_size = 32U * 1024U * 1024U;
             } else if (info->ext_id1 == 0x2210U || info->ext_id1 == 0x220CU) {
@@ -282,9 +333,11 @@ static bool probe_amd_pair(
 
 static bool probe_cfi_at(Slot2CartInfo *info, uint32_t cmd_off, uint16_t *primary_algo_out) {
     volatile uint16_t *base = GBA_ROM_U16;
-    nor_reset_all();
+    base[0] = 0x00F0U;
+    bus_delay(32);
     base[cmd_off] = 0x0098U;
     bus_delay(64);
+    slot2_flush_probe_cache();
 
     uint32_t stride = 0U;
     if ((base[0x10U] & 0xFFU) == 'Q' && (base[0x11U] & 0xFFU) == 'R' && (base[0x12U] & 0xFFU) == 'Y') {
@@ -294,7 +347,10 @@ static bool probe_cfi_at(Slot2CartInfo *info, uint32_t cmd_off, uint16_t *primar
     }
 
     if (stride == 0U) {
-        nor_reset_all();
+        base[0] = 0x00F0U;
+        base[0] = 0x00FFU;
+        bus_delay(32);
+        slot2_flush_probe_cache();
         return false;
     }
 
@@ -320,19 +376,20 @@ static bool probe_cfi_at(Slot2CartInfo *info, uint32_t cmd_off, uint16_t *primar
         info->write_buf_words = buf_words;
     }
 
-    nor_reset_all();
+    base[0] = 0x00F0U;
+    base[0] = 0x00FFU;
+    bus_delay(32);
+    slot2_flush_probe_cache();
     return true;
 }
 
-void slot2_probe_cart(Slot2CartInfo *info) {
-    memset(info, 0, sizeof(*info));
-    slot2_init_bus();
-
-    info->bus_open_ok = s_gbacart_opened;
+static void probe_pass_with_timing(Slot2CartInfo *info, uint16_t timing, bool save_diag) {
+    slot2_apply_timing(timing);
     info->exmem_val = REG_EXMEMCNT;
+    info->exmem_timing = timing;
 
     volatile uint16_t *base = GBA_ROM_U16;
-    nor_reset_all();
+    nor_reset_amd();
 
     uint16_t orig0 = base[0];
     uint16_t orig1 = base[1];
@@ -341,39 +398,51 @@ void slot2_probe_cart(Slot2CartInfo *info) {
     info->raw_word0 = orig0;
     info->raw_word1 = orig1;
 
-    /* Check if Slot-2 bus appears completely floating / empty */
     bool all_zero = (orig0 == 0x0000U && orig1 == 0x0000U && orig2 == 0x0000U && orig3 == 0x0000U);
     bool open_bus = (orig0 == 0x0000U && orig1 == 0x0001U && orig2 == 0x0002U && orig3 == 0x0003U);
-
     info->cart_present = !(all_zero || open_bus);
-    info->total_size = 16U * 1024U * 1024U;
-    info->sector_size = 128U * 1024U;
-    info->write_buf_words = 1U;
 
-    /* 1. Probe standard AMD / Spansion S29GL / Micron M29EW (0x0555 / 0x02AA) */
-    probe_amd_pair(info, S2_FLASH_AMD_555, 0x0555U, 0x02AAU, orig0, orig1, orig2);
+    /* 1. Standard AMD / Spansion S29GL / Micron M29EW (0x0555 / 0x02AA) - exact Burn2Slot sequence */
+    probe_amd_pair(
+        info, S2_FLASH_AMD_555, 0x0555U, 0x02AAU, orig0, orig1, orig2,
+        save_diag ? &info->probe_555_id0 : NULL,
+        save_diag ? &info->probe_555_id1 : NULL
+    );
 
-    /* 2. Probe shifted AMD / M29EW / AGB-E05-01 (0x0AAA / 0x0555 word = 0x1554 / 0x0AAA byte) */
+    /* 2. Shifted AMD / M29EW / AGB-E05-01 (0x0AAA / 0x0555 word = 0x1554 / 0x0AAA byte) */
     if (!info->writable) {
-        probe_amd_pair(info, S2_FLASH_AMD_AAA, 0x0AAAU, 0x0555U, orig0, orig1, orig2);
+        probe_amd_pair(
+            info, S2_FLASH_AMD_AAA, 0x0AAAU, 0x0555U, orig0, orig1, orig2,
+            save_diag ? &info->probe_aaa_id0 : NULL,
+            save_diag ? &info->probe_aaa_id1 : NULL
+        );
     }
 
-    /* 3. Probe shifted-A0 AMD / Spansion (0x0AAA / 0x0554 word = 0x1554 / 0x0AA8 byte) */
+    /* 3. Shifted-A0 AMD / Spansion (0x0AAA / 0x0554 word = 0x1554 / 0x0AA8 byte) */
     if (!info->writable) {
-        probe_amd_pair(info, S2_FLASH_AMD_AAA_554, 0x0AAAU, 0x0554U, orig0, orig1, orig2);
+        probe_amd_pair(info, S2_FLASH_AMD_AAA_554, 0x0AAAU, 0x0554U, orig0, orig1, orig2, NULL, NULL);
     }
 
-    /* 4. Probe Intel / Sharp 28F (0x90 @ 0x0000) */
+    /* 4. D0/D1-swapped AMD / Spansion (0x0555 / 0x02AA with 0xA9 / 0x56 / 0x90) */
     if (!info->writable) {
-        base[0] = 0x00FFU;
-        bus_delay(32);
+        probe_amd_pair(info, S2_FLASH_AMD_555_SWAP, 0x0555U, 0x02AAU, orig0, orig1, orig2, NULL, NULL);
+    }
+
+    /* 5. SST / Legacy AMD (0x5555 / 0x2AAA) */
+    if (!info->writable) {
+        probe_amd_pair(info, S2_FLASH_AMD_5555, 0x5555U, 0x2AAAU, orig0, orig1, orig2, NULL, NULL);
+    }
+
+    /* 6. Intel / Sharp 28F (0x90 @ 0x0000) - only send Intel 0x50/0xFF here */
+    if (!info->writable) {
+        nor_reset_intel();
         base[0] = 0x0090U;
         bus_delay(64);
+        slot2_flush_probe_cache();
         uint16_t id0 = base[0];
         uint16_t id1 = base[1];
         uint16_t id2 = base[2];
-        base[0] = 0x00FFU;
-        bus_delay(48);
+        nor_reset_intel();
         uint16_t dev = (id1 == orig1 && id2 != orig2) ? id2 : id1;
         if ((id0 != orig0 || dev != orig1) && id0 != 0xFFFFU && id0 != 0x0000U &&
             (id0 == 0x0089U || id0 == 0x00B0U || id0 == 0x0020U || id0 == 0x0001U)) {
@@ -385,12 +454,7 @@ void slot2_probe_cart(Slot2CartInfo *info) {
         }
     }
 
-    /* 5. Probe SST / Legacy AMD (0x5555 / 0x2AAA) */
-    if (!info->writable) {
-        probe_amd_pair(info, S2_FLASH_AMD_5555, 0x5555U, 0x2AAAU, orig0, orig1, orig2);
-    }
-
-    /* 6. Query CFI (0x98 @ 0x0055 and 0x00AA) for exact capacity & as universal fallback detector! */
+    /* 7. Query CFI (0x98 @ 0x0055, 0x00AA, 0x0555) for capacity & universal fallback detection */
     uint16_t cfi_algo = 0;
     bool cfi_ok = false;
     if (info->kind == S2_FLASH_AMD_AAA || info->kind == S2_FLASH_AMD_AAA_554) {
@@ -399,9 +463,9 @@ void slot2_probe_cart(Slot2CartInfo *info) {
     } else {
         cfi_ok = probe_cfi_at(info, 0x0055U, &cfi_algo);
         if (!cfi_ok) cfi_ok = probe_cfi_at(info, 0x00AAU, &cfi_algo);
+        if (!cfi_ok) cfi_ok = probe_cfi_at(info, 0x0555U, &cfi_algo);
     }
 
-    /* If Autoselect missed but CFI returned valid 'Q','R','Y', enable flashing from CFI algorithm! */
     if (!info->writable && cfi_ok) {
         info->cart_present = true;
         info->writable = true;
@@ -411,20 +475,58 @@ void slot2_probe_cart(Slot2CartInfo *info) {
             info->kind = S2_FLASH_AMD_555;
         }
     }
+}
 
-    nor_reset_all();
+void slot2_probe_cart(Slot2CartInfo *info) {
+    memset(info, 0, sizeof(*info));
+    slot2_init_bus();
+
+    info->bus_open_ok = s_gbacart_opened;
+    info->total_size = 16U * 1024U * 1024U;
+    info->sector_size = 128U * 1024U;
+    info->write_buf_words = 1U;
+
+    /*
+     * Dual-waitstate probing:
+     *   Pass 0: 0x0000U (Burn2Slot default 10/6 cycles)
+     *   Pass 1: 0x000FU (slow 18/6 cycles) if Pass 0 did not unlock a writable NOR chip
+     */
+    probe_pass_with_timing(info, 0x0000U, true);
+    if (!info->writable) {
+        probe_pass_with_timing(info, 0x000FU, false);
+    }
+
+    nor_reset_read(info->kind);
+    slot2_flush_probe_cache();
     identify_chip_label(info);
     parse_gba_header(info);
 }
 
+void slot2_force_spansion_227e(Slot2CartInfo *info) {
+    if (!info) return;
+    slot2_init_bus();
+    slot2_apply_timing(0x0000U);
+    info->cart_present = true;
+    info->writable = true;
+    info->exmem_timing = 0x0000U;
+    info->exmem_val = REG_EXMEMCNT;
+    info->kind = S2_FLASH_AMD_555;
+    info->manf_id = 0x0001U;
+    info->dev_id = 0x227EU;
+    info->total_size = 16U * 1024U * 1024U;
+    info->sector_size = 128U * 1024U;
+    info->write_buf_words = 1U; /* Single-word mode is universally safe for manual override */
+    snprintf(info->chip_name, sizeof(info->chip_name), "Spansion 227E (Manual)");
+}
+
 bool slot2_erase_sector(const Slot2CartInfo *info, uint32_t byte_off) {
     if (!info->writable || byte_off >= info->total_size) return false;
-    slot2_reassert_bus();
+    slot2_reassert_bus(info);
     volatile uint16_t *base = GBA_ROM_U16;
     volatile uint16_t *sec = base + (byte_off >> 1);
+    bool ok = false;
 
     if (info->kind == S2_FLASH_INTEL) {
-        /* Unlock block + wait ready + Clear Status + Block Erase */
         sec[0] = 0x0060U;
         sec[0] = 0x00D0U;
         sec[0] = 0x0070U;
@@ -432,25 +534,35 @@ bool slot2_erase_sector(const Slot2CartInfo *info, uint32_t byte_off) {
         sec[0] = 0x0050U;
         sec[0] = 0x0020U;
         sec[0] = 0x00D0U;
-        bool ok = intel_wait_ready(sec);
+        ok = intel_wait_ready(sec);
         sec[0] = 0x0050U;
         sec[0] = 0x00FFU;
         bus_delay(32);
-        return ok;
     } else {
         uint32_t c1, c2;
         amd_cmd_offsets(info->kind, &c1, &c2);
-        base[c1] = 0x00AAU;
-        base[c2] = 0x0055U;
-        base[c1] = 0x0080U;
-        base[c1] = 0x00AAU;
-        base[c2] = 0x0055U;
-        sec[0] = 0x0030U;
-        bool ok = amd_wait_toggle(sec, 0xFFFFU);
-        base[0] = 0x00F0U;
+        uint16_t w_aa = amd_cmd_word(info->kind, 0x00AAU);
+        uint16_t w_55 = amd_cmd_word(info->kind, 0x0055U);
+        uint16_t w_80 = amd_cmd_word(info->kind, 0x0080U);
+        uint16_t w_30 = amd_cmd_word(info->kind, 0x0030U);
+        uint16_t w_f0 = amd_cmd_word(info->kind, 0x00F0U);
+
+        base[c1] = w_aa;
+        base[c2] = w_55;
+        base[c1] = w_80;
+        base[c1] = w_aa;
+        base[c2] = w_55;
+        sec[0] = w_30;
+        ok = amd_wait_toggle(sec, 0xFFFFU);
+        base[0] = w_f0;
         bus_delay(32);
-        return ok;
     }
+
+    DC_InvalidateRange((void *)(uintptr_t)sec, 64U);
+    if (ok && sec[0] != 0xFFFFU) {
+        return false;
+    }
+    return ok;
 }
 
 static bool nor_program_word(const Slot2CartInfo *info, uint32_t byte_off, uint16_t val) {
@@ -471,13 +583,18 @@ static bool nor_program_word(const Slot2CartInfo *info, uint32_t byte_off, uint1
     } else {
         uint32_t c1, c2;
         amd_cmd_offsets(info->kind, &c1, &c2);
-        base[c1] = 0x00AAU;
-        base[c2] = 0x0055U;
-        base[c1] = 0x00A0U;
+        uint16_t w_aa = amd_cmd_word(info->kind, 0x00AAU);
+        uint16_t w_55 = amd_cmd_word(info->kind, 0x0055U);
+        uint16_t w_a0 = amd_cmd_word(info->kind, 0x00A0U);
+        uint16_t w_f0 = amd_cmd_word(info->kind, 0x00F0U);
+
+        base[c1] = w_aa;
+        base[c2] = w_55;
+        base[c1] = w_a0;
         dst[0] = val;
         bool ok = amd_wait_toggle(dst, val);
         if (!ok) {
-            base[0] = 0x00F0U;
+            base[0] = w_f0;
         }
         return ok;
     }
@@ -551,9 +668,12 @@ bool slot2_flash_gba_file(
     }
 
     slot2_init_bus();
+    slot2_reassert_bus(info);
     uint32_t sec_size = info->sector_size > 0 ? info->sector_size : (128U * 1024U);
     uint32_t num_sectors = (file_size + sec_size - 1U) / sec_size;
-    bool use_amd_buf = (is_amd_family(info->kind) && info->kind != S2_FLASH_AMD_5555 &&
+    bool use_amd_buf = (is_amd_family(info->kind) &&
+                        info->kind != S2_FLASH_AMD_5555 &&
+                        info->kind != S2_FLASH_AMD_555_SWAP &&
                         info->write_buf_words >= 16U);
     uint32_t buf_words = use_amd_buf ? info->write_buf_words : 1U;
 
@@ -584,7 +704,7 @@ bool slot2_flash_gba_file(
             return false;
         }
         /* Re-assert Slot-2 ownership & waitstates after DLDI SD read */
-        slot2_reassert_bus();
+        slot2_reassert_bus(info);
 
         if ((chunk & 1U) != 0U) {
             s_io_buf[chunk++] = 0xFFU;
@@ -650,7 +770,8 @@ bool slot2_flash_gba_file(
             snprintf(err_out, err_out_len, "Error leyendo SD al verificar.");
             return false;
         }
-        slot2_reassert_bus();
+        slot2_reassert_bus(info);
+        DC_InvalidateRange((void *)(uintptr_t)(rom16 + (verified >> 1)), chunk);
         uint32_t words = chunk >> 1;
         const uint16_t *exp = (const uint16_t *)s_io_buf;
         for (uint32_t i = 0; i < words; i++) {
@@ -694,7 +815,7 @@ bool slot2_dump_rom_to_file(
     volatile uint16_t *rom16 = GBA_ROM_U16;
     uint32_t done = 0;
     while (done < dump_size) {
-        slot2_reassert_bus();
+        slot2_reassert_bus(NULL);
         uint32_t remain = dump_size - done;
         uint32_t chunk = remain > sizeof(s_io_buf) ? sizeof(s_io_buf) : remain;
         uint16_t *dst = (uint16_t *)s_io_buf;
@@ -732,12 +853,8 @@ bool slot2_erase_batteryless_save(
         return false;
     }
     slot2_init_bus();
+    slot2_reassert_bus(info);
     uint32_t sec_size = info->sector_size > 0 ? info->sector_size : (128U * 1024U);
-    /*
-     * Erase the safe batteryless save+backup window (0x00FA0000..0x00FDFFFF on 16 MB carts),
-     * then attempt the top block (0x00FE0000) best-effort so WP#-locked M29EWL top blocks
-     * never cause a false failure.
-     */
     uint32_t safe_start = info->total_size - 0x60000U;
     uint32_t safe_len = 0x40000U;
     uint32_t safe_count = safe_len / sec_size;
@@ -779,7 +896,7 @@ bool slot2_backup_sram(const char *out_path, Slot2ProgressFn progress_cb, char *
     }
     volatile uint8_t *sram = GBA_SRAM_U8;
     for (uint32_t off = 0; off < SRAM_SIZE_BYTES; off += sizeof(s_io_buf)) {
-        slot2_reassert_bus();
+        slot2_reassert_bus(NULL);
         for (uint32_t i = 0; i < sizeof(s_io_buf); i++) {
             s_io_buf[i] = sram[off + i];
         }
@@ -809,7 +926,7 @@ bool slot2_restore_sram(const char *in_path, Slot2ProgressFn progress_cb, char *
     while (done < SRAM_SIZE_BYTES) {
         size_t rd = fread(s_io_buf, 1, sizeof(s_io_buf), fp);
         if (rd == 0) break;
-        slot2_reassert_bus();
+        slot2_reassert_bus(NULL);
         for (size_t i = 0; i < rd; i++) {
             sram[done + i] = s_io_buf[i];
         }

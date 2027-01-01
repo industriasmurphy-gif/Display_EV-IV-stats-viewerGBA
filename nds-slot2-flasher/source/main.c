@@ -2,6 +2,7 @@
 #include <fat.h>
 #include <dirent.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -10,21 +11,33 @@
 #include "gfx_ui.h"
 #include "mg_assets.h"
 #include "slot2_nor.h"
+#include "sd_paths.h"
+#include "config_store.h"
+#include "cart_diagnostics.h"
+#include "report_writer.h"
 
-#define MAX_FILES      256
-#define MAX_PATH_LEN   256
-#define VISIBLE_ROWS   5
-#define INFO_PAGES     4
-#define SAVE_PRESETS   4
-#define DUMP_PRESETS   4
+#define APP_SUBTITLE_STR "Save Sync v2.1b"
+#define MAX_FILES        256
+#define MAX_PATH_LEN     SD_PATH_MAX
+#define VISIBLE_ROWS_DUAL   5
+#define VISIBLE_ROWS_SINGLE 4
+#define CAROUSEL_SLOTS   5
+#define SAVE_PRESETS     4
+#define DUMP_PRESETS     4
+#define DIAG_ITEM_COUNT  8
+#define CONF_ITEM_COUNT  8
+#define EXIT_ITEM_COUNT  4
+#define GUIDE_PAGES      3
 
 typedef enum {
-    TAB_FLASH = 0,  /* GRABAR .gba -> Slot-2 */
-    TAB_DUMP  = 1,  /* VOLCAR Slot-2 -> SD   */
-    TAB_SAVES = 2,  /* SAVES SRAM <-> SD     */
-    TAB_ERASE = 3,  /* BORRAR sectores NOR   */
-    TAB_INFO  = 4,  /* INFO config y guia    */
-    TAB_COUNT = 5
+    TAB_FLASH = 0,  /* GRAB  / FLASH */
+    TAB_DUMP  = 1,  /* EXTR  / DUMP  */
+    TAB_DIAG  = 2,  /* DIAG  / DIAG  */
+    TAB_SAVES = 3,  /* SAVES / SAVES */
+    TAB_ERASE = 4,  /* BORR  / ERASE */
+    TAB_CONF  = 5,  /* CONF  / CONF  */
+    TAB_EXIT  = 6,  /* EXIT  / EXIT  */
+    TAB_COUNT = 7
 } AppTab;
 
 typedef struct {
@@ -38,17 +51,35 @@ typedef enum {
     CONFIRM_FLASH_ROM,
     CONFIRM_ERASE_SAVE_NOR,
     CONFIRM_ERASE_FIRST_SECTOR,
-    CONFIRM_RESTORE_SRAM
+    CONFIRM_RESTORE_SRAM,
+    CONFIRM_REBOOT_DS,
+    CONFIRM_POWER_OFF
 } ConfirmAction;
 
-static Slot2CartInfo g_cart;
-static bool g_fat_ok = false;
-static char g_sd_root[8] = "sd:/";
-static AppTab g_tab = TAB_FLASH;
+typedef enum {
+    MODAL_NONE = 0,
+    MODAL_GUIDE,
+    MODAL_ABOUT,
+    MODAL_HARDWARE,
+    MODAL_DIAG_ALERTS
+} ActiveModal;
 
-static char g_cwd[MAX_PATH_LEN] = "sd:/";
-static char g_save_dir[MAX_PATH_LEN] = "sd:/GBA_SAVES/";
-static char g_dump_dir[MAX_PATH_LEN] = "sd:/GBA_DUMPS/";
+static Slot2CartInfo g_cart;
+static FlasherConfig g_cfg;
+static CartDiagReport g_diag;
+static bool g_diag_has_run = false;
+static DiagSlotPref g_diag_slot_pref = DIAG_SLOT_PREF_AUTO;
+static char g_last_diag_txt[MAX_PATH_LEN] = "";
+
+static bool g_fat_ok = false;
+static char g_sd_root[12] = "fat:/";
+static char g_sd_free_str[20] = "--";
+static bool g_quit_to_loader = false;
+
+static AppTab g_tab = TAB_FLASH;
+static int g_tab_offset = 0;
+
+static char g_cwd[MAX_PATH_LEN] = "fat:/murphiesync/ROM/";
 static int g_save_preset_idx = 0;
 static int g_dump_preset_idx = 0;
 
@@ -58,49 +89,42 @@ static int g_sel = 0;
 static int g_scroll = 0;
 
 static int g_dump_sel = 0;
+static int g_diag_sel = 0;
+static int g_diag_scroll = 0;
 static int g_saves_sel = 0;
 static int g_erase_sel = 0;
-static int g_info_page = 0;  /* 0=Config, 1=Guia 1, 2=Guia 2, 3=Hardware */
-static int g_cfg_sel = 0;    /* 0=Saves dir, 1=Dumps dir, 2=Usar carpeta GRABAR, 3=Abrir Guia */
+static int g_conf_sel = 0;
+static int g_conf_scroll = 0;
+static int g_exit_sel = 0;
+
+static ActiveModal g_modal = MODAL_NONE;
+static int g_guide_page = 0;
 
 static bool g_busy = false;
 static int g_prog_pct = 0;
-static char g_status_title[48] = "LISTO PARA OPERAR";
-static char g_status_line1[64] = "Elige un archivo .gba de tu SD";
-static char g_status_line2[64] = "Para cartuchos GBA sin pila / NOR";
-static uint16_t g_status_col = COL_GREEN;
+static char g_status_title[48] = "";
+static char g_status_line1[64] = "";
+static char g_status_line2[64] = "";
+static uint16_t g_status_col = 0;
 
 static ConfirmAction g_confirm = CONFIRM_NONE;
 static char g_confirm_target[160] = "";
 
-static const char *TAB_LABELS[TAB_COUNT] = {
-    "GRABAR",
-    "VOLCAR",
-    "SAVES",
-    "BORRAR",
-    "INFO"
-};
-
-static const char *SAVE_PRESET_SUFFIX[SAVE_PRESETS] = {
-    "GBA_SAVES/",
-    "SAVES/",
-    "POKE_SAVES/",
+/* Strict /murphiesync/ presets ONLY (zero external SD folders permitted) */
+static const char *SAVE_PRESET_REL[SAVE_PRESETS] = {
+    "saves/",
+    "saves/gba/",
+    "saves/nds/",
     ""
 };
 
-static const char *DUMP_PRESET_SUFFIX[DUMP_PRESETS] = {
-    "GBA_DUMPS/",
-    "GBA_BACKUPS/",
-    "ROMS/",
+static const char *DUMP_PRESET_REL[DUMP_PRESETS] = {
+    "volcados/",
+    "volcados/gba/",
+    "ROM/backup/",
     ""
 };
 
-static const char *DUMP_OPTIONS[4] = {
-    "Copia 16 MB (Pokemon GBA)",
-    "Copia 32 MB (ROM Grande)",
-    "Copia 8 MB (Juego corto)",
-    "Copia 256 KB (Uso avanzado)"
-};
 static const uint32_t DUMP_SIZES[4] = {
     16U * 1024U * 1024U,
     32U * 1024U * 1024U,
@@ -108,16 +132,79 @@ static const uint32_t DUMP_SIZES[4] = {
     256U * 1024U
 };
 
-static const char *ERASE_OPTIONS[2] = {
-    "Borrar Save NOR (Nueva partida)",
-    "Borrar Sector 0 (Limpiar ROM)"
-};
+static const char *tr(const char *es, const char *en) {
+    return (g_cfg.lang == APP_LANG_EN) ? en : es;
+}
 
-/* Return short display path without leading "sd:" for compact UI labels */
-static const char *short_dir_label(const char *path) {
-    if (strncmp(path, "sd:", 3) == 0) return path + 3;
-    if (strncmp(path, "fat:", 4) == 0) return path + 4;
-    return path;
+static const char *tab_label(AppTab t) {
+    switch (t) {
+        case TAB_FLASH: return tr("GRAB", "FLASH");
+        case TAB_DUMP:  return tr("EXTR", "DUMP");
+        case TAB_DIAG:  return "DIAG";
+        case TAB_SAVES: return "SAVES";
+        case TAB_ERASE: return tr("BORR", "ERASE");
+        case TAB_CONF:  return "CONF";
+        case TAB_EXIT:  return "EXIT";
+        default:        return "";
+    }
+}
+
+static const char *dump_opt_label(int idx) {
+    switch (idx) {
+        case 0: return tr("Copia 16 MB (Pokemon GBA)", "Dump 16 MB (Pokemon GBA)");
+        case 1: return tr("Copia 32 MB (ROM Grande)", "Dump 32 MB (Large ROM)");
+        case 2: return tr("Copia 8 MB (Juego corto)", "Dump 8 MB (Small ROM)");
+        default: return tr("Copia 256 KB (Avanzado)", "Dump 256 KB (Advanced)");
+    }
+}
+
+static const char *erase_opt_label(int idx) {
+    return (idx == 0)
+        ? tr("Borrar Save NOR (Nueva partida)", "Erase NOR Save (New Game)")
+        : tr("Borrar Sector 0 (Limpiar ROM)", "Erase Sector 0 (Clear ROM)");
+}
+
+static const char *diag_pref_label(DiagSlotPref p) {
+    if (p == DIAG_SLOT_PREF_SLOT2) return "Slot-2 (GBA)";
+    if (p == DIAG_SLOT_PREF_SLOT1) return "Slot-1 (NDS)";
+    return "AUTO (S2>S1)";
+}
+
+static int visible_rows_now(void) {
+    return (ui_get_screen_mode() == UI_SCREEN_DUAL) ? VISIBLE_ROWS_DUAL : VISIBLE_ROWS_SINGLE;
+}
+
+static AppTab carousel_slot_tab(int slot) {
+    return (AppTab)((g_tab_offset + slot) % TAB_COUNT);
+}
+
+static bool tab_is_visible_in_carousel(AppTab t) {
+    for (int s = 0; s < CAROUSEL_SLOTS; s++) {
+        if (carousel_slot_tab(s) == t) return true;
+    }
+    return false;
+}
+
+static void step_tab(int delta) {
+    if (delta == 0) return;
+    if (delta > 0) {
+        g_tab = (AppTab)((g_tab + 1) % TAB_COUNT);
+        if (!tab_is_visible_in_carousel(g_tab)) {
+            g_tab_offset = (g_tab_offset + 1) % TAB_COUNT;
+        }
+    } else {
+        g_tab = (AppTab)((g_tab + TAB_COUNT - 1) % TAB_COUNT);
+        if (!tab_is_visible_in_carousel(g_tab)) {
+            g_tab_offset = (g_tab_offset + TAB_COUNT - 1) % TAB_COUNT;
+        }
+    }
+}
+
+static void select_tab_direct(AppTab target) {
+    g_tab = target;
+    if (!tab_is_visible_in_carousel(g_tab)) {
+        g_tab_offset = (int)target;
+    }
 }
 
 static bool ends_with_ci(const char *str, const char *ext) {
@@ -143,84 +230,66 @@ static int cmp_entries(const void *a, const void *b) {
 
 static void format_size_badge(uint32_t sz, char *out, int out_len) {
     if (sz >= 1024U * 1024U) {
-        snprintf(out, out_len, "%luMB", (unsigned long)(sz >> 20));
+        snprintf(out, (size_t)out_len, "%luMB", (unsigned long)(sz >> 20));
     } else if (sz >= 1024U) {
-        snprintf(out, out_len, "%luKB", (unsigned long)(sz >> 10));
+        snprintf(out, (size_t)out_len, "%luKB", (unsigned long)(sz >> 10));
     } else {
-        snprintf(out, out_len, "%luB", (unsigned long)sz);
+        snprintf(out, (size_t)out_len, "%luB", (unsigned long)sz);
     }
 }
 
-static void normalize_dir_slash(char *path, size_t max_len) {
-    size_t len = strlen(path);
-    if (len == 0) {
-        snprintf(path, max_len, "%s", g_sd_root);
+static void refresh_sd_free_space(void) {
+    if (!g_fat_ok) {
+        snprintf(g_sd_free_str, sizeof(g_sd_free_str), "ERR");
         return;
     }
-    if (path[len - 1] != '/' && len + 1 < max_len) {
-        path[len] = '/';
-        path[len + 1] = '\0';
+    struct statvfs sv;
+    memset(&sv, 0, sizeof(sv));
+    if (statvfs(g_sd_root, &sv) == 0 && sv.f_frsize > 0) {
+        uint64_t free_bytes = (uint64_t)sv.f_bavail * (uint64_t)sv.f_frsize;
+        uint64_t free_mb = free_bytes / (1024ULL * 1024ULL);
+        if (free_mb >= 1024ULL) {
+            uint64_t gb_x10 = (free_mb * 10ULL) / 1024ULL;
+            snprintf(g_sd_free_str, sizeof(g_sd_free_str), "%lu.%lu GB",
+                     (unsigned long)(gb_x10 / 10ULL), (unsigned long)(gb_x10 % 10ULL));
+        } else {
+            snprintf(g_sd_free_str, sizeof(g_sd_free_str), "%lu MB", (unsigned long)free_mb);
+        }
+    } else {
+        snprintf(g_sd_free_str, sizeof(g_sd_free_str), "OK");
     }
 }
 
-static void ensure_dir_exists(const char *dir_path) {
-    char tmp[MAX_PATH_LEN];
-    snprintf(tmp, sizeof(tmp), "%.*s", (int)(sizeof(tmp) - 1), dir_path);
-    size_t len = strlen(tmp);
-    while (len > 1 && tmp[len - 1] == '/') {
-        tmp[--len] = '\0';
-    }
-    if (len == 0 || strcmp(tmp, "sd:") == 0 || strcmp(tmp, "fat:") == 0) {
+static void build_unique_backup_path(char *out_path, size_t out_len) {
+    const char *prefix = (g_cart.rom_code[0] != '\0' && strcmp(g_cart.rom_code, "----") != 0)
+                             ? g_cart.rom_code
+                             : "CART";
+    sd_path_enforce_dir(g_cfg.backup_dir, sizeof(g_cfg.backup_dir), g_sd_root, "ROM/backup/");
+    struct stat st;
+    snprintf(out_path, out_len, "%s%s_BAK.gba", g_cfg.backup_dir, prefix);
+    if (stat(out_path, &st) != 0) {
         return;
     }
-    /* Create intermediate components if needed */
-    for (char *p = tmp + 1; *p; p++) {
-        if (*p == '/') {
-            if (p > tmp && p[-1] == ':') continue;
-            *p = '\0';
-            mkdir(tmp, 0777);
-            *p = '/';
+    for (int i = 1; i <= 99; i++) {
+        snprintf(out_path, out_len, "%s%s_BAK%d.gba", g_cfg.backup_dir, prefix, i);
+        if (stat(out_path, &st) != 0) {
+            return;
         }
     }
-    mkdir(tmp, 0777);
 }
 
-static void save_config_to_sd(void) {
-    if (!g_fat_ok) return;
-    char cfg_path[64];
-    snprintf(cfg_path, sizeof(cfg_path), "%smurphy_flasher.cfg", g_sd_root);
-    FILE *fp = fopen(cfg_path, "w");
-    if (!fp) return;
-    fprintf(fp, "save_dir=%s\n", g_save_dir);
-    fprintf(fp, "dump_dir=%s\n", g_dump_dir);
-    fclose(fp);
-}
-
-static void load_config_from_sd(void) {
-    snprintf(g_save_dir, sizeof(g_save_dir), "%s%s", g_sd_root, SAVE_PRESET_SUFFIX[0]);
-    snprintf(g_dump_dir, sizeof(g_dump_dir), "%s%s", g_sd_root, DUMP_PRESET_SUFFIX[0]);
-    if (!g_fat_ok) return;
-
-    char cfg_path[64];
-    snprintf(cfg_path, sizeof(cfg_path), "%smurphy_flasher.cfg", g_sd_root);
-    FILE *fp = fopen(cfg_path, "r");
-    if (!fp) return;
-
-    char line[MAX_PATH_LEN + 32];
-    while (fgets(line, sizeof(line), fp) != NULL) {
-        size_t l = strlen(line);
-        while (l > 0 && (line[l - 1] == '\n' || line[l - 1] == '\r')) {
-            line[--l] = '\0';
-        }
-        if (strncmp(line, "save_dir=", 9) == 0 && line[9] != '\0') {
-            snprintf(g_save_dir, sizeof(g_save_dir), "%.*s", (int)(sizeof(g_save_dir) - 2), line + 9);
-            normalize_dir_slash(g_save_dir, sizeof(g_save_dir));
-        } else if (strncmp(line, "dump_dir=", 9) == 0 && line[9] != '\0') {
-            snprintf(g_dump_dir, sizeof(g_dump_dir), "%.*s", (int)(sizeof(g_dump_dir) - 2), line + 9);
-            normalize_dir_slash(g_dump_dir, sizeof(g_dump_dir));
-        }
+static void clamp_scroll(int *sel, int *scroll, int count) {
+    int vr = visible_rows_now();
+    if (count <= 0) {
+        *sel = 0;
+        *scroll = 0;
+        return;
     }
-    fclose(fp);
+    if (*sel < 0) *sel = 0;
+    if (*sel >= count) *sel = count - 1;
+    if (*sel < *scroll) *scroll = *sel;
+    if (*sel >= *scroll + vr) *scroll = *sel - vr + 1;
+    if (*scroll < 0) *scroll = 0;
 }
 
 static void load_directory(const char *ext_filter) {
@@ -229,14 +298,18 @@ static void load_directory(const char *ext_filter) {
     g_scroll = 0;
     if (!g_fat_ok) return;
 
+    sd_path_enforce_dir(g_cwd, sizeof(g_cwd), g_sd_root, "ROM/");
     DIR *dir = opendir(g_cwd);
     if (!dir) {
-        snprintf(g_cwd, sizeof(g_cwd), "%s", g_sd_root);
+        sd_path_build(g_cwd, sizeof(g_cwd), g_sd_root, "ROM/");
+        sd_ensure_dir(g_cwd);
         dir = opendir(g_cwd);
         if (!dir) return;
     }
 
-    if (strcmp(g_cwd, "/") != 0 && strcmp(g_cwd, "sd:/") != 0 && strcmp(g_cwd, "fat:/") != 0) {
+    char app_root[MAX_PATH_LEN];
+    sd_path_build(app_root, sizeof(app_root), g_sd_root, "");
+    if (strcmp(g_cwd, app_root) != 0) {
         snprintf(g_files[g_file_count].name, sizeof(g_files[0].name), "..");
         g_files[g_file_count].size = 0;
         g_files[g_file_count].is_dir = true;
@@ -244,10 +317,10 @@ static void load_directory(const char *ext_filter) {
     }
 
     struct dirent *ent;
-    char full_path[MAX_PATH_LEN + 132];
+    char full_path[MAX_PATH_LEN + 260];
     while ((ent = readdir(dir)) != NULL && g_file_count < MAX_FILES) {
         if (ent->d_name[0] == '.') continue;
-        snprintf(full_path, sizeof(full_path), "%s%s", g_cwd, ent->d_name);
+        snprintf(full_path, sizeof(full_path), "%s%.255s", g_cwd, ent->d_name);
         struct stat st;
         if (stat(full_path, &st) != 0) continue;
 
@@ -267,23 +340,24 @@ static void load_directory(const char *ext_filter) {
     if (g_file_count - sort_start > 1) {
         qsort(&g_files[sort_start], (size_t)(g_file_count - sort_start), sizeof(FileEntry), cmp_entries);
     }
+    refresh_sd_free_space();
 }
 
 static void go_parent_dir(const char *ext_filter) {
-    size_t len = strlen(g_cwd);
-    if (len <= 1) return;
-    if (strcmp(g_cwd, "sd:/") == 0 || strcmp(g_cwd, "fat:/") == 0 || strcmp(g_cwd, "/") == 0) {
-        return;
+    char app_root[MAX_PATH_LEN];
+    sd_path_build(app_root, sizeof(app_root), g_sd_root, "");
+    if (strcmp(g_cwd, app_root) == 0) {
+        return; /* Keep browser strictly inside /murphiesync/ */
     }
-    if (g_cwd[len - 1] == '/') {
+    size_t len = strlen(g_cwd);
+    if (len > 1 && g_cwd[len - 1] == '/') {
         g_cwd[--len] = '\0';
     }
     char *slash = strrchr(g_cwd, '/');
     if (slash) {
         slash[1] = '\0';
-    } else {
-        snprintf(g_cwd, sizeof(g_cwd), "%s", g_sd_root);
     }
+    sd_path_enforce_dir(g_cwd, sizeof(g_cwd), g_sd_root, "");
     load_directory(ext_filter);
 }
 
@@ -300,158 +374,186 @@ static void enter_dir(const char *dirname, const char *ext_filter) {
     }
 }
 
-static void draw_top_screen(void) {
-    uint16_t *fb = ui_top_fb();
-    ui_draw_bg_gradient(fb);
-
-    /* Official Murphy Games header */
-    ui_draw_sprite(fb, 6, 5, MG_APP_ICON_W, MG_APP_ICON_H, mg_app_icon);
-    ui_draw_sprite(fb, 34, 2, MG_LOGO_BANNER_W, MG_LOGO_BANNER_H, mg_logo_banner);
-    ui_draw_text_compact(fb, 36, 25, "GBA SLOT-2 FLASHER v1.2", COL_CYAN);
-
-    /* Top-right status badge + Battery icon */
-    ui_draw_badge(
-        fb, 186, 6, 40, 13,
-        g_cart.writable ? "NOR OK" : (g_cart.cart_present ? "RO ROM" : "SIN S2"),
-        COL_PANEL_DARK,
-        g_cart.writable ? COL_GREEN_BDR : COL_ORANGE_BDR,
-        g_cart.writable ? COL_GREEN : COL_YELLOW
-    );
-    ui_draw_sprite(fb, 232, 7, MG_ICON_BAT_W, MG_ICON_BAT_H, mg_icon_bat);
-
-    ui_fill_rect(fb, 4, 34, 248, 2, COL_CYAN_GLOW);
-
-    /* Panel 1: Slot-2 Cartridge Hardware */
-    ui_draw_panel(fb, 6, 40, 244, 64, COL_PANEL_BG, COL_BORDER);
-    ui_fill_rect(fb, 12, 46, 5, 5, COL_CYAN_GLOW);
-    ui_draw_text(fb, 21, 45, "CARTUCHO SLOT-2 (GBA)", COL_WHITE);
-
-    char line[64];
-    if (g_cart.writable) {
-        ui_draw_text(fb, 12, 57, "Estado: DETECTADO (GRABABLE)", COL_GREEN);
-    } else if (g_cart.cart_present) {
-        ui_draw_text(fb, 12, 57, "Estado: SOLO LECTURA / ORIG.", COL_YELLOW);
-    } else {
-        ui_draw_text(fb, 12, 57, "Estado: SIN CARTUCHO EN S2", COL_RED);
+static void export_diag_txt_now(bool from_auto) {
+    if (!g_fat_ok) {
+        snprintf(g_status_title, sizeof(g_status_title), "%s",
+                 tr("ERROR EXPORTANDO .TXT", "TXT EXPORT ERROR"));
+        snprintf(g_status_line1, sizeof(g_status_line1), "%s",
+                 tr("MicroSD no disponible (DLDI).", "MicroSD not mounted (DLDI)."));
+        snprintf(g_status_line2, sizeof(g_status_line2), "/murphiesync/diag/");
+        g_status_col = COL_RED;
+        return;
     }
-
-    snprintf(line, sizeof(line), "Chip: %s", g_cart.chip_name);
-    ui_draw_text_clip(fb, 12, 69, line, 33, COL_CYAN);
-
-    snprintf(
-        line, sizeof(line),
-        "ID:%04X:%04X | %luMB | Sec:%luK",
-        g_cart.manf_id,
-        g_cart.dev_id,
-        (unsigned long)(g_cart.total_size >> 20),
-        (unsigned long)(g_cart.sector_size >> 10)
+    char saved_path[MAX_PATH_LEN];
+    char err[64] = "";
+    bool ok = report_writer_save_txt(
+        &g_diag, g_sd_root, g_cfg.diag_dir,
+        saved_path, sizeof(saved_path), err, sizeof(err)
     );
-    ui_draw_text_clip(fb, 12, 81, line, 33, COL_WHITE);
-
-    snprintf(line, sizeof(line), "ROM: %s [%s]", g_cart.rom_title, g_cart.rom_code);
-    ui_draw_text_clip(fb, 12, 93, line, 33, COL_TEXT_SOFT);
-
-    /* Panel 2: Operation details & live progress */
-    ui_draw_panel(fb, 6, 108, 244, 62, COL_PANEL_BG, COL_BORDER);
-    ui_draw_text_clip(fb, 12, 113, g_status_title, 33, COL_CYAN);
-    ui_draw_text_clip(fb, 12, 125, g_status_line1, 33, COL_WHITE);
-    ui_draw_text_clip(fb, 12, 137, g_status_line2, 33, g_status_col);
-
-    if (g_busy || g_prog_pct > 0) {
-        ui_draw_progress_bar(fb, 12, 151, 194, 13, g_prog_pct, g_prog_pct >= 100 ? COL_GREEN : COL_CYAN_GLOW);
-        snprintf(line, sizeof(line), "%3d%%", g_prog_pct);
-        ui_draw_text(fb, 211, 153, line, COL_WHITE);
+    if (ok) {
+        snprintf(g_last_diag_txt, sizeof(g_last_diag_txt), "%s", saved_path);
+        refresh_sd_free_space();
+        snprintf(g_status_title, sizeof(g_status_title), "%s",
+                 from_auto ? tr("DIAG OK + REPORTE .TXT GUARDADO", "DIAG OK + .TXT REPORT SAVED")
+                           : tr("REPORTE .TXT EXPORTADO OK", "DIAG .TXT REPORT EXPORTED"));
+        snprintf(g_status_line1, sizeof(g_status_line1), "%.*s",
+                 (int)(sizeof(g_status_line1) - 1), g_diag.summary);
+        snprintf(g_status_line2, sizeof(g_status_line2), "%.*s",
+                 (int)(sizeof(g_status_line2) - 1), sd_path_short(saved_path));
+        g_status_col = COL_GREEN;
     } else {
-        snprintf(line, sizeof(line), "SD:%s | Saves:%.*s",
-                 g_fat_ok ? "OK" : "ERR",
-                 16, short_dir_label(g_save_dir));
-        ui_draw_text_clip(fb, 12, 153, line, 33, COL_TEXT_SOFT);
+        snprintf(g_status_title, sizeof(g_status_title), "%s",
+                 tr("DIAG OK (ERROR AL GUARDAR .TXT)", "DIAG OK (TXT SAVE FAILED)"));
+        snprintf(g_status_line1, sizeof(g_status_line1), "%.*s",
+                 (int)(sizeof(g_status_line1) - 1), g_diag.summary);
+        snprintf(g_status_line2, sizeof(g_status_line2), "%.*s",
+                 (int)(sizeof(g_status_line2) - 1), err[0] ? err : "Error SD");
+        g_status_col = COL_RED;
     }
-
-    /* Footer controls legend (no L/R required!) */
-    ui_fill_rect(fb, 4, 173, 248, 1, COL_BORDER_DIM);
-    ui_draw_text_compact(fb, 6, 179, "<> Mod/Tactil", COL_TEXT_SOFT);
-
-    ui_draw_sprite(fb, 92, 177, MG_BTN_A_W, MG_BTN_A_H, mg_btn_a);
-    ui_draw_text_compact(fb, 106, 179, "Ok", COL_WHITE);
-
-    ui_draw_sprite(fb, 124, 177, MG_BTN_B_W, MG_BTN_B_H, mg_btn_b);
-    ui_draw_text_compact(fb, 138, 179, "Atras", COL_WHITE);
-
-    ui_draw_sprite(fb, 174, 177, MG_BTN_X_W, MG_BTN_X_H, mg_btn_x);
-    ui_draw_text_compact(fb, 188, 179, "Detec", COL_WHITE);
-
-    ui_draw_sprite(fb, 224, 177, MG_BTN_Y_W, MG_BTN_Y_H, mg_btn_y);
-    ui_draw_text_compact(fb, 238, 179, "SD", COL_WHITE);
 }
 
-static void draw_bottom_screen(void) {
-    uint16_t *fb = ui_sub_fb();
-    ui_draw_bg_gradient(fb);
+static void run_full_cart_diagnostic(bool auto_export_txt) {
+    cart_diag_run(&g_diag, g_diag_slot_pref, NULL);
+    g_diag_has_run = true;
+    if (g_diag.detected_slot == DIAG_SLOT_2_GBA) {
+        g_cart = g_diag.s2_info;
+    }
+    if (auto_export_txt) {
+        export_diag_txt_now(true);
+    }
+}
 
-    /* Top Tab Bar: [<] + 5 tabs + [>] (touchable & D-pad friendly, zero L/R needed) */
-    ui_draw_badge(fb, 4, 17, 15, 16, "<", COL_PANEL_DARK, COL_BORDER, COL_CYAN);
-    ui_draw_badge(fb, 237, 17, 15, 16, ">", COL_PANEL_DARK, COL_BORDER, COL_CYAN);
+static void draw_tab_icon(uint16_t *fb, AppTab t, int cx, int cy, bool active) {
+    if (t == TAB_FLASH) {
+        ui_draw_sprite(fb, cx - MG_TAB_GRAB_W / 2, cy - 1, MG_TAB_GRAB_W, MG_TAB_GRAB_H, mg_tab_grab);
+    } else if (t == TAB_DUMP) {
+        ui_draw_sprite(fb, cx - MG_TAB_EXTR_W / 2, cy - 1, MG_TAB_EXTR_W, MG_TAB_EXTR_H, mg_tab_extr);
+    } else if (t == TAB_DIAG) {
+        ui_draw_sprite(fb, cx - MG_TAB_DIAG_W / 2, cy - 1, MG_TAB_DIAG_W, MG_TAB_DIAG_H, mg_tab_diag);
+    } else if (t == TAB_SAVES) {
+        ui_draw_sprite(fb, cx - MG_ICON_CART_W / 2, cy, MG_ICON_CART_W, MG_ICON_CART_H, mg_icon_cart);
+    } else if (t == TAB_ERASE) {
+        ui_draw_sprite(fb, cx - MG_ICON_WARN_W / 2, cy, MG_ICON_WARN_W, MG_ICON_WARN_H, mg_icon_warn);
+    } else if (t == TAB_CONF) {
+        ui_draw_sprite(fb, cx - MG_ICON_GEAR_W / 2, cy - 1, MG_ICON_GEAR_W, MG_ICON_GEAR_H, mg_icon_gear);
+    } else {
+        ui_draw_glyph_power(fb, cx - 8, cy, active ? COL_WHITE : COL_CYAN);
+    }
+}
 
-    for (int i = 0; i < TAB_COUNT; i++) {
-        int tx = 22 + i * 43;
-        int ty = 6;
+/* Draw the Murphy Games cyclic 5-slot carousel onto `fb` */
+static void draw_carousel(uint16_t *fb, int top_y, int tile_h, bool compact) {
+    int lr_y = top_y + (tile_h - 11) / 2;
+    ui_draw_glyph_lr(fb, 4, lr_y, 'L');
+    if (!compact) {
+        ui_draw_glyph_arrow(fb, 17, lr_y + 2, false, COL_CYAN);
+    }
+    ui_draw_glyph_lr(fb, 239, lr_y, 'R');
+
+    for (int s = 0; s < CAROUSEL_SLOTS; s++) {
+        AppTab t = carousel_slot_tab(s);
+        int tx = 22 + s * 43;
         int tw = 40;
-        int th = 38;
-        bool active = (g_tab == (AppTab)i);
+        bool active = (g_tab == t);
 
-        ui_fill_vgrad(fb, tx + 1, ty + 1, tw - 2, th - 2,
+        ui_fill_vgrad(fb, tx + 1, top_y + 1, tw - 2, tile_h - 2,
                       active ? COL_TAB_ACT_T : COL_TAB_IDLE_T,
                       active ? COL_TAB_ACT_B : COL_TAB_IDLE_B);
-        ui_draw_rect(fb, tx, ty, tw, th, active ? COL_CYAN_GLOW : COL_BORDER_DIM);
+        ui_draw_rect(fb, tx, top_y, tw, tile_h, active ? COL_CYAN_GLOW : COL_BORDER_DIM);
         if (active) {
-            ui_draw_rect(fb, tx + 1, ty + 1, tw - 2, th - 2, COL_CYAN_GLOW);
+            ui_draw_rect(fb, tx + 1, top_y + 1, tw - 2, tile_h - 2, COL_CYAN_GLOW);
         }
 
-        /* Distinct crisp Murphy Games icon per tab */
-        if (i == TAB_FLASH) {
-            ui_draw_sprite(fb, tx + (tw - MG_ICON_SD_W) / 2, ty + 5, MG_ICON_SD_W, MG_ICON_SD_H, mg_icon_sd);
-        } else if (i == TAB_DUMP) {
-            ui_draw_sprite(fb, tx + (tw - MG_ICON_DUMP_W) / 2, ty + 4, MG_ICON_DUMP_W, MG_ICON_DUMP_H, mg_icon_dump);
-        } else if (i == TAB_SAVES) {
-            ui_draw_sprite(fb, tx + (tw - MG_ICON_CART_W) / 2, ty + 5, MG_ICON_CART_W, MG_ICON_CART_H, mg_icon_cart);
-        } else if (i == TAB_ERASE) {
-            ui_draw_sprite(fb, tx + (tw - MG_ICON_WARN_W) / 2, ty + 5, MG_ICON_WARN_W, MG_ICON_WARN_H, mg_icon_warn);
+        const char *lbl = tab_label(t);
+        int lbl_w = (int)strlen(lbl) * 6;
+        if (!compact) {
+            draw_tab_icon(fb, t, tx + tw / 2, top_y + 5, active);
+            ui_draw_text_compact(fb, tx + (tw - lbl_w) / 2, top_y + 27, lbl,
+                                 active ? COL_WHITE : COL_TEXT_SOFT);
         } else {
-            ui_draw_sprite(fb, tx + (tw - MG_ICON_GEAR_W) / 2, ty + 4, MG_ICON_GEAR_W, MG_ICON_GEAR_H, mg_icon_gear);
+            ui_draw_text_compact(fb, tx + (tw - lbl_w) / 2, top_y + (tile_h - 7) / 2, lbl,
+                                 active ? COL_WHITE : COL_TEXT_SOFT);
         }
-
-        int lbl_w = (int)strlen(TAB_LABELS[i]) * 6;
-        ui_draw_text_compact(fb, tx + (tw - lbl_w) / 2, ty + 27, TAB_LABELS[i],
-                             active ? COL_WHITE : COL_TEXT_SOFT);
     }
+}
 
-    /* Main Content Panel */
-    ui_draw_panel(fb, 6, 48, 244, 110, COL_PANEL_DARK, COL_BORDER);
-    ui_fill_rect(fb, 7, 49, 242, 16, COL_HEADER_BAR);
+/* Draw the 3 graphical bottom action buttons + right shoulder glyphs & cyclic index */
+static void draw_bottom_action_bar(uint16_t *fb) {
+    const char *a_lbl =
+        g_tab == TAB_FLASH ? tr("GRABAR", "FLASH") :
+        g_tab == TAB_DUMP  ? tr("VOLCAR", "DUMP") :
+        g_tab == TAB_DIAG  ? tr("EJEC.", "ACTION") :
+        g_tab == TAB_SAVES ? tr("EJEC.", "RUN") :
+        g_tab == TAB_ERASE ? tr("BORRAR", "ERASE") :
+        g_tab == TAB_CONF  ? tr("CAMBIAR", "CHANGE") :
+                             tr("ACEPTAR", "SELECT");
 
+    const char *x_lbl =
+        g_tab == TAB_DIAG ? tr("ESCAN", "SCAN") :
+        g_tab == TAB_CONF ? tr("GUIA", "GUIDE") :
+                            tr("DETEC", "SCAN");
+
+    const char *y_lbl =
+        g_tab == TAB_DIAG ? "TXT" :
+        g_tab == TAB_CONF ? "DIR" : "SD";
+
+    ui_draw_panel(fb, 6, 164, 72, 22, COL_PANEL_DARK, COL_ORANGE_BDR);
+    ui_draw_glyph_face_btn(fb, 11, 169, 'A', mg_btn_a);
+    ui_draw_text_compact(fb, 26, 171, a_lbl, COL_WHITE);
+
+    ui_draw_panel(fb, 82, 164, 66, 22, COL_PANEL_DARK, COL_GREEN_BDR);
+    ui_draw_glyph_face_btn(fb, 87, 169, 'X', mg_btn_x);
+    ui_draw_text_compact(fb, 102, 171, x_lbl, COL_WHITE);
+
+    ui_draw_panel(fb, 152, 164, 48, 22, COL_PANEL_DARK, COL_PURPLE_BDR);
+    ui_draw_glyph_face_btn(fb, 156, 169, 'Y', mg_btn_y);
+    ui_draw_text_compact(fb, 171, 171, y_lbl, COL_WHITE);
+
+    ui_draw_glyph_lr(fb, 206, 164, 'L');
+    ui_draw_glyph_lr(fb, 235, 164, 'R');
+    ui_draw_glyph_arrow(fb, 205, 178, false, COL_CYAN);
+    ui_draw_glyph_arrow(fb, 244, 178, true, COL_CYAN);
+
+    char pg[28];
+    snprintf(pg, sizeof(pg), "%d/%d", (int)g_tab + 1, TAB_COUNT);
+    int pg_w = (int)strlen(pg) * 6;
+    ui_draw_text_compact(fb, 227 - pg_w / 2, 178, pg, COL_CYAN);
+}
+
+static void draw_module_panel(uint16_t *fb, int py, int ph, bool single_screen) {
+    int hdr_h = single_screen ? 14 : 16;
+    int list_y = py + hdr_h + 3;
+    int vr = single_screen ? VISIBLE_ROWS_SINGLE : VISIBLE_ROWS_DUAL;
+    int row_step = single_screen ? 18 : 17;
+
+    ui_draw_panel(fb, 6, py, 244, ph, COL_PANEL_DARK, COL_BORDER);
+    ui_fill_rect(fb, 7, py + 1, 242, hdr_h, COL_HEADER_BAR);
+
+    int hdr_ty = py + (single_screen ? 4 : 5);
     char hdr[64];
-    int total_items = 0;
-    int cur_sel = 0;
 
     if (g_tab == TAB_FLASH) {
-        snprintf(hdr, sizeof(hdr), "GRABAR .GBA (%d) | %.*s",
-                 g_file_count, 15, short_dir_label(g_cwd));
-        ui_draw_text_clip(fb, 11, 53, hdr, 33, COL_WHITE);
-        total_items = g_file_count;
-        cur_sel = g_sel;
+        snprintf(hdr, sizeof(hdr), "%s (%d) | %.*s",
+                 tr("GRABAR", "FLASH"), g_file_count, 20, sd_path_short(g_cwd));
+        ui_draw_text_compact_clip(fb, 11, hdr_ty, hdr, 39, COL_WHITE);
 
         if (!g_fat_ok) {
-            ui_draw_text(fb, 16, 86, "ERROR: No se monto la SD (DLDI)", COL_RED);
+            ui_draw_text_compact(fb, 14, list_y + 18,
+                                 tr("ERROR: No se monto la microSD (DLDI)", "ERROR: Failed to mount SD (DLDI)"), COL_RED);
         } else if (g_file_count == 0) {
-            ui_draw_text(fb, 16, 84, "No hay archivos .gba aqui.", COL_YELLOW);
-            ui_draw_text_compact(fb, 16, 100, "Copia tus ROMs .gba a la microSD", COL_TEXT_SOFT);
-            ui_draw_text_compact(fb, 16, 112, "y presiona [Y] para actualizar.", COL_TEXT_SOFT);
+            ui_draw_text_compact(fb, 14, list_y + 14,
+                                 tr("No hay archivos .gba aqui.", "No .gba files in this folder."), COL_YELLOW);
+            ui_draw_text_compact(fb, 14, list_y + 28,
+                                 tr("Copia ROMs en /murphiesync/ROM/", "Copy ROMs to /murphiesync/ROM/"), COL_TEXT_SOFT);
+            ui_draw_glyph_face_btn(fb, 14, list_y + 42, 'Y', mg_btn_y);
+            ui_draw_text_compact(fb, 30, list_y + 44,
+                                 tr("Actualizar lista de la SD", "Refresh microSD folder"), COL_CYAN);
         } else {
-            for (int r = 0; r < VISIBLE_ROWS; r++) {
+            clamp_scroll(&g_sel, &g_scroll, g_file_count);
+            for (int r = 0; r < vr; r++) {
                 int idx = g_scroll + r;
                 if (idx >= g_file_count) break;
-                int ry = 68 + r * 17;
+                int ry = list_y + r * row_step;
                 bool sel = (idx == g_sel);
                 if (sel) {
                     ui_fill_vgrad(fb, 9, ry, 238, 16, COL_ROW_SEL_T, COL_ROW_SEL_B);
@@ -479,208 +581,652 @@ static void draw_bottom_screen(void) {
             }
         }
     } else if (g_tab == TAB_DUMP) {
-        snprintf(hdr, sizeof(hdr), "VOLCAR ROM -> %.*s", 19, short_dir_label(g_dump_dir));
-        ui_draw_text_clip(fb, 11, 53, hdr, 33, COL_WHITE);
-        total_items = 4;
-        cur_sel = g_dump_sel;
+        snprintf(hdr, sizeof(hdr), "%s -> %.*s",
+                 tr("VOLCAR", "DUMP"), 24, sd_path_short(g_cfg.dump_dir));
+        ui_draw_text_compact_clip(fb, 11, hdr_ty, hdr, 39, COL_WHITE);
+        int step = single_screen ? 17 : 18;
         for (int r = 0; r < 4; r++) {
-            int ry = 67 + r * 18;
+            int ry = list_y + r * step;
             bool sel = (r == g_dump_sel);
             if (sel) {
-                ui_fill_vgrad(fb, 9, ry, 238, 17, COL_ROW_SEL_T, COL_ROW_SEL_B);
-                ui_draw_rect(fb, 9, ry, 238, 17, COL_CYAN_GLOW);
+                ui_fill_vgrad(fb, 9, ry, 238, 16, COL_ROW_SEL_T, COL_ROW_SEL_B);
+                ui_draw_rect(fb, 9, ry, 238, 16, COL_CYAN_GLOW);
             }
             ui_draw_sprite(fb, 11, ry, MG_ICON_CART_W, MG_ICON_CART_H, mg_icon_cart);
-            ui_draw_text_clip(fb, 30, ry + 4, DUMP_OPTIONS[r], 30, sel ? COL_WHITE : COL_TEXT_SOFT);
+            ui_draw_text_compact_clip(fb, 30, ry + 4, dump_opt_label(r), 34, sel ? COL_WHITE : COL_TEXT_SOFT);
         }
-        ui_draw_text_compact(fb, 11, 143, "Saca copia .gba del cartucho a tu SD.", COL_YELLOW);
+        if (!single_screen) {
+            ui_draw_text_compact(fb, 11, py + ph - 14,
+                                 tr("Guarda .gba exclusivamente en /murphiesync/.", "Saves .gba strictly under /murphiesync/."), COL_YELLOW);
+        }
+    } else if (g_tab == TAB_DIAG) {
+        const char *det_tag =
+            g_diag.detected_slot == DIAG_SLOT_2_GBA ? "S2:GBA" :
+            g_diag.detected_slot == DIAG_SLOT_1_NDS ? "S1:NDS" : "SIN CART";
+        snprintf(hdr, sizeof(hdr), "DIAG (%d/%d) | %s | %s",
+                 g_diag_sel + 1, DIAG_ITEM_COUNT, det_tag, g_diag.game_id);
+        ui_draw_text_compact_clip(fb, 11, hdr_ty, hdr, 39, COL_WHITE);
+        clamp_scroll(&g_diag_sel, &g_diag_scroll, DIAG_ITEM_COUNT);
+
+        for (int r = 0; r < vr; r++) {
+            int idx = g_diag_scroll + r;
+            if (idx >= DIAG_ITEM_COUNT) break;
+            int ry = list_y + r * row_step;
+            bool sel = (idx == g_diag_sel);
+            if (sel) {
+                ui_fill_vgrad(fb, 9, ry, 238, 16, COL_ROW_SEL_T, COL_ROW_SEL_B);
+                ui_draw_rect(fb, 9, ry, 238, 16, COL_CYAN_GLOW);
+            }
+
+            const char *lbl = "";
+            char val[36];
+            val[0] = '\0';
+            uint16_t vcol = COL_CYAN;
+
+            switch (idx) {
+                case 0:
+                    lbl = tr("Ranura / Slot", "Slot Target");
+                    snprintf(val, sizeof(val), "%s", diag_pref_label(g_diag_slot_pref));
+                    vcol = COL_CYAN;
+                    break;
+                case 1:
+                    lbl = tr("Re-escanear + .TXT", "Re-scan + .TXT");
+                    snprintf(val, sizeof(val), "%s", tr("Iniciar", "Start"));
+                    vcol = COL_GREEN;
+                    break;
+                case 2:
+                    lbl = tr("Exportar informe", "Export Report");
+                    snprintf(val, sizeof(val), "diag/*.txt");
+                    vcol = COL_YELLOW;
+                    break;
+                case 3:
+                    lbl = tr("Cabecera / CRC", "Header / CRC");
+                    if (!g_diag.cart_present) {
+                        snprintf(val, sizeof(val), "%s", tr("Sin cartucho", "No cart"));
+                        vcol = COL_RED;
+                    } else {
+                        snprintf(val, sizeof(val), "L:%s C:%s %s",
+                                 g_diag.nintendo_logo_ok ? "OK" : "ERR",
+                                 g_diag.checksum_ok ? "OK" : "ERR",
+                                 g_diag.maker_code);
+                        vcol = g_diag.rom_header_valid ? COL_GREEN : COL_RED;
+                    }
+                    break;
+                case 4:
+                    lbl = tr("ROM / Tamano", "ROM / Size");
+                    if (!g_diag.cart_present) {
+                        snprintf(val, sizeof(val), "--");
+                        vcol = COL_TEXT_SOFT;
+                    } else {
+                        snprintf(val, sizeof(val), "%luMB %s",
+                                 (unsigned long)(g_diag.rom_est_size >> 20),
+                                 g_diag.s2_info.writable ? "NOR-RW" : "RO");
+                        vcol = g_diag.s2_info.writable ? COL_YELLOW : COL_GREEN;
+                    }
+                    break;
+                case 5:
+                    lbl = tr("Guardado", "Save Mode");
+                    if (g_diag.storage_mode == DIAG_STORAGE_IN_ROM_REPRO) {
+                        snprintf(val, sizeof(val), "%s", tr("EN ROM (.gba)", "IN ROM (.gba)"));
+                        vcol = COL_YELLOW;
+                    } else if (g_diag.storage_mode == DIAG_STORAGE_SRAM_PATCHED) {
+                        snprintf(val, sizeof(val), "SRAM Repro");
+                        vcol = COL_YELLOW;
+                    } else if (g_diag.storage_mode == DIAG_STORAGE_DEDICATED) {
+                        snprintf(val, sizeof(val), "%.*s", 16, g_diag.save_hw_label);
+                        vcol = COL_GREEN;
+                    } else {
+                        snprintf(val, sizeof(val), "%s", tr("Sin chip", "No chip"));
+                        vcol = COL_RED;
+                    }
+                    break;
+                case 6:
+                    lbl = tr("Reloj RTC", "RTC Clock");
+                    if (g_diag.rtc_status == DIAG_RTC_PRESENT_OK) {
+                        snprintf(val, sizeof(val), "%s", tr("OK (S-3511A)", "OK (S-3511A)"));
+                        vcol = COL_GREEN;
+                    } else if (g_diag.rtc_status == DIAG_RTC_BATTERY_DEAD) {
+                        snprintf(val, sizeof(val), "%s", tr("Pila agotada", "Dead battery"));
+                        vcol = COL_RED;
+                    } else if (g_diag.rtc_status == DIAG_RTC_ABSENT) {
+                        snprintf(val, sizeof(val), "%s", tr("Ausente (PCB)", "Absent (PCB)"));
+                        vcol = g_diag.game_uses_rtc ? COL_YELLOW : COL_TEXT_SOFT;
+                    } else if (g_diag.rtc_status == DIAG_RTC_INACCESSIBLE) {
+                        snprintf(val, sizeof(val), "%s", tr("Inaccesible", "Unreachable"));
+                        vcol = COL_RED;
+                    } else {
+                        snprintf(val, sizeof(val), "%s", tr("Reloj DS", "DS Clock"));
+                        vcol = COL_CYAN;
+                    }
+                    break;
+                default:
+                    lbl = tr("Alertas y Guia", "Alerts & Guide");
+                    snprintf(val, sizeof(val), "%d %s", g_diag.alert_count, tr("ver", "view"));
+                    vcol = (g_diag.alert_count > 0) ? COL_YELLOW : COL_GREEN;
+                    break;
+            }
+
+            ui_draw_text_compact_clip(fb, 13, ry + 4, lbl, 18, sel ? COL_WHITE : COL_TEXT_SOFT);
+            int vw = (int)strlen(val) * 6;
+            int vx = 236 - vw;
+            if (vx < 126) vx = 126;
+            ui_draw_text_compact_clip(fb, vx, ry + 4, val, 18, vcol);
+            ui_draw_glyph_arrow(fb, 240, ry + 4, true, sel ? COL_WHITE : COL_BORDER);
+        }
     } else if (g_tab == TAB_SAVES) {
-        snprintf(hdr, sizeof(hdr), "SAVES SRAM -> %.*s", 19, short_dir_label(g_save_dir));
-        ui_draw_text_clip(fb, 11, 53, hdr, 33, COL_WHITE);
+        snprintf(hdr, sizeof(hdr), "SAVES -> %.*s", 24, sd_path_short(g_cfg.save_dir));
+        ui_draw_text_compact_clip(fb, 11, hdr_ty, hdr, 39, COL_WHITE);
         const char *opts[2] = {
-            "Respaldar SRAM -> MicroSD (.sav)",
-            "Restaurar .sav -> Cartucho Slot-2"
+            tr("Respaldar SRAM -> MicroSD (.sav)", "Backup SRAM -> MicroSD (.sav)"),
+            tr("Restaurar .sav -> Cartucho Slot-2", "Restore .sav -> Slot-2 Cart")
         };
-        total_items = 2;
-        cur_sel = g_saves_sel;
+        int step = single_screen ? 21 : 24;
         for (int r = 0; r < 2; r++) {
-            int ry = 70 + r * 24;
+            int ry = list_y + 2 + r * step;
             bool sel = (r == g_saves_sel);
             if (sel) {
-                ui_fill_vgrad(fb, 9, ry, 238, 20, COL_ROW_SEL_T, COL_ROW_SEL_B);
-                ui_draw_rect(fb, 9, ry, 238, 20, COL_CYAN_GLOW);
+                ui_fill_vgrad(fb, 9, ry, 238, 19, COL_ROW_SEL_T, COL_ROW_SEL_B);
+                ui_draw_rect(fb, 9, ry, 238, 19, COL_CYAN_GLOW);
             }
             if (r == 0) {
                 ui_draw_sprite(fb, 11, ry + 2, MG_ICON_CART_W, MG_ICON_CART_H, mg_icon_cart);
             } else {
                 ui_draw_sprite(fb, 11, ry + 2, MG_ICON_SD_W, MG_ICON_SD_H, mg_icon_sd);
             }
-            ui_draw_text_clip(fb, 30, ry + 6, opts[r], 30, sel ? COL_WHITE : COL_TEXT_SOFT);
+            ui_draw_text_compact_clip(fb, 30, ry + 6, opts[r], 34, sel ? COL_WHITE : COL_TEXT_SOFT);
         }
-        ui_draw_text_compact(fb, 12, 122, "Solo cartuchos CON PILA / SRAM.", COL_YELLOW);
-        ui_draw_text_compact(fb, 12, 134, "Sin pila? Usa VOLCAR 16MB (va en ROM).", COL_TEXT_SOFT);
-        ui_draw_text_compact(fb, 12, 145, "Cambia carpeta destino en INFO.", COL_CYAN);
+        ui_draw_text_compact(fb, 12, list_y + step * 2 + 6,
+                             tr("Solo cartuchos CON PILA (SRAM 64KB).", "Battery/SRAM carts only (64KB)."), COL_YELLOW);
+        if (!single_screen) {
+            ui_draw_text_compact(fb, 12, list_y + step * 2 + 18,
+                                 tr("Sin pila? Revisa DIAG y usa EXTR 16MB.", "Batteryless? Check DIAG & use DUMP 16MB."), COL_TEXT_SOFT);
+        }
     } else if (g_tab == TAB_ERASE) {
-        ui_draw_text(fb, 11, 53, "BORRAR MEMORIA DEL CARTUCHO", COL_WHITE);
-        total_items = 2;
-        cur_sel = g_erase_sel;
+        ui_draw_text_compact(fb, 11, hdr_ty,
+                             tr("BORRADO SEGURO NOR FLASH", "SAFE NOR FLASH ERASE"), COL_WHITE);
+        int step = single_screen ? 21 : 24;
         for (int r = 0; r < 2; r++) {
-            int ry = 70 + r * 24;
+            int ry = list_y + 2 + r * step;
             bool sel = (r == g_erase_sel);
             if (sel) {
-                ui_fill_vgrad(fb, 9, ry, 238, 20, COL_ROW_SEL_T, COL_ROW_SEL_B);
-                ui_draw_rect(fb, 9, ry, 238, 20, COL_CYAN_GLOW);
+                ui_fill_vgrad(fb, 9, ry, 238, 19, COL_ROW_SEL_T, COL_ROW_SEL_B);
+                ui_draw_rect(fb, 9, ry, 238, 19, COL_CYAN_GLOW);
             }
             ui_draw_sprite(fb, 11, ry + 2, MG_ICON_WARN_W, MG_ICON_WARN_H, mg_icon_warn);
-            ui_draw_text_clip(fb, 30, ry + 6, ERASE_OPTIONS[r], 30, sel ? COL_WHITE : COL_TEXT_SOFT);
+            ui_draw_text_compact_clip(fb, 30, ry + 6, erase_opt_label(r), 34, sel ? COL_WHITE : COL_TEXT_SOFT);
         }
         if (g_erase_sel == 0) {
-            ui_draw_text_compact(fb, 12, 122, "Reinicia solo tu partida sin pila", COL_YELLOW);
-            ui_draw_text_compact(fb, 12, 134, "sin tener que regrabar los 16 MB.", COL_TEXT_SOFT);
-            ui_draw_text_compact(fb, 12, 146, "Limpia bloques 0xFA0000-0xFDFFFF.", COL_CYAN);
-        } else {
-            ui_draw_text_compact(fb, 12, 122, "Borra el arranque del cartucho (0x00)", COL_YELLOW);
-            ui_draw_text_compact(fb, 12, 134, "para destrabar o vaciar un cartucho", COL_TEXT_SOFT);
-            ui_draw_text_compact(fb, 12, 146, "antes de grabar una ROM nueva.", COL_TEXT_SOFT);
-        }
-    } else {
-        /* INFO TAB: 4 interactive pages (Config + Plain-Spanish Guides + Hardware) */
-        const char *page_titles[INFO_PAGES] = {
-            "CONFIGURACION (1/4)",
-            "GUIA: GRABAR/VOLCAR (2/4)",
-            "GUIA: SAVES/BORRAR (3/4)",
-            "DIAGNOSTICO CHIP (4/4)"
-        };
-        ui_draw_text_clip(fb, 11, 53, page_titles[g_info_page], 25, COL_WHITE);
-        /* Touchable page-turn arrows inside INFO header bar */
-        ui_draw_badge(fb, 198, 50, 22, 14, "<", COL_PANEL_DARK, COL_CYAN_GLOW, COL_CYAN);
-        ui_draw_badge(fb, 223, 50, 22, 14, ">", COL_PANEL_DARK, COL_CYAN_GLOW, COL_CYAN);
-
-        total_items = INFO_PAGES;
-        cur_sel = g_info_page;
-
-        if (g_info_page == 0) {
-            /* Page 1: Configurable Save & Dump Folders */
-            char r0[48], r1[48];
-            snprintf(r0, sizeof(r0), "Saves: %.*s", 22, short_dir_label(g_save_dir));
-            snprintf(r1, sizeof(r1), "Volcados: %.*s", 19, short_dir_label(g_dump_dir));
-            const char *cfg_rows[4] = {
-                r0,
-                r1,
-                "Usar carpeta actual de GRABAR",
-                "Ver Guia rapida de modulos ->"
-            };
-            for (int r = 0; r < 4; r++) {
-                int ry = 67 + r * 18;
-                bool sel = (r == g_cfg_sel);
-                if (sel) {
-                    ui_fill_vgrad(fb, 9, ry, 238, 17, COL_ROW_SEL_T, COL_ROW_SEL_B);
-                    ui_draw_rect(fb, 9, ry, 238, 17, COL_CYAN_GLOW);
-                }
-                if (r < 3) {
-                    ui_draw_sprite(fb, 11, ry, MG_ICON_DIR_W, MG_ICON_DIR_H, mg_icon_dir);
-                } else {
-                    ui_draw_sprite(fb, 12, ry + 1, MG_ICON_OK_W, MG_ICON_OK_H, mg_icon_ok);
-                }
-                ui_draw_text_clip(fb, 30, ry + 4, cfg_rows[r], 30, sel ? COL_WHITE : COL_TEXT_SOFT);
+            ui_draw_text_compact(fb, 12, list_y + step * 2 + 6,
+                                 tr("Limpia save sin pila (0xFA0000-FDFFFF).", "Wipes batteryless save (0xFA0000-FDFFFF)."), COL_YELLOW);
+            if (!single_screen) {
+                ui_draw_text_compact(fb, 12, list_y + step * 2 + 18,
+                                     tr("Reinicia partida sin regrabar 16 MB.", "Starts fresh without reflashing 16 MB."), COL_TEXT_SOFT);
             }
-            ui_draw_text_compact(fb, 11, 143, "Toca o pulsa [A] para cambiar ruta.", COL_CYAN);
-        } else if (g_info_page == 1) {
-            /* Page 2: Plain-Spanish Guide for GRABAR & VOLCAR */
-            ui_draw_text_compact(fb, 12, 69, "1. GRABAR (Tu herramienta principal):", COL_GREEN);
-            ui_draw_text_compact(fb, 12, 81, "Copia un archivo .gba de tu microSD", COL_WHITE);
-            ui_draw_text_compact(fb, 12, 92, "hacia tu cartucho GBA pirata.", COL_WHITE);
-
-            ui_draw_text_compact(fb, 12, 108, "2. VOLCAR (Copia de seguridad):", COL_YELLOW);
-            ui_draw_text_compact(fb, 12, 120, "Extrae el juego (.gba) del cartucho", COL_WHITE);
-            ui_draw_text_compact(fb, 12, 131, "a tu microSD para hacer respaldo.", COL_WHITE);
-            ui_draw_text_compact(fb, 12, 145, "Toca [>] o pulsa [A] -> Pagina 3/4", COL_CYAN);
-        } else if (g_info_page == 2) {
-            /* Page 3: Plain-Spanish Guide for SAVES & BORRAR */
-            ui_draw_text_compact(fb, 12, 69, "3. SAVES (Solo cartuchos CON PILA):", COL_CYAN);
-            ui_draw_text_compact(fb, 12, 81, "Copia/restaura .sav en SRAM 64KB.", COL_WHITE);
-            ui_draw_text_compact(fb, 12, 92, "Sin pila? Usa VOLCAR 16MB en su lugar.", COL_TEXT_SOFT);
-
-            ui_draw_text_compact(fb, 12, 107, "4. BORRAR (Limpieza segura):", COL_YELLOW);
-            ui_draw_text_compact(fb, 12, 119, "Save NOR: Borra solo tu partida.", COL_WHITE);
-            ui_draw_text_compact(fb, 12, 130, "Sector 0: Destraba un cartucho.", COL_WHITE);
-            ui_draw_text_compact(fb, 12, 145, "Toca [>] o pulsa [A] -> Hardware 4/4", COL_CYAN);
         } else {
-            /* Page 4: Slot-2 Hardware Diagnostics */
-            char l1[48], l2[48], l3[48], l4[48];
-            const char *proto =
-                g_cart.kind == S2_FLASH_AMD_555     ? "AMD 0x555/2AA" :
-                g_cart.kind == S2_FLASH_AMD_AAA     ? "AMD 0xAAA/555" :
-                g_cart.kind == S2_FLASH_AMD_AAA_554 ? "AMD 0xAAA/554" :
-                g_cart.kind == S2_FLASH_INTEL       ? "Intel 28F" :
-                g_cart.kind == S2_FLASH_AMD_5555    ? "SST 0x5555" : "Ninguno";
-            snprintf(l1, sizeof(l1), "Proto: %s | CFI:%s", proto, g_cart.cfi_valid ? "SI" : "NO");
-            snprintf(l2, sizeof(l2), "JEDEC: %04X:%04X Ext:%04X/%04X",
-                     g_cart.manf_id, g_cart.dev_id, g_cart.ext_id1, g_cart.ext_id2);
-            snprintf(l3, sizeof(l3), "Tam:%luMB Sec:%luKB Buf:%luW",
-                     (unsigned long)(g_cart.total_size >> 20),
-                     (unsigned long)(g_cart.sector_size >> 10),
-                     (unsigned long)g_cart.write_buf_words);
-            snprintf(l4, sizeof(l4), "EXM:%04X Bus:%s W:%04X/%04X",
-                     g_cart.exmem_val,
-                     g_cart.bus_open_ok ? "OK" : "NO",
-                     g_cart.raw_word0,
-                     g_cart.raw_word1);
-            ui_draw_text_compact(fb, 12, 70, l1, COL_CYAN);
-            ui_draw_text_compact(fb, 12, 83, l2, COL_WHITE);
-            ui_draw_text_compact(fb, 12, 96, l3, COL_GREEN);
-            ui_draw_text_compact(fb, 12, 110, l4, COL_YELLOW);
-            ui_draw_text_compact(fb, 12, 126, "Murphy Games - GBA Flasher v1.2", COL_TEXT_SOFT);
-            ui_draw_text_compact(fb, 12, 142, "Pulsa [X] para redetectar Slot-2", COL_CYAN);
+            ui_draw_text_compact(fb, 12, list_y + step * 2 + 6,
+                                 tr("Borra arranque (Sector 0 / 0x08000000).", "Erases boot header (Sector 0 / 0x08000000)."), COL_YELLOW);
+            if (!single_screen) {
+                ui_draw_text_compact(fb, 12, list_y + step * 2 + 18,
+                                     tr("Destraba cartuchos antes de grabar.", "Unbricks carts before flashing new ROM."), COL_TEXT_SOFT);
+            }
+        }
+    } else if (g_tab == TAB_CONF) {
+        snprintf(hdr, sizeof(hdr), "%s (%d/%d) | /murphiesync/",
+                 tr("CONFIGURACION", "SETTINGS"), g_conf_sel + 1, CONF_ITEM_COUNT);
+        ui_draw_text_compact_clip(fb, 11, hdr_ty, hdr, 39, COL_WHITE);
+        clamp_scroll(&g_conf_sel, &g_conf_scroll, CONF_ITEM_COUNT);
+
+        const char *screen_val =
+            g_cfg.screen_mode == UI_SCREEN_DUAL        ? tr("Dual", "Dual") :
+            g_cfg.screen_mode == UI_SCREEN_BOTTOM_ONLY ? tr("Inferior", "Bottom") :
+                                                         tr("Superior", "Top");
+
+        bool need_force = (!g_cart.writable && g_cart.cart_present);
+
+        for (int r = 0; r < vr; r++) {
+            int idx = g_conf_scroll + r;
+            if (idx >= CONF_ITEM_COUNT) break;
+            int ry = list_y + r * row_step;
+            bool sel = (idx == g_conf_sel);
+            if (sel) {
+                ui_fill_vgrad(fb, 9, ry, 238, 16, COL_ROW_SEL_T, COL_ROW_SEL_B);
+                ui_draw_rect(fb, 9, ry, 238, 16, COL_CYAN_GLOW);
+            }
+
+            const char *lbl = "";
+            char val[32];
+            val[0] = '\0';
+            uint16_t vcol = COL_CYAN;
+
+            switch (idx) {
+                case 0:
+                    lbl = tr("Carpeta saves", "Save folder");
+                    snprintf(val, sizeof(val), "%.*s", 17, sd_path_short(g_cfg.save_dir));
+                    vcol = COL_GREEN;
+                    break;
+                case 1:
+                    lbl = tr("Carpeta volcados", "Dump folder");
+                    snprintf(val, sizeof(val), "%.*s", 17, sd_path_short(g_cfg.dump_dir));
+                    vcol = COL_GREEN;
+                    break;
+                case 2:
+                    lbl = tr("Modo pantalla", "Screen mode");
+                    snprintf(val, sizeof(val), "%s", screen_val);
+                    vcol = COL_CYAN;
+                    break;
+                case 3:
+                    lbl = tr("Modo daltonico", "Colorblind");
+                    snprintf(val, sizeof(val), "%s", g_cfg.colorblind ? "Okabe-Ito" : "OFF");
+                    vcol = g_cfg.colorblind ? COL_YELLOW : COL_TEXT_SOFT;
+                    break;
+                case 4:
+                    lbl = tr("Idioma", "Language");
+                    snprintf(val, sizeof(val), "%s", g_cfg.lang == APP_LANG_EN ? "English" : "Espanol");
+                    vcol = COL_CYAN;
+                    break;
+                case 5:
+                    lbl = need_force ? tr("Forzar Spansion", "Force Spansion") : tr("Diagnostico NOR", "Slot-2 NOR");
+                    snprintf(val, sizeof(val), "%s", need_force ? "227E 16MB" : tr("Abrir", "Open"));
+                    vcol = need_force ? COL_YELLOW : COL_CYAN;
+                    break;
+                case 6:
+                    lbl = tr("Guia de modulos", "User Guide");
+                    snprintf(val, sizeof(val), "%s", tr("Ver", "View"));
+                    vcol = COL_GREEN;
+                    break;
+                default:
+                    lbl = tr("Version / Acerca", "About / Version");
+                    snprintf(val, sizeof(val), "v2.1b");
+                    vcol = COL_YELLOW;
+                    break;
+            }
+
+            ui_draw_text_compact_clip(fb, 13, ry + 4, lbl, 18, sel ? COL_WHITE : COL_TEXT_SOFT);
+            int vw = (int)strlen(val) * 6;
+            int vx = 236 - vw;
+            if (vx < 122) vx = 122;
+            ui_draw_text_compact_clip(fb, vx, ry + 4, val, 18, vcol);
+            ui_draw_glyph_arrow(fb, 240, ry + 4, true, sel ? COL_WHITE : COL_BORDER);
+        }
+    } else {
+        ui_draw_text_compact(fb, 11, hdr_ty,
+                             tr("SALIR / ENERGIA DE CONSOLA", "EXIT / SYSTEM POWER"), COL_WHITE);
+        const char *exit_lbls[EXIT_ITEM_COUNT] = {
+            tr("Volver al menu R4", "Return to R4 menu"),
+            tr("Reiniciar aplicacion", "Restart application"),
+            tr("Reiniciar consola DS", "Reboot DS console"),
+            tr("Apagar Nintendo DS", "Power off console")
+        };
+        const char *exit_tags[EXIT_ITEM_COUNT] = { "R4", "APP", "SYS", "OFF" };
+        uint16_t exit_cols[EXIT_ITEM_COUNT] = { COL_CYAN, COL_GREEN, COL_YELLOW, COL_RED };
+
+        int step = single_screen ? 18 : 19;
+        for (int r = 0; r < EXIT_ITEM_COUNT; r++) {
+            int ry = list_y + r * step;
+            bool sel = (r == g_exit_sel);
+            if (sel) {
+                ui_fill_vgrad(fb, 9, ry, 238, 17, COL_ROW_SEL_T, COL_ROW_SEL_B);
+                ui_draw_rect(fb, 9, ry, 238, 17, COL_CYAN_GLOW);
+            }
+            if (r == 0) {
+                ui_draw_sprite(fb, 11, ry, MG_ICON_SD_W, MG_ICON_SD_H, mg_icon_sd);
+            } else if (r == 1) {
+                ui_draw_sprite(fb, 11, ry, MG_ICON_OK_W, MG_ICON_OK_H, mg_icon_ok);
+            } else if (r == 2) {
+                ui_draw_sprite(fb, 11, ry, MG_ICON_GEAR_W, MG_ICON_GEAR_H, mg_icon_gear);
+            } else {
+                ui_draw_glyph_power(fb, 11, ry, COL_RED);
+            }
+            ui_draw_text_compact_clip(fb, 30, ry + 5, exit_lbls[r], 26, sel ? COL_WHITE : COL_TEXT_SOFT);
+            ui_draw_badge(fb, 206, ry + 2, 30, 13, exit_tags[r], COL_PANEL_DARK, exit_cols[r], exit_cols[r]);
+            ui_draw_glyph_arrow(fb, 240, ry + 5, true, sel ? COL_WHITE : COL_BORDER);
+        }
+        if (!single_screen) {
+            ui_draw_text_compact(fb, 12, py + ph - 12,
+                                 tr("Todo se guarda en /murphiesync/config.txt.", "All settings saved in /murphiesync/config.txt."), COL_TEXT_SOFT);
         }
     }
+}
 
-    /* Bottom Action Buttons */
-    const char *a_lbl =
-        g_tab == TAB_FLASH ? "GRABAR" :
-        g_tab == TAB_DUMP  ? "VOLCAR" :
-        g_tab == TAB_SAVES ? "EJEC."  :
-        g_tab == TAB_ERASE ? "BORRAR" :
-        (g_info_page == 0 ? "CAMBIAR" : "SIG.PAG");
-
-    ui_draw_panel(fb, 6, 164, 72, 22, COL_PANEL_DARK, COL_ORANGE_BDR);
-    ui_draw_sprite(fb, 11, 169, MG_BTN_A_W, MG_BTN_A_H, mg_btn_a);
-    ui_draw_text_compact(fb, 26, 171, a_lbl, COL_WHITE);
-
-    ui_draw_panel(fb, 82, 164, 68, 22, COL_PANEL_DARK, COL_GREEN_BDR);
-    ui_draw_sprite(fb, 87, 169, MG_BTN_X_W, MG_BTN_X_H, mg_btn_x);
-    ui_draw_text_compact(fb, 102, 171, "DETEC", COL_WHITE);
-
-    ui_draw_panel(fb, 154, 164, 48, 22, COL_PANEL_DARK, COL_PURPLE_BDR);
-    ui_draw_sprite(fb, 158, 169, MG_BTN_Y_W, MG_BTN_Y_H, mg_btn_y);
-    ui_draw_text_compact(fb, 172, 171, "SD", COL_WHITE);
-
-    /* Right-side page indicator (no L/R label!) */
-    char pg[16];
-    if (total_items > 0) {
-        snprintf(pg, sizeof(pg), "%d/%d", cur_sel + 1, total_items);
-    } else {
-        snprintf(pg, sizeof(pg), "0/0");
-    }
-    ui_draw_badge(fb, 206, 164, 44, 10, "< / >", COL_PANEL_DARK, COL_BORDER_DIM, COL_TEXT_SOFT);
-    ui_draw_text_compact(fb, 212, 177, pg, COL_CYAN);
-
-    /* Confirmation Dialog Overlay */
+static void draw_overlays(uint16_t *fb) {
     if (g_confirm != CONFIRM_NONE) {
-        ui_draw_panel(fb, 16, 56, 224, 96, COL_PANEL_BG, COL_CYAN_GLOW);
-        ui_draw_rect(fb, 17, 57, 222, 94, COL_CYAN_GLOW);
-        ui_draw_sprite(fb, 24, 63, MG_ICON_WARN_W, MG_ICON_WARN_H, mg_icon_warn);
-        ui_draw_text(fb, 44, 67, "CONFIRMAR OPERACION", COL_YELLOW);
-        ui_draw_text_clip(fb, 24, 84, g_confirm_target, 30, COL_WHITE);
-        ui_draw_text_compact(fb, 24, 98, "No apagues la DS durante el proceso.", COL_TEXT_SOFT);
+        ui_draw_panel(fb, 10, 44, 236, 112, COL_PANEL_BG, COL_CYAN_GLOW);
+        ui_draw_rect(fb, 11, 45, 234, 110, COL_CYAN_GLOW);
+        ui_draw_sprite(fb, 18, 52, MG_ICON_WARN_W, MG_ICON_WARN_H, mg_icon_warn);
+        ui_draw_text(fb, 38, 56, tr("CONFIRMAR OPERACION", "CONFIRM ACTION"), COL_YELLOW);
 
-        ui_draw_panel(fb, 26, 118, 96, 24, COL_PANEL_DARK, COL_GREEN_BDR);
-        ui_draw_sprite(fb, 32, 124, MG_BTN_A_W, MG_BTN_A_H, mg_btn_a);
-        ui_draw_text_compact(fb, 48, 126, "CONFIRMAR", COL_GREEN);
+        if (g_confirm == CONFIRM_FLASH_ROM) {
+            ui_draw_text_compact(fb, 18, 74,
+                                 tr("1) Backup auto -> /murphiesync/ROM/backup/", "1) Auto backup -> /murphiesync/ROM/backup/"), COL_GREEN);
+            ui_draw_text_compact_clip(fb, 18, 87, g_confirm_target, 36, COL_WHITE);
+            ui_draw_text_compact(fb, 18, 101,
+                                 tr("No apagues la DS durante la escritura.", "Do not power off DS while flashing."), COL_TEXT_SOFT);
+        } else {
+            ui_draw_text_compact_clip(fb, 18, 78, g_confirm_target, 36, COL_WHITE);
+            ui_draw_text_compact(fb, 18, 95,
+                                 tr("Confirma para continuar con la accion.", "Confirm to proceed with this action."), COL_TEXT_SOFT);
+        }
 
-        ui_draw_panel(fb, 134, 118, 96, 24, COL_PANEL_DARK, COL_ORANGE_BDR);
-        ui_draw_sprite(fb, 140, 124, MG_BTN_B_W, MG_BTN_B_H, mg_btn_b);
-        ui_draw_text_compact(fb, 156, 126, "CANCELAR", COL_RED);
+        ui_draw_panel(fb, 20, 120, 102, 26, COL_PANEL_DARK, COL_GREEN_BDR);
+        ui_draw_glyph_face_btn(fb, 26, 127, 'A', mg_btn_a);
+        ui_draw_text_compact(fb, 42, 129, tr("CONFIRMAR", "CONFIRM"), COL_GREEN);
+
+        ui_draw_panel(fb, 134, 120, 102, 26, COL_PANEL_DARK, COL_ORANGE_BDR);
+        ui_draw_glyph_face_btn(fb, 140, 127, 'B', mg_btn_b);
+        ui_draw_text_compact(fb, 156, 129, tr("CANCELAR", "CANCEL"), COL_RED);
+        return;
+    }
+
+    if (g_modal == MODAL_NONE) return;
+
+    ui_draw_panel(fb, 8, 18, 240, 154, COL_PANEL_BG, COL_CYAN_GLOW);
+    ui_draw_rect(fb, 9, 19, 238, 152, COL_CYAN_GLOW);
+    ui_fill_rect(fb, 10, 20, 236, 16, COL_HEADER_BAR);
+
+    if (g_modal == MODAL_DIAG_ALERTS) {
+        char hdr[48];
+        snprintf(hdr, sizeof(hdr), "%s (%d)", tr("DIAG: ALERTAS Y GUIA REPRO", "DIAG: ALERTS & REPRO GUIDE"), g_diag.alert_count);
+        ui_draw_text_compact_clip(fb, 14, 24, hdr, 38, COL_WHITE);
+
+        int y = 41;
+        ui_draw_text_compact_clip(fb, 13, y, g_diag.storage_label, 38, COL_YELLOW);
+        y += 12;
+        ui_draw_text_compact_clip(fb, 13, y, g_diag.rtc_label, 38, COL_CYAN);
+        y += 13;
+
+        if (g_diag.alert_count == 0) {
+            ui_draw_text_compact(fb, 13, y, tr("Sin anomalias criticas detectadas.", "No critical anomalies detected."), COL_GREEN);
+            y += 12;
+        } else {
+            int max_show = g_diag.alert_count > 3 ? 3 : g_diag.alert_count;
+            for (int i = 0; i < max_show; i++) {
+                ui_draw_text_compact_clip(fb, 13, y, g_diag.alerts[i], 38, COL_RED);
+                y += 11;
+            }
+        }
+        ui_draw_text_compact_clip(fb, 13, 108, g_diag.advice_line1, 38, COL_WHITE);
+        ui_draw_text_compact_clip(fb, 13, 120, g_diag.advice_line2, 38, COL_TEXT_SOFT);
+        if (g_last_diag_txt[0] != '\0') {
+            ui_draw_text_compact_clip(fb, 13, 132, sd_path_short(g_last_diag_txt), 38, COL_GREEN);
+        }
+
+        ui_fill_rect(fb, 12, 145, 232, 1, COL_BORDER_DIM);
+        ui_draw_glyph_face_btn(fb, 16, 152, 'Y', mg_btn_y);
+        ui_draw_text_compact(fb, 32, 154, tr("Guardar .TXT", "Save .TXT"), COL_GREEN);
+        ui_draw_glyph_face_btn(fb, 174, 152, 'B', mg_btn_b);
+        ui_draw_text_compact(fb, 190, 154, tr("Cerrar", "Close"), COL_WHITE);
+    } else if (g_modal == MODAL_GUIDE) {
+        char hdr[48];
+        snprintf(hdr, sizeof(hdr), "%s (%d/%d)",
+                 tr("GUIA RAPIDA DE MODULOS", "QUICK MODULE GUIDE"), g_guide_page + 1, GUIDE_PAGES);
+        ui_draw_text_compact(fb, 14, 24, hdr, COL_WHITE);
+
+        if (g_guide_page == 0) {
+            ui_draw_text_compact(fb, 14, 43, tr("1. GRAB (/murphiesync/ROM/):", "1. FLASH (/murphiesync/ROM/):"), COL_GREEN);
+            ui_draw_text_compact(fb, 14, 55, tr("Backup auto a ROM/backup/ antes de", "Auto-backs up current cart to ROM/backup/"), COL_WHITE);
+            ui_draw_text_compact(fb, 14, 66, tr("grabar tu .gba al cartucho Slot-2.", "before flashing your .gba to Slot-2 NOR."), COL_WHITE);
+
+            ui_draw_text_compact(fb, 14, 84, tr("2. EXTR (/murphiesync/volcados/):", "2. DUMP (/murphiesync/volcados/):"), COL_YELLOW);
+            ui_draw_text_compact(fb, 14, 96, tr("Volcado manual .gba del cartucho", "Extracts manual .gba ROM dump from cart"), COL_WHITE);
+            ui_draw_text_compact(fb, 14, 107, tr("hacia /murphiesync/volcados/.", "strictly into /murphiesync/volcados/."), COL_WHITE);
+        } else if (g_guide_page == 1) {
+            ui_draw_text_compact(fb, 14, 43, tr("3. DIAG (/murphiesync/diag/):", "3. DIAG (/murphiesync/diag/):"), COL_CYAN);
+            ui_draw_text_compact(fb, 14, 55, tr("Inspecciona Slot-2 GBA / Slot-1 NDS:", "Inspects Slot-2 GBA / Slot-1 NDS:"), COL_WHITE);
+            ui_draw_text_compact(fb, 14, 66, tr("Cabecera, Chip vs Save-en-ROM y RTC.", "Header, Dedicated vs Save-in-ROM & RTC."), COL_WHITE);
+            ui_draw_text_compact(fb, 14, 77, tr("Genera diag_<ID>_<FECHA>.txt auto.", "Auto-writes diag_<ID>_<DATE>.txt."), COL_GREEN);
+
+            ui_draw_text_compact(fb, 14, 95, tr("4. SAVES & 5. BORR:", "4. SAVES & 5. ERASE:"), COL_YELLOW);
+            ui_draw_text_compact(fb, 14, 107, tr("SRAM 64KB (.sav) y borrado NOR seguro.", "64KB SRAM (.sav) & safe NOR wipe."), COL_WHITE);
+        } else {
+            ui_draw_text_compact(fb, 14, 43, tr("Almacenamiento estricto:", "Strict SD Storage Policy:"), COL_GREEN);
+            ui_draw_text_compact(fb, 14, 55, tr("TODOS los archivos (.txt, .sav, .gba,", "ALL files (.txt, .sav, .gba, backups,"), COL_WHITE);
+            ui_draw_text_compact(fb, 14, 66, tr("config.txt) viven solo en /murphiesync/.", "config.txt) live ONLY in /murphiesync/."), COL_YELLOW);
+
+            ui_draw_text_compact(fb, 14, 86, tr("6. CONF & 7. EXIT:", "6. CONF & 7. EXIT:"), COL_CYAN);
+            ui_draw_text_compact(fb, 14, 98, tr("Pantalla Dual/Inf/Sup, Okabe-Ito y ES/EN.", "Dual/Bottom/Top screen, Okabe-Ito & ES/EN."), COL_WHITE);
+            ui_draw_text_compact(fb, 14, 110, tr("Claves propias GF_* sin colision.", "Collision-free GF_* keys in config.txt."), COL_TEXT_SOFT);
+        }
+
+        ui_fill_rect(fb, 12, 142, 232, 1, COL_BORDER_DIM);
+        ui_draw_glyph_face_btn(fb, 16, 150, 'A', mg_btn_a);
+        ui_draw_text_compact(fb, 32, 152, tr("Sig. pag", "Next page"), COL_WHITE);
+        ui_draw_glyph_dpad_lr(fb, 98, 152);
+        ui_draw_text_compact(fb, 114, 152, tr("Pag", "Page"), COL_TEXT_SOFT);
+        ui_draw_glyph_face_btn(fb, 174, 150, 'B', mg_btn_b);
+        ui_draw_text_compact(fb, 190, 152, tr("Cerrar", "Close"), COL_YELLOW);
+    } else if (g_modal == MODAL_HARDWARE) {
+        ui_draw_text_compact(fb, 14, 24, tr("DIAGNOSTICO SLOT-2 NOR", "SLOT-2 NOR DIAGNOSTICS"), COL_WHITE);
+        char l1[48], l2[48], l3[48], l4[48];
+        const char *proto =
+            g_cart.kind == S2_FLASH_AMD_555      ? "AMD 0x555/2AA" :
+            g_cart.kind == S2_FLASH_AMD_AAA      ? "AMD 0xAAA/555" :
+            g_cart.kind == S2_FLASH_AMD_AAA_554  ? "AMD 0xAAA/554" :
+            g_cart.kind == S2_FLASH_AMD_555_SWAP ? "AMD 0x555 SWP" :
+            g_cart.kind == S2_FLASH_INTEL        ? "Intel 28F" :
+            g_cart.kind == S2_FLASH_AMD_5555     ? "SST 0x5555" : tr("Ninguno", "None");
+
+        snprintf(l1, sizeof(l1), "Proto:%s CFI:%s T:%02X",
+                 proto, g_cart.cfi_valid ? "OK" : "NO", (unsigned)(g_cart.exmem_timing & 0xFFU));
+        snprintf(l2, sizeof(l2), "ID:%04X:%04X Ext:%04X/%04X",
+                 g_cart.manf_id, g_cart.dev_id, g_cart.ext_id1, g_cart.ext_id2);
+        snprintf(l3, sizeof(l3), "EXM:%04X Bus:%s W:%04X/%04X",
+                 g_cart.exmem_val, g_cart.bus_open_ok ? "OK" : "NO",
+                 g_cart.raw_word0, g_cart.raw_word1);
+        snprintf(l4, sizeof(l4), "P555:%04X:%04X PAAA:%04X:%04X",
+                 g_cart.probe_555_id0, g_cart.probe_555_id1,
+                 g_cart.probe_aaa_id0, g_cart.probe_aaa_id1);
+
+        ui_draw_text_compact(fb, 14, 44, l1, COL_CYAN);
+        ui_draw_text_compact(fb, 14, 58, l2, COL_WHITE);
+        ui_draw_text_compact(fb, 14, 72, l3, COL_GREEN);
+        ui_draw_text_compact(fb, 14, 86, l4, COL_YELLOW);
+
+        if (!g_cart.writable && g_cart.cart_present) {
+            ui_draw_text_compact(fb, 14, 106,
+                                 tr("Cartucho en solo-lectura? Pulsa A para", "Read-only cart? Press A to enable"), COL_YELLOW);
+            ui_draw_text_compact(fb, 14, 118,
+                                 tr("forzar Spansion 227E (16MB AMD 555).", "manual Spansion 227E (16MB AMD 555)."), COL_YELLOW);
+        } else {
+            ui_draw_text_compact(fb, 14, 108,
+                                 g_cart.writable ? tr("Estado: NOR grabable listo.", "Status: Writable NOR ready.")
+                                                 : tr("Inserta un cartucho GBA en Slot-2.", "Insert a GBA cartridge in Slot-2."),
+                                 g_cart.writable ? COL_GREEN : COL_RED);
+        }
+
+        ui_fill_rect(fb, 12, 142, 232, 1, COL_BORDER_DIM);
+        if (!g_cart.writable && g_cart.cart_present) {
+            ui_draw_glyph_face_btn(fb, 14, 150, 'A', mg_btn_a);
+            ui_draw_text_compact(fb, 29, 152, "227E", COL_YELLOW);
+        }
+        ui_draw_glyph_face_btn(fb, 84, 150, 'X', mg_btn_x);
+        ui_draw_text_compact(fb, 99, 152, tr("Detec", "Scan"), COL_GREEN);
+        ui_draw_glyph_face_btn(fb, 174, 150, 'B', mg_btn_b);
+        ui_draw_text_compact(fb, 190, 152, tr("Cerrar", "Close"), COL_WHITE);
+    } else if (g_modal == MODAL_ABOUT) {
+        ui_draw_text_compact(fb, 14, 24, tr("ACERCA DE LA APLICACION", "ABOUT THIS APPLICATION"), COL_WHITE);
+        ui_draw_sprite(fb, 16, 44, MG_APP_ICON_W, MG_APP_ICON_H, mg_app_icon);
+        ui_draw_sprite(fb, 46, 42, MG_LOGO_BANNER_W, MG_LOGO_BANNER_H, mg_logo_banner);
+        ui_draw_text_compact(fb, 48, 65, APP_SUBTITLE_STR, COL_CYAN);
+
+        ui_draw_text_compact(fb, 16, 82, tr("Diagnostico GBA/NDS + Grabador Slot-2", "GBA/NDS Diagnostics + Slot-2 Flasher"), COL_WHITE);
+        ui_draw_text_compact(fb, 16, 95, "Spansion 227E / M29EW / S-3511A RTC", COL_GREEN);
+        ui_draw_text_compact(fb, 16, 108, "Carpeta unica: /murphiesync/", COL_YELLOW);
+        ui_draw_text_compact(fb, 16, 121, tr("Config segura: /murphiesync/config.txt", "Safe config: /murphiesync/config.txt"), COL_TEXT_SOFT);
+
+        ui_fill_rect(fb, 12, 142, 232, 1, COL_BORDER_DIM);
+        ui_draw_glyph_face_btn(fb, 174, 150, 'B', mg_btn_b);
+        ui_draw_text_compact(fb, 190, 152, tr("Cerrar", "Close"), COL_WHITE);
+    }
+}
+
+/* Dual-Screen Top Display (Matches Murphy Games Save Sync v2.1b) */
+static void draw_top_screen_dual(void) {
+    uint16_t *fb = ui_top_fb();
+    ui_draw_bg_gradient(fb);
+
+    /* Official Murphy Games Header with new transparent obsidian/neon hybrid controller icon */
+    ui_draw_sprite(fb, 6, 5, MG_APP_ICON_W, MG_APP_ICON_H, mg_app_icon);
+    ui_draw_sprite(fb, 34, 2, MG_LOGO_BANNER_W, MG_LOGO_BANNER_H, mg_logo_banner);
+    ui_draw_text_compact(fb, 36, 25, APP_SUBTITLE_STR, COL_CYAN);
+
+    /* Top-right status badge + Battery */
+    ui_draw_badge(
+        fb, 184, 7, 42, 13,
+        g_cart.writable ? "NOR OK" : (g_cart.cart_present ? "RO ROM" : tr("SIN S2", "NO S2")),
+        COL_PANEL_DARK,
+        g_cart.writable ? COL_GREEN_BDR : COL_ORANGE_BDR,
+        g_cart.writable ? COL_GREEN : COL_YELLOW
+    );
+    ui_draw_sprite(fb, 232, 8, MG_ICON_BAT_W, MG_ICON_BAT_H, mg_icon_bat);
+    ui_fill_rect(fb, 4, 34, 248, 2, COL_CYAN_GLOW);
+
+    /* Card 1: Active Module + Hardware Overview + Real SD Free Space */
+    ui_draw_panel(fb, 6, 40, 244, 62, COL_PANEL_BG, COL_BORDER);
+    ui_fill_rect(fb, 12, 46, 5, 5, COL_CYAN_GLOW);
+    const char *mod_hdr =
+        g_tab == TAB_FLASH ? tr("GRAB: ROM .GBA -> SLOT-2", "FLASH: .GBA ROM -> SLOT-2") :
+        g_tab == TAB_DUMP  ? tr("EXTR: SLOT-2 -> /murphiesync/", "DUMP: SLOT-2 -> /murphiesync/") :
+        g_tab == TAB_DIAG  ? tr("DIAG: CARTUCHO GBA / NDS + RTC", "DIAG: GBA / NDS CART + RTC") :
+        g_tab == TAB_SAVES ? tr("SAVES: SRAM 64KB <-> SD", "SAVES: 64KB SRAM <-> SD") :
+        g_tab == TAB_ERASE ? tr("BORR: SECTORES NOR FLASH", "ERASE: NOR FLASH SECTORS") :
+        g_tab == TAB_CONF  ? tr("CONF: AJUSTES Y PANTALLA", "CONF: SETTINGS & DISPLAY") :
+                             tr("EXIT: SALIR / ENERGIA DS", "EXIT: LOADER / POWER");
+    ui_draw_text_compact(fb, 21, 45, mod_hdr, COL_WHITE);
+
+    char line[64];
+    if (g_tab == TAB_DIAG && g_diag_has_run) {
+        if (g_diag.cart_present) {
+            snprintf(line, sizeof(line), "%s: %s (%s)",
+                     g_diag.detected_slot == DIAG_SLOT_1_NDS ? "NDS" : "GBA",
+                     g_diag.title, g_diag.game_id);
+            ui_draw_text_compact_clip(fb, 12, 58, line, 39, COL_WHITE);
+            snprintf(line, sizeof(line), "Save: %s", g_diag.storage_label);
+            ui_draw_text_compact_clip(fb, 12, 71, line, 39,
+                                       g_diag.storage_mode == DIAG_STORAGE_DEDICATED ? COL_GREEN : COL_YELLOW);
+            snprintf(line, sizeof(line), "RTC: %s | SD:%s",
+                     g_diag.rtc_status == DIAG_RTC_PRESENT_OK ? "OK" :
+                     g_diag.rtc_status == DIAG_RTC_BATTERY_DEAD ? "PILA" :
+                     g_diag.rtc_status == DIAG_RTC_ABSENT ? "NO" : "DS",
+                     g_sd_free_str);
+            ui_draw_text_compact_clip(fb, 12, 84, line, 39, COL_CYAN);
+        } else {
+            ui_draw_text_compact(fb, 12, 58, tr("SIN CARTUCHO DETECTADO", "NO CARTRIDGE DETECTED"), COL_RED);
+            ui_draw_text_compact(fb, 12, 71, tr("Inserta GBA (Slot-2) o NDS (Slot-1)", "Insert GBA (Slot-2) or NDS (Slot-1)"), COL_YELLOW);
+            snprintf(line, sizeof(line), "Dest: /murphiesync/diag/ | SD:%s", g_sd_free_str);
+            ui_draw_text_compact_clip(fb, 12, 84, line, 39, COL_CYAN);
+        }
+    } else {
+        if (g_cart.cart_present) {
+            snprintf(line, sizeof(line), "GBA: %s (%s)", g_cart.rom_title, g_cart.rom_code);
+            ui_draw_text_compact_clip(fb, 12, 58, line, 39, COL_WHITE);
+        } else {
+            ui_draw_text_compact(fb, 12, 58, tr("GBA: SIN CARTUCHO EN SLOT-2", "GBA: NO CARTRIDGE IN SLOT-2"), COL_RED);
+        }
+        snprintf(line, sizeof(line), "Chip: %s (%luMB)",
+                 g_cart.chip_name, (unsigned long)(g_cart.total_size >> 20));
+        ui_draw_text_compact_clip(fb, 12, 71, line, 39, g_cart.writable ? COL_GREEN : COL_YELLOW);
+        snprintf(line, sizeof(line), "Dir: /murphiesync/ | SD:%s", g_sd_free_str);
+        ui_draw_text_compact_clip(fb, 12, 84, line, 39, COL_CYAN);
+    }
+
+    /* Card 2: Operation Status + Progress Bar + Exact /murphiesync/ path confirmation */
+    ui_draw_panel(fb, 6, 106, 244, 62, COL_PANEL_BG, COL_BORDER);
+    ui_draw_text_compact_clip(fb, 12, 112, g_status_title, 39, COL_YELLOW);
+    ui_draw_text_compact_clip(fb, 12, 125, g_status_line1, 39, COL_WHITE);
+    ui_draw_text_compact_clip(fb, 12, 138, g_status_line2, 39, g_status_col);
+
+    if (g_busy || g_prog_pct > 0) {
+        ui_draw_progress_bar(fb, 12, 151, 194, 12, g_prog_pct, g_prog_pct >= 100 ? COL_GREEN : COL_CYAN_GLOW);
+        snprintf(line, sizeof(line), "%3d%%", g_prog_pct);
+        ui_draw_text_compact(fb, 212, 153, line, COL_WHITE);
+    } else {
+        ui_draw_text_compact(fb, 12, 153,
+                             tr("Ruta unica SD: /murphiesync/", "Strict SD root: /murphiesync/"),
+                             COL_TEXT_SOFT);
+    }
+
+    /* Graphical DS Button Legend Footer (ZERO bracketed text!) */
+    ui_fill_rect(fb, 4, 172, 248, 1, COL_BORDER_DIM);
+    ui_draw_glyph_dpad_lr(fb, 6, 180);
+    ui_draw_glyph_lr(fb, 22, 177, 'L');
+    ui_draw_glyph_lr(fb, 37, 177, 'R');
+    ui_draw_text_compact(fb, 52, 179, "Tab", COL_TEXT_SOFT);
+
+    ui_draw_glyph_face_btn(fb, 76, 177, 'A', mg_btn_a);
+    ui_draw_text_compact(fb, 90, 179, tr("Ok", "Sel"), COL_WHITE);
+
+    ui_draw_glyph_face_btn(fb, 114, 177, 'B', mg_btn_b);
+    ui_draw_text_compact(fb, 128, 179, tr("Atr", "Bck"), COL_WHITE);
+
+    ui_draw_glyph_face_btn(fb, 156, 177, 'X', mg_btn_x);
+    ui_draw_text_compact(fb, 170, 179, tr("Scn", "Scn"), COL_WHITE);
+
+    ui_draw_glyph_start(fb, 200, 177);
+    ui_draw_text_compact(fb, 233, 179, "Ex", COL_TEXT_SOFT);
+}
+
+static void draw_bottom_screen_dual(void) {
+    uint16_t *fb = ui_sub_fb();
+    ui_draw_bg_gradient(fb);
+    draw_carousel(fb, 6, 38, false);
+    draw_module_panel(fb, 48, 110, false);
+    draw_bottom_action_bar(fb);
+    draw_overlays(fb);
+}
+
+static void draw_single_screen_ui(uint16_t *fb) {
+    ui_draw_bg_gradient(fb);
+
+    ui_fill_rect(fb, 0, 0, SCREEN_W, 18, COL_PANEL_DARK);
+    ui_fill_rect(fb, 0, 18, SCREEN_W, 1, COL_CYAN_GLOW);
+    ui_draw_text_compact(fb, 6, 5, "MURPHY v2.1b", COL_CYAN);
+
+    char sd_lbl[32];
+    snprintf(sd_lbl, sizeof(sd_lbl), "SD:%.24s", g_sd_free_str);
+    ui_draw_text_compact_clip(fb, 94, 5, sd_lbl, 11, COL_TEXT_SOFT);
+
+    ui_draw_badge(
+        fb, 176, 3, 52, 12,
+        g_cart.writable ? "NOR OK" : (g_cart.cart_present ? "RO ROM" : tr("SIN S2", "NO S2")),
+        COL_PANEL_BG,
+        g_cart.writable ? COL_GREEN_BDR : COL_ORANGE_BDR,
+        g_cart.writable ? COL_GREEN : COL_YELLOW
+    );
+    ui_draw_sprite(fb, 234, 4, MG_ICON_BAT_W, MG_ICON_BAT_H, mg_icon_bat);
+
+    draw_carousel(fb, 21, 22, true);
+    draw_module_panel(fb, 46, 95, true);
+
+    ui_draw_panel(fb, 6, 143, 244, 18, COL_PANEL_BG, COL_BORDER_DIM);
+    if (g_busy || g_prog_pct > 0) {
+        ui_draw_progress_bar(fb, 10, 146, 198, 12, g_prog_pct, g_prog_pct >= 100 ? COL_GREEN : COL_CYAN_GLOW);
+        char pct[16];
+        snprintf(pct, sizeof(pct), "%3d%%", g_prog_pct);
+        ui_draw_text_compact(fb, 214, 148, pct, COL_WHITE);
+    } else {
+        char st[120];
+        snprintf(st, sizeof(st), "%.48s: %.64s", g_status_title, g_status_line2);
+        ui_draw_text_compact_clip(fb, 10, 148, st, 39, g_status_col);
+    }
+
+    draw_bottom_action_bar(fb);
+    draw_overlays(fb);
+}
+
+static void render_ui(void) {
+    UiScreenMode m = ui_get_screen_mode();
+    if (m == UI_SCREEN_DUAL) {
+        draw_top_screen_dual();
+        draw_bottom_screen_dual();
+        ui_present_both();
+    } else if (m == UI_SCREEN_BOTTOM_ONLY) {
+        ui_clear_fb(ui_top_fb(), 0x8000U);
+        draw_single_screen_ui(ui_sub_fb());
+        ui_present_both();
+    } else {
+        draw_single_screen_ui(ui_top_fb());
+        ui_clear_fb(ui_sub_fb(), 0x8000U);
+        ui_present_both();
     }
 }
 
@@ -690,13 +1236,170 @@ static void on_progress(int percent, const char *phase, uint32_t done_bytes, uin
     snprintf(g_status_line2, sizeof(g_status_line2), "%lu KB / %lu KB",
              (unsigned long)(done_bytes >> 10), (unsigned long)(total_bytes >> 10));
     g_status_col = (percent >= 100) ? COL_GREEN : COL_YELLOW;
-    draw_top_screen();
-    ui_present_top();
+
+    UiScreenMode m = ui_get_screen_mode();
+    if (m == UI_SCREEN_DUAL) {
+        draw_top_screen_dual();
+        ui_present_top();
+    } else if (m == UI_SCREEN_BOTTOM_ONLY) {
+        draw_single_screen_ui(ui_sub_fb());
+        ui_present_sub();
+    } else {
+        draw_single_screen_ui(ui_top_fb());
+        ui_present_top();
+    }
+}
+
+static void on_backup_progress(int percent, const char *phase, uint32_t done_bytes, uint32_t total_bytes) {
+    (void)phase;
+    on_progress(percent, tr("1/2 BACKUP PREVIO CARTUCHO...", "1/2 PRE-FLASH CART BACKUP..."),
+                done_bytes, total_bytes);
+}
+
+static void sync_selection_status(void) {
+    g_prog_pct = 0;
+    if (g_tab == TAB_DIAG && !g_diag_has_run) {
+        /* Automatically run full diagnostic + generate .TXT report on entering DIAG */
+        run_full_cart_diagnostic(true);
+        return;
+    }
+
+    if (g_tab == TAB_FLASH && g_sel >= 0 && g_sel < g_file_count) {
+        snprintf(g_status_title, sizeof(g_status_title), "%s",
+                 g_files[g_sel].is_dir ? tr("CARPETA SELECCIONADA", "FOLDER SELECTED")
+                                       : tr("GRABAR ROM EN CARTUCHO", "FLASH ROM TO CARTRIDGE"));
+        snprintf(g_status_line1, sizeof(g_status_line1), "%.*s",
+                 (int)(sizeof(g_status_line1) - 1), g_files[g_sel].name);
+        if (g_files[g_sel].is_dir) {
+            snprintf(g_status_line2, sizeof(g_status_line2), "%s",
+                     tr("Pulsa A o toca para abrir", "Press A or tap to open"));
+        } else {
+            snprintf(g_status_line2, sizeof(g_status_line2), "%lu KB | %s",
+                     (unsigned long)(g_files[g_sel].size >> 10),
+                     tr("Backup auto + Grabar", "Auto backup + Flash"));
+        }
+        g_status_col = COL_TEXT_SOFT;
+    } else if (g_tab == TAB_FLASH) {
+        snprintf(g_status_title, sizeof(g_status_title), "%s",
+                 tr("MODO GRABADOR SLOT-2", "SLOT-2 FLASH MODE"));
+        snprintf(g_status_line1, sizeof(g_status_line1), "%s",
+                 tr("Copia .gba en /murphiesync/ROM/", "Copy .gba ROMs to /murphiesync/ROM/"));
+        snprintf(g_status_line2, sizeof(g_status_line2), "%s",
+                 tr("Pulsa Y para refrescar la microSD", "Press Y to refresh microSD"));
+        g_status_col = COL_TEXT_SOFT;
+    } else if (g_tab == TAB_DUMP) {
+        snprintf(g_status_title, sizeof(g_status_title), "%s",
+                 tr("VOLCAR CARTUCHO A MICROSD", "DUMP CARTRIDGE TO SD"));
+        snprintf(g_status_line1, sizeof(g_status_line1), "%s", dump_opt_label(g_dump_sel));
+        snprintf(g_status_line2, sizeof(g_status_line2), "%s %.*s",
+                 tr("Destino:", "Dest:"), 24, sd_path_short(g_cfg.dump_dir));
+        g_status_col = COL_TEXT_SOFT;
+    } else if (g_tab == TAB_DIAG) {
+        snprintf(g_status_title, sizeof(g_status_title), "%s",
+                 g_diag.is_repro_likely ? tr("DIAGNOSTICO: REPRO DETECTADO", "DIAG: REPRO CART DETECTED")
+                                        : tr("DIAGNOSTICO CARTUCHO GBA/NDS", "GBA/NDS CART DIAGNOSTICS"));
+        snprintf(g_status_line1, sizeof(g_status_line1), "%.*s",
+                 (int)(sizeof(g_status_line1) - 1), g_diag.summary);
+        if (g_last_diag_txt[0] != '\0') {
+            snprintf(g_status_line2, sizeof(g_status_line2), "%.*s",
+                     (int)(sizeof(g_status_line2) - 1), sd_path_short(g_last_diag_txt));
+            g_status_col = COL_GREEN;
+        } else {
+            snprintf(g_status_line2, sizeof(g_status_line2), "%s",
+                     tr("Pulsa Y para exportar .TXT", "Press Y to export .TXT report"));
+            g_status_col = COL_CYAN;
+        }
+    } else if (g_tab == TAB_SAVES) {
+        snprintf(g_status_title, sizeof(g_status_title), "%s",
+                 tr("SAVES SRAM (CARTUCHOS CON PILA)", "SRAM SAVES (BATTERY CARTS)"));
+        snprintf(g_status_line1, sizeof(g_status_line1), "%.*s%s.sav",
+                 22, sd_path_short(g_cfg.save_dir), g_cart.rom_code);
+        snprintf(g_status_line2, sizeof(g_status_line2), "%s",
+                 tr("Carpeta estricta en /murphiesync/", "Folder strictly under /murphiesync/"));
+        g_status_col = COL_TEXT_SOFT;
+    } else if (g_tab == TAB_ERASE) {
+        snprintf(g_status_title, sizeof(g_status_title), "%s",
+                 tr("BORRADO SEGURO NOR FLASH", "SAFE NOR FLASH ERASE"));
+        snprintf(g_status_line1, sizeof(g_status_line1), "%s", erase_opt_label(g_erase_sel));
+        snprintf(g_status_line2, sizeof(g_status_line2), "%s",
+                 tr("Pide confirmacion antes de borrar", "Always confirms before erasing"));
+        g_status_col = COL_YELLOW;
+    } else if (g_tab == TAB_CONF) {
+        snprintf(g_status_title, sizeof(g_status_title), "%s",
+                 tr("AJUSTES (SOLO /murphiesync/)", "SETTINGS (/murphiesync/ ONLY)"));
+        snprintf(g_status_line1, sizeof(g_status_line1), "/murphiesync/config.txt");
+        snprintf(g_status_line2, sizeof(g_status_line2), "%s",
+                 tr("Preserva claves de Save Sync", "Preserves all Save Sync keys"));
+        g_status_col = COL_GREEN;
+    } else {
+        snprintf(g_status_title, sizeof(g_status_title), "%s",
+                 tr("SALIR / CONTROL DE ENERGIA", "EXIT / SYSTEM POWER"));
+        snprintf(g_status_line1, sizeof(g_status_line1), "%s",
+                 tr("Elige menu R4, reinicio o apagado", "Choose R4 loader, restart or power off"));
+        snprintf(g_status_line2, sizeof(g_status_line2), "MURPHY GAMES " APP_SUBTITLE_STR);
+        g_status_col = COL_CYAN;
+    }
+}
+
+static void init_or_restart_app_state(bool is_restart) {
+    g_modal = MODAL_NONE;
+    g_confirm = CONFIRM_NONE;
+    g_busy = false;
+    g_prog_pct = 0;
+    g_diag_has_run = false;
+    g_last_diag_txt[0] = '\0';
+
+    if (g_fat_ok) {
+        sd_ensure_app_tree(g_sd_root);
+        cfg_init_defaults(&g_cfg, g_sd_root);
+        cfg_load_shared_config(&g_cfg, g_sd_root);
+        cfg_save_shared_config(&g_cfg, g_sd_root);
+    } else {
+        cfg_init_defaults(&g_cfg, g_sd_root);
+    }
+
+    ui_set_colorblind(g_cfg.colorblind);
+    ui_set_screen_mode(g_cfg.screen_mode);
+
+    snprintf(g_cwd, sizeof(g_cwd), "%s", g_cfg.rom_dir);
+    g_tab = TAB_FLASH;
+    g_tab_offset = 0;
+    g_dump_sel = 0;
+    g_diag_sel = 0;
+    g_diag_scroll = 0;
+    g_saves_sel = 0;
+    g_erase_sel = 0;
+    g_conf_sel = 0;
+    g_conf_scroll = 0;
+    g_exit_sel = 0;
+
+    slot2_init_bus();
+    slot2_probe_cart(&g_cart);
+    load_directory(".gba");
+    sync_selection_status();
+
+    if (is_restart) {
+        snprintf(g_status_title, sizeof(g_status_title), "%s",
+                 tr("APLICACION REINICIADA OK", "APPLICATION RESTARTED OK"));
+        snprintf(g_status_line2, sizeof(g_status_line2), "/murphiesync/config.txt");
+        g_status_col = COL_GREEN;
+    }
 }
 
 static void execute_confirmed_action(void) {
     ConfirmAction act = g_confirm;
     g_confirm = CONFIRM_NONE;
+
+    if (act == CONFIRM_REBOOT_DS) {
+        ui_set_screen_mode(UI_SCREEN_DUAL);
+        swiSoftReset();
+        return;
+    }
+    if (act == CONFIRM_POWER_OFF) {
+        systemShutDown();
+        return;
+    }
+
     g_busy = true;
     g_prog_pct = 0;
 
@@ -706,118 +1409,96 @@ static void execute_confirmed_action(void) {
     if (act == CONFIRM_FLASH_ROM && g_sel >= 0 && g_sel < g_file_count && !g_files[g_sel].is_dir) {
         char full[MAX_PATH_LEN + 132];
         snprintf(full, sizeof(full), "%s%s", g_cwd, g_files[g_sel].name);
-        snprintf(g_status_line1, sizeof(g_status_line1), "%.*s",
-                 (int)(sizeof(g_status_line1) - 1), g_files[g_sel].name);
-        draw_bottom_screen();
-        draw_top_screen();
-        ui_present_both();
+        render_ui();
 
-        ok = slot2_flash_gba_file(&g_cart, full, g_files[g_sel].size, on_progress, err, sizeof(err));
-        if (ok) {
-            slot2_probe_cart(&g_cart);
-            snprintf(g_status_title, sizeof(g_status_title), "EXITO! ROM GRABADA AL 100%%");
-            snprintf(g_status_line2, sizeof(g_status_line2), "Verificada OK. Ya puedes jugar!");
-            g_status_col = COL_GREEN;
+        /* Step 1 (MANDATORY): Auto backup into /murphiesync/ROM/backup/ */
+        bool backup_ok = true;
+        char bak_path[MAX_PATH_LEN + 48];
+        bak_path[0] = '\0';
+        if (g_fat_ok && g_cart.cart_present && (g_cart.rom_header_valid || g_cart.raw_word0 != 0xFFFFU)) {
+            sd_ensure_dir(g_cfg.backup_dir);
+            build_unique_backup_path(bak_path, sizeof(bak_path));
+            uint32_t bak_size = g_cart.total_size > 0 ? g_cart.total_size : (16U * 1024U * 1024U);
+            snprintf(g_status_line1, sizeof(g_status_line1), "Backup: %.*s",
+                     24, sd_path_short(bak_path));
+            backup_ok = slot2_dump_rom_to_file(bak_path, bak_size, on_backup_progress, err, sizeof(err));
+            if (!backup_ok) {
+                snprintf(err, sizeof(err), "%s",
+                         tr("Backup previo fallo; grabacion cancelada.", "Pre-flash backup failed; flash aborted."));
+            }
+        }
+
+        if (backup_ok) {
+            g_prog_pct = 0;
+            snprintf(g_status_line1, sizeof(g_status_line1), "2/2 %.*s",
+                     (int)(sizeof(g_status_line1) - 5), g_files[g_sel].name);
+            ok = slot2_flash_gba_file(&g_cart, full, g_files[g_sel].size, on_progress, err, sizeof(err));
+            if (ok) {
+                slot2_probe_cart(&g_cart);
+                g_diag_has_run = false;
+                refresh_sd_free_space();
+                snprintf(g_status_title, sizeof(g_status_title), "%s",
+                         tr("EXITO! BACKUP + GRABACION OK", "SUCCESS! BACKUP + FLASH OK"));
+                snprintf(g_status_line2, sizeof(g_status_line2), "%.*s",
+                         (int)(sizeof(g_status_line2) - 1),
+                         bak_path[0] ? sd_path_short(bak_path) : "/murphiesync/ROM/backup/");
+                g_status_col = COL_GREEN;
+            }
         }
     } else if (act == CONFIRM_ERASE_SAVE_NOR) {
-        snprintf(g_status_line1, sizeof(g_status_line1), "Save + Backup (0xFA0000-0xFDFFFF)");
+        snprintf(g_status_line1, sizeof(g_status_line1), "Save NOR (0xFA0000-0xFDFFFF)");
         ok = slot2_erase_batteryless_save(&g_cart, on_progress, err, sizeof(err));
         if (ok) {
-            snprintf(g_status_title, sizeof(g_status_title), "SAVE NOR BORRADO CON EXITO");
-            snprintf(g_status_line2, sizeof(g_status_line2), "Partida reiniciada a cero.");
+            g_diag_has_run = false;
+            snprintf(g_status_title, sizeof(g_status_title), "%s",
+                     tr("SAVE NOR BORRADO CON EXITO", "NOR SAVE ERASED OK"));
+            snprintf(g_status_line2, sizeof(g_status_line2), "%s",
+                     tr("Partida reiniciada a cero.", "Save reset for new game."));
             g_status_col = COL_GREEN;
         }
     } else if (act == CONFIRM_ERASE_FIRST_SECTOR) {
-        snprintf(g_status_line1, sizeof(g_status_line1), "Sector 0 (Arranque 0x08000000)");
-        on_progress(25, "BORRANDO SECTOR 0...", 0, g_cart.sector_size);
+        snprintf(g_status_line1, sizeof(g_status_line1), "Sector 0 (0x08000000)");
+        on_progress(25, tr("BORRANDO SECTOR 0...", "ERASING SECTOR 0..."), 0, g_cart.sector_size);
         ok = slot2_erase_sector(&g_cart, 0);
         if (ok) {
-            on_progress(100, "SECTOR 0 BORRADO OK!", g_cart.sector_size, g_cart.sector_size);
+            on_progress(100, tr("SECTOR 0 BORRADO OK!", "SECTOR 0 ERASED OK!"), g_cart.sector_size, g_cart.sector_size);
             slot2_probe_cart(&g_cart);
-            snprintf(g_status_title, sizeof(g_status_title), "SECTOR 0 BORRADO");
-            snprintf(g_status_line2, sizeof(g_status_line2), "Cartucho listo para nueva ROM.");
+            g_diag_has_run = false;
+            snprintf(g_status_title, sizeof(g_status_title), "%s",
+                     tr("SECTOR 0 BORRADO", "SECTOR 0 ERASED"));
+            snprintf(g_status_line2, sizeof(g_status_line2), "%s",
+                     tr("Cartucho listo para nueva ROM.", "Cart ready for new ROM."));
             g_status_col = COL_GREEN;
         } else {
-            snprintf(err, sizeof(err), "Error borrando Sector 0.");
+            snprintf(err, sizeof(err), "%s", tr("Error borrando Sector 0.", "Failed erasing Sector 0."));
         }
     } else if (act == CONFIRM_RESTORE_SRAM) {
+        sd_path_enforce_dir(g_cfg.save_dir, sizeof(g_cfg.save_dir), g_sd_root, "saves/");
         char path[MAX_PATH_LEN + 32];
-        snprintf(path, sizeof(path), "%s%s.sav", g_save_dir, g_cart.rom_code);
+        snprintf(path, sizeof(path), "%s%s.sav", g_cfg.save_dir, g_cart.rom_code);
         snprintf(g_status_line1, sizeof(g_status_line1), "%.*s",
-                 (int)(sizeof(g_status_line1) - 1), short_dir_label(path));
+                 (int)(sizeof(g_status_line1) - 1), sd_path_short(path));
         ok = slot2_restore_sram(path, on_progress, err, sizeof(err));
         if (ok) {
-            snprintf(g_status_title, sizeof(g_status_title), "SRAM RESTAURADA AL 100%%");
-            snprintf(g_status_line2, sizeof(g_status_line2), "Copiados 64 KB al Slot-2.");
+            snprintf(g_status_title, sizeof(g_status_title), "%s",
+                     tr("SRAM RESTAURADA AL 100%%", "SRAM RESTORED 100%%"));
+            snprintf(g_status_line2, sizeof(g_status_line2), "%.*s",
+                     (int)(sizeof(g_status_line2) - 1), sd_path_short(path));
             g_status_col = COL_GREEN;
         }
     }
 
     if (!ok) {
-        snprintf(g_status_title, sizeof(g_status_title), "ERROR EN OPERACION");
+        snprintf(g_status_title, sizeof(g_status_title), "%s",
+                 tr("ERROR EN OPERACION", "OPERATION FAILED"));
         snprintf(g_status_line2, sizeof(g_status_line2), "%.*s",
-                 (int)(sizeof(g_status_line2) - 1), err[0] ? err : "Fallo desconocido.");
+                 (int)(sizeof(g_status_line2) - 1),
+                 err[0] ? err : tr("Fallo desconocido.", "Unknown error."));
         g_status_col = COL_RED;
         g_prog_pct = 0;
     }
 
     g_busy = false;
-}
-
-static void sync_selection_status(void) {
-    g_prog_pct = 0;
-    if (g_tab == TAB_FLASH && g_sel >= 0 && g_sel < g_file_count) {
-        snprintf(g_status_title, sizeof(g_status_title),
-                 g_files[g_sel].is_dir ? "CARPETA SELECCIONADA" : "GRABAR ROM EN CARTUCHO");
-        snprintf(g_status_line1, sizeof(g_status_line1), "%.*s",
-                 (int)(sizeof(g_status_line1) - 1), g_files[g_sel].name);
-        if (g_files[g_sel].is_dir) {
-            snprintf(g_status_line2, sizeof(g_status_line2), "Pulsa [A] o toca para abrir");
-        } else {
-            snprintf(g_status_line2, sizeof(g_status_line2), "Tamano: %lu KB | [A] Grabar",
-                     (unsigned long)(g_files[g_sel].size >> 10));
-        }
-        g_status_col = COL_TEXT_SOFT;
-    } else if (g_tab == TAB_FLASH) {
-        snprintf(g_status_title, sizeof(g_status_title), "MODO GRABADOR DE CARTUCHOS");
-        snprintf(g_status_line1, sizeof(g_status_line1), "Copia tus .gba al cartucho pirata");
-        snprintf(g_status_line2, sizeof(g_status_line2), "Pulsa [Y] para refrescar microSD");
-        g_status_col = COL_TEXT_SOFT;
-    } else if (g_tab == TAB_DUMP) {
-        snprintf(g_status_title, sizeof(g_status_title), "VOLCAR (COPIA DE SEGURIDAD)");
-        snprintf(g_status_line1, sizeof(g_status_line1), "%s", DUMP_OPTIONS[g_dump_sel]);
-        snprintf(g_status_line2, sizeof(g_status_line2), "Destino: %.*s",
-                 22, short_dir_label(g_dump_dir));
-        g_status_col = COL_TEXT_SOFT;
-    } else if (g_tab == TAB_SAVES) {
-        snprintf(g_status_title, sizeof(g_status_title), "SAVES SRAM (CARTUCHOS CON PILA)");
-        snprintf(g_status_line1, sizeof(g_status_line1), "Ruta: %.*s%s.sav",
-                 18, short_dir_label(g_save_dir), g_cart.rom_code);
-        snprintf(g_status_line2, sizeof(g_status_line2), "Configurable desde pestana INFO");
-        g_status_col = COL_TEXT_SOFT;
-    } else if (g_tab == TAB_ERASE) {
-        snprintf(g_status_title, sizeof(g_status_title), "BORRADO SEGURO NOR FLASH");
-        snprintf(g_status_line1, sizeof(g_status_line1), "%s", ERASE_OPTIONS[g_erase_sel]);
-        snprintf(g_status_line2, sizeof(g_status_line2), "Siempre pide confirmacion antes");
-        g_status_col = COL_YELLOW;
-    } else {
-        if (g_info_page == 0) {
-            snprintf(g_status_title, sizeof(g_status_title), "CONFIGURAR CARPETAS EN MICROSD");
-            snprintf(g_status_line1, sizeof(g_status_line1), "Saves: %.*s", 24, short_dir_label(g_save_dir));
-            snprintf(g_status_line2, sizeof(g_status_line2), "Se guarda en murphy_flasher.cfg");
-            g_status_col = COL_GREEN;
-        } else if (g_info_page == 1 || g_info_page == 2) {
-            snprintf(g_status_title, sizeof(g_status_title), "GUIA RAPIDA DE MODULOS");
-            snprintf(g_status_line1, sizeof(g_status_line1), "Explicacion breve de cada pestana");
-            snprintf(g_status_line2, sizeof(g_status_line2), "Toca [<] / [>] o [A] para pasar");
-            g_status_col = COL_CYAN;
-        } else {
-            snprintf(g_status_title, sizeof(g_status_title), "MURPHY GAMES GBA FLASHER v1.2");
-            snprintf(g_status_line1, sizeof(g_status_line1), "DS Lite + R4 + Cartucho Slot-2");
-            snprintf(g_status_line2, sizeof(g_status_line2), "Spansion 227E / M29EW / 28F");
-            g_status_col = COL_CYAN;
-        }
-    }
 }
 
 static void trigger_primary_action(void) {
@@ -829,126 +1510,389 @@ static void trigger_primary_action(void) {
             return;
         }
         if (!g_cart.writable) {
-            snprintf(g_status_title, sizeof(g_status_title), "CARTUCHO NO GRABABLE");
-            snprintf(g_status_line1, sizeof(g_status_line1), "Inserta cartucho NOR en Slot-2");
-            snprintf(g_status_line2, sizeof(g_status_line2), "Pulsa [X] para redetectar.");
+            snprintf(g_status_title, sizeof(g_status_title), "%s",
+                     tr("CARTUCHO NO GRABABLE", "CART NOT WRITABLE"));
+            snprintf(g_status_line1, sizeof(g_status_line1), "%s",
+                     tr("Revisa DIAG o usa Forzar Spansion 227E", "Check DIAG or Force Spansion 227E"));
+            snprintf(g_status_line2, sizeof(g_status_line2), "%s",
+                     tr("dentro de CONF -> Diagnostico NOR.", "inside CONF -> Slot-2 NOR."));
             g_status_col = COL_RED;
             return;
         }
-        snprintf(g_confirm_target, sizeof(g_confirm_target), "Grabar: %.*s", 120, g_files[g_sel].name);
+        snprintf(g_confirm_target, sizeof(g_confirm_target), "2) %s: %.*s",
+                 tr("Grabar", "Flash"), 100, g_files[g_sel].name);
         g_confirm = CONFIRM_FLASH_ROM;
     } else if (g_tab == TAB_DUMP) {
         if (!g_fat_ok || !g_cart.cart_present) {
-            snprintf(g_status_title, sizeof(g_status_title), "NO SE PUEDE VOLCAR");
-            snprintf(g_status_line2, sizeof(g_status_line2), "Verifica SD y cartucho Slot-2.");
+            snprintf(g_status_title, sizeof(g_status_title), "%s", tr("NO SE PUEDE VOLCAR", "CANNOT DUMP"));
+            snprintf(g_status_line2, sizeof(g_status_line2), "%s",
+                     tr("Verifica microSD y cartucho Slot-2.", "Check microSD and Slot-2 cart."));
             g_status_col = COL_RED;
             return;
         }
-        ensure_dir_exists(g_dump_dir);
+        sd_path_enforce_dir(g_cfg.dump_dir, sizeof(g_cfg.dump_dir), g_sd_root, "volcados/");
+        sd_ensure_dir(g_cfg.dump_dir);
         char out_path[MAX_PATH_LEN + 40];
         uint32_t sz = DUMP_SIZES[g_dump_sel];
         if (g_dump_sel == 3) {
-            snprintf(out_path, sizeof(out_path), "%sDUMP_256K.gba", g_dump_dir);
+            snprintf(out_path, sizeof(out_path), "%sDUMP_256K.gba", g_cfg.dump_dir);
         } else {
             snprintf(out_path, sizeof(out_path), "%s%s_%luMB.gba",
-                     g_dump_dir, g_cart.rom_code, (unsigned long)(sz >> 20));
+                     g_cfg.dump_dir, g_cart.rom_code, (unsigned long)(sz >> 20));
         }
         g_busy = true;
         g_prog_pct = 0;
         snprintf(g_status_line1, sizeof(g_status_line1), "%.*s",
-                 (int)(sizeof(g_status_line1) - 1), short_dir_label(out_path));
+                 (int)(sizeof(g_status_line1) - 1), sd_path_short(out_path));
         char err[64] = "";
         bool ok = slot2_dump_rom_to_file(out_path, sz, on_progress, err, sizeof(err));
         g_busy = false;
+        refresh_sd_free_space();
         if (ok) {
-            snprintf(g_status_title, sizeof(g_status_title), "COPIA GUARDADA EN MICROSD!");
-            snprintf(g_status_line2, sizeof(g_status_line2), "Ruta: %.*s", 24, short_dir_label(g_dump_dir));
+            snprintf(g_status_title, sizeof(g_status_title), "%s",
+                     tr("VOLCADO GUARDADO EN /murphiesync/", "DUMP SAVED IN /murphiesync/"));
+            snprintf(g_status_line2, sizeof(g_status_line2), "%.*s",
+                     (int)(sizeof(g_status_line2) - 1), sd_path_short(out_path));
             g_status_col = COL_GREEN;
         } else {
-            snprintf(g_status_title, sizeof(g_status_title), "ERROR AL VOLCAR");
+            snprintf(g_status_title, sizeof(g_status_title), "%s", tr("ERROR AL VOLCAR", "DUMP ERROR"));
             snprintf(g_status_line2, sizeof(g_status_line2), "%.*s", (int)(sizeof(g_status_line2) - 1), err);
             g_status_col = COL_RED;
         }
+    } else if (g_tab == TAB_DIAG) {
+        if (g_diag_sel == 0) {
+            g_diag_slot_pref = (DiagSlotPref)(((int)g_diag_slot_pref + 1) % 3);
+            run_full_cart_diagnostic(true);
+        } else if (g_diag_sel == 1) {
+            run_full_cart_diagnostic(true);
+        } else if (g_diag_sel == 2) {
+            if (!g_diag_has_run) {
+                run_full_cart_diagnostic(true);
+            } else {
+                export_diag_txt_now(false);
+            }
+        } else {
+            g_modal = MODAL_DIAG_ALERTS;
+        }
     } else if (g_tab == TAB_SAVES) {
         if (!g_fat_ok || !g_cart.cart_present) return;
-        ensure_dir_exists(g_save_dir);
+        sd_path_enforce_dir(g_cfg.save_dir, sizeof(g_cfg.save_dir), g_sd_root, "saves/");
+        sd_ensure_dir(g_cfg.save_dir);
         if (g_saves_sel == 0) {
             char out_path[MAX_PATH_LEN + 32];
-            snprintf(out_path, sizeof(out_path), "%s%s.sav", g_save_dir, g_cart.rom_code);
+            snprintf(out_path, sizeof(out_path), "%s%s.sav", g_cfg.save_dir, g_cart.rom_code);
             g_busy = true;
             g_prog_pct = 0;
             snprintf(g_status_line1, sizeof(g_status_line1), "%.*s",
-                     (int)(sizeof(g_status_line1) - 1), short_dir_label(out_path));
+                     (int)(sizeof(g_status_line1) - 1), sd_path_short(out_path));
             char err[64] = "";
             bool ok = slot2_backup_sram(out_path, on_progress, err, sizeof(err));
             g_busy = false;
+            refresh_sd_free_space();
             if (ok) {
-                snprintf(g_status_title, sizeof(g_status_title), "SRAM RESPALDADA (64 KB)");
-                snprintf(g_status_line2, sizeof(g_status_line2), "En: %.*s", 26, short_dir_label(g_save_dir));
+                snprintf(g_status_title, sizeof(g_status_title), "%s",
+                         tr("SRAM GUARDADA EN /murphiesync/", "SRAM SAVED IN /murphiesync/"));
+                snprintf(g_status_line2, sizeof(g_status_line2), "%.*s",
+                         (int)(sizeof(g_status_line2) - 1), sd_path_short(out_path));
                 g_status_col = COL_GREEN;
             } else {
-                snprintf(g_status_title, sizeof(g_status_title), "ERROR RESPALDO SRAM");
+                snprintf(g_status_title, sizeof(g_status_title), "%s",
+                         tr("ERROR RESPALDO SRAM", "SRAM BACKUP ERROR"));
                 snprintf(g_status_line2, sizeof(g_status_line2), "%.*s", (int)(sizeof(g_status_line2) - 1), err);
                 g_status_col = COL_RED;
             }
         } else {
-            snprintf(g_confirm_target, sizeof(g_confirm_target), "Cargar %.*s%s.sav",
-                     100, short_dir_label(g_save_dir), g_cart.rom_code);
+            snprintf(g_confirm_target, sizeof(g_confirm_target), "%s %.*s%s.sav",
+                     tr("Cargar", "Restore"), 96, sd_path_short(g_cfg.save_dir), g_cart.rom_code);
             g_confirm = CONFIRM_RESTORE_SRAM;
         }
     } else if (g_tab == TAB_ERASE) {
         if (!g_cart.writable) {
-            snprintf(g_status_title, sizeof(g_status_title), "CARTUCHO NO GRABABLE");
-            snprintf(g_status_line2, sizeof(g_status_line2), "Inserta cartucho pirata y pulsa X");
+            snprintf(g_status_title, sizeof(g_status_title), "%s", tr("CARTUCHO NO GRABABLE", "CART NOT WRITABLE"));
+            snprintf(g_status_line2, sizeof(g_status_line2), "%s",
+                     tr("Pulsa X o Forzar 227E en CONF.", "Press X or Force 227E in CONF."));
             g_status_col = COL_RED;
             return;
         }
         if (g_erase_sel == 0) {
-            snprintf(g_confirm_target, sizeof(g_confirm_target), "Reiniciar Save NOR (Nueva partida)?");
+            snprintf(g_confirm_target, sizeof(g_confirm_target), "%s",
+                     tr("Reiniciar Save NOR (Nueva partida)?", "Erase NOR Save (Start new game)?"));
             g_confirm = CONFIRM_ERASE_SAVE_NOR;
         } else {
-            snprintf(g_confirm_target, sizeof(g_confirm_target), "Borrar Sector 0 (Limpiar ROM)?");
+            snprintf(g_confirm_target, sizeof(g_confirm_target), "%s",
+                     tr("Borrar Sector 0 (Limpiar ROM)?", "Erase Sector 0 (Clear ROM header)?"));
             g_confirm = CONFIRM_ERASE_FIRST_SECTOR;
         }
-    } else {
-        /* TAB_INFO actions */
-        if (g_info_page == 0) {
-            if (g_cfg_sel == 0) {
-                g_save_preset_idx = (g_save_preset_idx + 1) % SAVE_PRESETS;
-                snprintf(g_save_dir, sizeof(g_save_dir), "%s%s",
-                         g_sd_root, SAVE_PRESET_SUFFIX[g_save_preset_idx]);
-                save_config_to_sd();
-                snprintf(g_status_title, sizeof(g_status_title), "CARPETA DE SAVES ACTUALIZADA");
-                snprintf(g_status_line1, sizeof(g_status_line1), "Nuevo destino: %.*s",
-                         20, short_dir_label(g_save_dir));
-                snprintf(g_status_line2, sizeof(g_status_line2), "Guardado en murphy_flasher.cfg");
-                g_status_col = COL_GREEN;
-            } else if (g_cfg_sel == 1) {
-                g_dump_preset_idx = (g_dump_preset_idx + 1) % DUMP_PRESETS;
-                snprintf(g_dump_dir, sizeof(g_dump_dir), "%s%s",
-                         g_sd_root, DUMP_PRESET_SUFFIX[g_dump_preset_idx]);
-                save_config_to_sd();
-                snprintf(g_status_title, sizeof(g_status_title), "CARPETA DE VOLCADOS GUARDADA");
-                snprintf(g_status_line1, sizeof(g_status_line1), "Nuevo destino: %.*s",
-                         20, short_dir_label(g_dump_dir));
-                snprintf(g_status_line2, sizeof(g_status_line2), "Guardado en murphy_flasher.cfg");
-                g_status_col = COL_GREEN;
-            } else if (g_cfg_sel == 2) {
-                snprintf(g_save_dir, sizeof(g_save_dir), "%.*s", (int)(sizeof(g_save_dir) - 2), g_cwd);
-                normalize_dir_slash(g_save_dir, sizeof(g_save_dir));
-                save_config_to_sd();
-                snprintf(g_status_title, sizeof(g_status_title), "SAVES = CARPETA DE GRABAR");
-                snprintf(g_status_line1, sizeof(g_status_line1), "%.*s",
-                         (int)(sizeof(g_status_line1) - 1), short_dir_label(g_save_dir));
-                snprintf(g_status_line2, sizeof(g_status_line2), "Configuracion guardada en SD!");
-                g_status_col = COL_GREEN;
-            } else {
-                g_info_page = 1;
-                sync_selection_status();
-            }
-        } else {
-            g_info_page = (g_info_page + 1) % INFO_PAGES;
+    } else if (g_tab == TAB_CONF) {
+        if (g_conf_sel == 0) {
+            g_save_preset_idx = (g_save_preset_idx + 1) % SAVE_PRESETS;
+            sd_path_build(g_cfg.save_dir, sizeof(g_cfg.save_dir), g_sd_root, SAVE_PRESET_REL[g_save_preset_idx]);
+            sd_ensure_dir(g_cfg.save_dir);
+            if (g_fat_ok) cfg_save_shared_config(&g_cfg, g_sd_root);
+            snprintf(g_status_title, sizeof(g_status_title), "%s",
+                     tr("CARPETA SAVES GUARDADA", "SAVE FOLDER UPDATED"));
+            snprintf(g_status_line2, sizeof(g_status_line2), "%.*s", 36, sd_path_short(g_cfg.save_dir));
+            g_status_col = COL_GREEN;
+        } else if (g_conf_sel == 1) {
+            g_dump_preset_idx = (g_dump_preset_idx + 1) % DUMP_PRESETS;
+            sd_path_build(g_cfg.dump_dir, sizeof(g_cfg.dump_dir), g_sd_root, DUMP_PRESET_REL[g_dump_preset_idx]);
+            sd_ensure_dir(g_cfg.dump_dir);
+            if (g_fat_ok) cfg_save_shared_config(&g_cfg, g_sd_root);
+            snprintf(g_status_title, sizeof(g_status_title), "%s",
+                     tr("CARPETA VOLCADOS GUARDADA", "DUMP FOLDER UPDATED"));
+            snprintf(g_status_line2, sizeof(g_status_line2), "%.*s", 36, sd_path_short(g_cfg.dump_dir));
+            g_status_col = COL_GREEN;
+        } else if (g_conf_sel == 2) {
+            g_cfg.screen_mode = (UiScreenMode)(((int)g_cfg.screen_mode + 1) % 3);
+            ui_set_screen_mode(g_cfg.screen_mode);
+            clamp_scroll(&g_sel, &g_scroll, g_file_count);
+            clamp_scroll(&g_diag_sel, &g_diag_scroll, DIAG_ITEM_COUNT);
+            clamp_scroll(&g_conf_sel, &g_conf_scroll, CONF_ITEM_COUNT);
+            if (g_fat_ok) cfg_save_shared_config(&g_cfg, g_sd_root);
+            snprintf(g_status_title, sizeof(g_status_title), "%s",
+                     tr("MODO DE PANTALLA GUARDADO", "SCREEN MODE SAVED"));
+            snprintf(g_status_line2, sizeof(g_status_line2), "/murphiesync/config.txt");
+            g_status_col = COL_CYAN;
+        } else if (g_conf_sel == 3) {
+            g_cfg.colorblind = !g_cfg.colorblind;
+            ui_set_colorblind(g_cfg.colorblind);
+            if (g_fat_ok) cfg_save_shared_config(&g_cfg, g_sd_root);
+            snprintf(g_status_title, sizeof(g_status_title), "%s",
+                     tr("PALETA GUARDADA", "PALETTE SAVED"));
+            snprintf(g_status_line2, sizeof(g_status_line2), "%s",
+                     g_cfg.colorblind ? "Okabe-Ito ON (/murphiesync/config.txt)" : "Murphy Neon (/murphiesync/config.txt)");
+            g_status_col = COL_GREEN;
+        } else if (g_conf_sel == 4) {
+            g_cfg.lang = (g_cfg.lang == APP_LANG_ES) ? APP_LANG_EN : APP_LANG_ES;
+            if (g_fat_ok) cfg_save_shared_config(&g_cfg, g_sd_root);
             sync_selection_status();
+            snprintf(g_status_title, sizeof(g_status_title), "%s",
+                     tr("IDIOMA: ESPANOL", "LANGUAGE: ENGLISH"));
+            g_status_col = COL_GREEN;
+        } else if (g_conf_sel == 5) {
+            g_modal = MODAL_HARDWARE;
+        } else if (g_conf_sel == 6) {
+            g_guide_page = 0;
+            g_modal = MODAL_GUIDE;
+        } else {
+            g_modal = MODAL_ABOUT;
+        }
+    } else if (g_tab == TAB_EXIT) {
+        if (g_exit_sel == 0) {
+            ui_set_screen_mode(UI_SCREEN_DUAL);
+            g_quit_to_loader = true;
+        } else if (g_exit_sel == 1) {
+            init_or_restart_app_state(true);
+        } else if (g_exit_sel == 2) {
+            snprintf(g_confirm_target, sizeof(g_confirm_target), "%s",
+                     tr("Reiniciar la consola Nintendo DS?", "Reboot Nintendo DS console now?"));
+            g_confirm = CONFIRM_REBOOT_DS;
+        } else {
+            snprintf(g_confirm_target, sizeof(g_confirm_target), "%s",
+                     tr("Apagar la consola Nintendo DS?", "Power off Nintendo DS console?"));
+            g_confirm = CONFIRM_POWER_OFF;
+        }
+    }
+}
+
+static void trigger_secondary_x(void) {
+    if (g_tab == TAB_DIAG) {
+        run_full_cart_diagnostic(true);
+        return;
+    }
+    if (g_tab == TAB_CONF) {
+        g_guide_page = 0;
+        g_modal = MODAL_GUIDE;
+        return;
+    }
+    slot2_probe_cart(&g_cart);
+    g_diag_has_run = false;
+    snprintf(g_status_title, sizeof(g_status_title), "%s",
+             tr("SLOT-2 REDETECTADO", "SLOT-2 RE-SCANNED"));
+    snprintf(g_status_line1, sizeof(g_status_line1), "%s", g_cart.chip_name);
+    snprintf(g_status_line2, sizeof(g_status_line2), "ROM: %s (%s)", g_cart.rom_title, g_cart.rom_code);
+    g_status_col = g_cart.writable ? COL_GREEN : COL_YELLOW;
+}
+
+static void trigger_tertiary_y(void) {
+    if (g_tab == TAB_DIAG) {
+        if (!g_diag_has_run) {
+            run_full_cart_diagnostic(true);
+        } else {
+            export_diag_txt_now(false);
+        }
+        return;
+    }
+    if (g_tab == TAB_CONF) {
+        snprintf(g_cfg.save_dir, sizeof(g_cfg.save_dir), "%.*s", (int)(sizeof(g_cfg.save_dir) - 2), g_cwd);
+        sd_path_enforce_dir(g_cfg.save_dir, sizeof(g_cfg.save_dir), g_sd_root, "saves/");
+        if (g_fat_ok) cfg_save_shared_config(&g_cfg, g_sd_root);
+        snprintf(g_status_title, sizeof(g_status_title), "%s",
+                 tr("SAVES = CARPETA DE GRAB", "SAVES = CURRENT FLASH DIR"));
+        snprintf(g_status_line2, sizeof(g_status_line2), "%.*s", 36, sd_path_short(g_cfg.save_dir));
+        g_status_col = COL_GREEN;
+        return;
+    }
+    load_directory(".gba");
+    sync_selection_status();
+}
+
+static void handle_touch_input(int px, int py, bool *dirty) {
+    UiScreenMode m = ui_get_screen_mode();
+    if (m == UI_SCREEN_TOP_ONLY) {
+        return;
+    }
+
+    if (g_confirm != CONFIRM_NONE) {
+        if (py >= 118 && py <= 148) {
+            if (px >= 20 && px <= 122) {
+                execute_confirmed_action();
+                *dirty = true;
+            } else if (px >= 134 && px <= 236) {
+                g_confirm = CONFIRM_NONE;
+                *dirty = true;
+            }
+        }
+        return;
+    }
+
+    if (g_modal != MODAL_NONE) {
+        if (py >= 142 && py <= 172) {
+            if (g_modal == MODAL_DIAG_ALERTS && px < 140) {
+                export_diag_txt_now(false);
+                *dirty = true;
+            } else if (g_modal == MODAL_GUIDE && px < 140) {
+                g_guide_page = (g_guide_page + 1) % GUIDE_PAGES;
+                *dirty = true;
+            } else if (g_modal == MODAL_HARDWARE && px < 74 && !g_cart.writable && g_cart.cart_present) {
+                slot2_force_spansion_227e(&g_cart);
+                snprintf(g_status_title, sizeof(g_status_title), "%s",
+                         tr("MODO SPANSION 227E ACTIVO", "SPANSION 227E FORCED OK"));
+                snprintf(g_status_line2, sizeof(g_status_line2), "16MB AMD 0x555 (1-word)");
+                g_status_col = COL_GREEN;
+                g_modal = MODAL_NONE;
+                *dirty = true;
+            } else if (g_modal == MODAL_HARDWARE && px >= 74 && px <= 156) {
+                slot2_probe_cart(&g_cart);
+                *dirty = true;
+            } else {
+                g_modal = MODAL_NONE;
+                *dirty = true;
+            }
+        } else if (g_modal == MODAL_GUIDE && py >= 36 && py <= 140) {
+            g_guide_page = (g_guide_page + 1) % GUIDE_PAGES;
+            *dirty = true;
+        }
+        return;
+    }
+
+    bool single = (m == UI_SCREEN_BOTTOM_ONLY);
+    int car_y0 = single ? 20 : 6;
+    int car_y1 = 44;
+    int list_y0 = single ? 62 : 66;
+    int list_y1 = single ? 140 : 156;
+    int row_step = single ? 18 : 17;
+    int vr = visible_rows_now();
+
+    if (py >= car_y0 && py <= car_y1) {
+        if (px < 21) {
+            step_tab(-1);
+            sync_selection_status();
+            *dirty = true;
+        } else if (px > 236) {
+            step_tab(+1);
+            sync_selection_status();
+            *dirty = true;
+        } else {
+            int slot = (px - 22) / 43;
+            if (slot >= 0 && slot < CAROUSEL_SLOTS) {
+                select_tab_direct(carousel_slot_tab(slot));
+                sync_selection_status();
+                *dirty = true;
+            }
+        }
+        return;
+    }
+
+    if (py >= list_y0 && py <= list_y1) {
+        if (g_tab == TAB_FLASH && g_file_count > 0) {
+            int row = (py - list_y0) / row_step;
+            int idx = g_scroll + row;
+            if (row >= 0 && row < vr && idx < g_file_count) {
+                if (idx == g_sel) trigger_primary_action();
+                else { g_sel = idx; sync_selection_status(); }
+                *dirty = true;
+            }
+        } else if (g_tab == TAB_DUMP) {
+            int step = single ? 17 : 18;
+            int row = (py - list_y0) / step;
+            if (row >= 0 && row < 4) {
+                if (row == g_dump_sel) trigger_primary_action();
+                else { g_dump_sel = row; sync_selection_status(); }
+                *dirty = true;
+            }
+        } else if (g_tab == TAB_DIAG) {
+            int row = (py - list_y0) / row_step;
+            int idx = g_diag_scroll + row;
+            if (row >= 0 && row < vr && idx < DIAG_ITEM_COUNT) {
+                g_diag_sel = idx;
+                trigger_primary_action();
+                *dirty = true;
+            }
+        } else if (g_tab == TAB_SAVES) {
+            int step = single ? 21 : 24;
+            int row = (py - (list_y0 + 2)) / step;
+            if (row >= 0 && row < 2) {
+                if (row == g_saves_sel) trigger_primary_action();
+                else { g_saves_sel = row; sync_selection_status(); }
+                *dirty = true;
+            }
+        } else if (g_tab == TAB_ERASE) {
+            int step = single ? 21 : 24;
+            int row = (py - (list_y0 + 2)) / step;
+            if (row >= 0 && row < 2) {
+                if (row == g_erase_sel) trigger_primary_action();
+                else { g_erase_sel = row; sync_selection_status(); }
+                *dirty = true;
+            }
+        } else if (g_tab == TAB_CONF) {
+            int row = (py - list_y0) / row_step;
+            int idx = g_conf_scroll + row;
+            if (row >= 0 && row < vr && idx < CONF_ITEM_COUNT) {
+                g_conf_sel = idx;
+                trigger_primary_action();
+                *dirty = true;
+            }
+        } else if (g_tab == TAB_EXIT) {
+            int step = single ? 18 : 19;
+            int row = (py - list_y0) / step;
+            if (row >= 0 && row < EXIT_ITEM_COUNT) {
+                if (row == g_exit_sel) trigger_primary_action();
+                else { g_exit_sel = row; sync_selection_status(); }
+                *dirty = true;
+            }
+        }
+        return;
+    }
+
+    if (py >= 164 && py <= 188) {
+        if (px >= 6 && px <= 78) {
+            trigger_primary_action();
+            *dirty = true;
+        } else if (px >= 82 && px <= 148) {
+            trigger_secondary_x();
+            *dirty = true;
+        } else if (px >= 152 && px <= 200) {
+            trigger_tertiary_y();
+            *dirty = true;
+        } else if (px >= 202 && px <= 226) {
+            step_tab(-1);
+            sync_selection_status();
+            *dirty = true;
+        } else if (px >= 227 && px <= 252) {
+            step_tab(+1);
+            sync_selection_status();
+            *dirty = true;
         }
     }
 }
@@ -956,31 +1900,37 @@ static void trigger_primary_action(void) {
 int main(void) {
     defaultExceptionHandler();
     ui_init_video();
+    keysSetRepeat(22, 5);
+
+    /* Initialize Slot-2 bus ownership & calico gbacartOpen() BEFORE libfat/DLDI */
+    slot2_init_bus();
 
     g_fat_ok = fatInitDefault();
     if (!g_fat_ok) {
-        snprintf(g_status_title, sizeof(g_status_title), "ERROR DE MICROSD (DLDI)");
+        cfg_init_defaults(&g_cfg, g_sd_root);
+        snprintf(g_status_title, sizeof(g_status_title), "ERROR MICROSD (DLDI)");
         snprintf(g_status_line1, sizeof(g_status_line1), "No se pudo iniciar libfat.");
         g_status_col = COL_RED;
     } else {
-        DIR *test_sd = opendir("sd:/");
-        if (test_sd) {
-            closedir(test_sd);
-            snprintf(g_sd_root, sizeof(g_sd_root), "sd:/");
+        DIR *test_root = opendir("fat:/");
+        if (test_root) {
+            closedir(test_root);
+            snprintf(g_sd_root, sizeof(g_sd_root), "fat:/");
         } else {
-            snprintf(g_sd_root, sizeof(g_sd_root), "/");
+            test_root = opendir("sd:/");
+            if (test_root) {
+                closedir(test_root);
+                snprintf(g_sd_root, sizeof(g_sd_root), "sd:/");
+            } else {
+                snprintf(g_sd_root, sizeof(g_sd_root), "/");
+            }
         }
-        snprintf(g_cwd, sizeof(g_cwd), "%s", g_sd_root);
-        load_config_from_sd();
     }
 
-    slot2_probe_cart(&g_cart);
-    load_directory(".gba");
-    sync_selection_status();
-
+    init_or_restart_app_state(false);
     bool dirty = true;
 
-    while (pmMainLoop()) {
+    while (pmMainLoop() && !g_quit_to_loader) {
         scanKeys();
         uint32_t kd = keysDown();
         uint32_t kr = keysDownRepeat();
@@ -995,66 +1945,95 @@ int main(void) {
                 g_confirm = CONFIRM_NONE;
                 dirty = true;
             } else if (kd & KEY_TOUCH) {
-                if (touch.py >= 118 && touch.py <= 142) {
-                    if (touch.px >= 26 && touch.px <= 122) {
-                        execute_confirmed_action();
-                        dirty = true;
-                    } else if (touch.px >= 134 && touch.px <= 230) {
-                        g_confirm = CONFIRM_NONE;
-                        dirty = true;
-                    }
+                handle_touch_input(touch.px, touch.py, &dirty);
+            }
+        } else if (g_modal != MODAL_NONE) {
+            if (kd & KEY_B) {
+                g_modal = MODAL_NONE;
+                dirty = true;
+            } else if (g_modal == MODAL_DIAG_ALERTS) {
+                if (kd & (KEY_Y | KEY_A)) {
+                    export_diag_txt_now(false);
+                    dirty = true;
                 }
+            } else if (g_modal == MODAL_GUIDE) {
+                if (kd & (KEY_A | KEY_RIGHT | KEY_R)) {
+                    g_guide_page = (g_guide_page + 1) % GUIDE_PAGES;
+                    dirty = true;
+                } else if (kd & (KEY_LEFT | KEY_L)) {
+                    g_guide_page = (g_guide_page + GUIDE_PAGES - 1) % GUIDE_PAGES;
+                    dirty = true;
+                }
+            } else if (g_modal == MODAL_HARDWARE) {
+                if ((kd & KEY_A) && !g_cart.writable && g_cart.cart_present) {
+                    slot2_force_spansion_227e(&g_cart);
+                    snprintf(g_status_title, sizeof(g_status_title), "%s",
+                             tr("MODO SPANSION 227E ACTIVO", "SPANSION 227E FORCED OK"));
+                    snprintf(g_status_line2, sizeof(g_status_line2), "16MB AMD 0x555 (1-word)");
+                    g_status_col = COL_GREEN;
+                    g_modal = MODAL_NONE;
+                    dirty = true;
+                } else if (kd & KEY_X) {
+                    slot2_probe_cart(&g_cart);
+                    dirty = true;
+                }
+            } else if (g_modal == MODAL_ABOUT && (kd & KEY_A)) {
+                g_modal = MODAL_NONE;
+                dirty = true;
+            }
+            if (kd & KEY_TOUCH) {
+                handle_touch_input(touch.px, touch.py, &dirty);
             }
         } else {
-            /* Module tab switching (Left/Right D-pad or L/R) */
             if (kd & (KEY_L | KEY_LEFT)) {
-                g_tab = (AppTab)((g_tab + TAB_COUNT - 1) % TAB_COUNT);
+                step_tab(-1);
                 sync_selection_status();
                 dirty = true;
             } else if (kd & (KEY_R | KEY_RIGHT)) {
-                g_tab = (AppTab)((g_tab + 1) % TAB_COUNT);
+                step_tab(+1);
                 sync_selection_status();
                 dirty = true;
             }
 
-            /* List / Info navigation */
             if (kr & KEY_UP) {
                 if (g_tab == TAB_FLASH && g_file_count > 0) {
                     g_sel = (g_sel > 0) ? g_sel - 1 : g_file_count - 1;
-                    if (g_sel < g_scroll) g_scroll = g_sel;
-                    if (g_sel >= g_scroll + VISIBLE_ROWS) g_scroll = g_sel - VISIBLE_ROWS + 1;
+                    clamp_scroll(&g_sel, &g_scroll, g_file_count);
                 } else if (g_tab == TAB_DUMP) {
                     g_dump_sel = (g_dump_sel + 3) % 4;
+                } else if (g_tab == TAB_DIAG) {
+                    g_diag_sel = (g_diag_sel + DIAG_ITEM_COUNT - 1) % DIAG_ITEM_COUNT;
+                    clamp_scroll(&g_diag_sel, &g_diag_scroll, DIAG_ITEM_COUNT);
                 } else if (g_tab == TAB_SAVES) {
                     g_saves_sel = (g_saves_sel + 1) % 2;
                 } else if (g_tab == TAB_ERASE) {
                     g_erase_sel = (g_erase_sel + 1) % 2;
-                } else if (g_tab == TAB_INFO) {
-                    if (g_info_page == 0) {
-                        g_cfg_sel = (g_cfg_sel + 3) % 4;
-                    } else {
-                        g_info_page = (g_info_page + INFO_PAGES - 1) % INFO_PAGES;
-                    }
+                } else if (g_tab == TAB_CONF) {
+                    g_conf_sel = (g_conf_sel + CONF_ITEM_COUNT - 1) % CONF_ITEM_COUNT;
+                    clamp_scroll(&g_conf_sel, &g_conf_scroll, CONF_ITEM_COUNT);
+                } else if (g_tab == TAB_EXIT) {
+                    g_exit_sel = (g_exit_sel + EXIT_ITEM_COUNT - 1) % EXIT_ITEM_COUNT;
                 }
                 sync_selection_status();
                 dirty = true;
             } else if (kr & KEY_DOWN) {
                 if (g_tab == TAB_FLASH && g_file_count > 0) {
                     g_sel = (g_sel + 1) % g_file_count;
-                    if (g_sel < g_scroll) g_scroll = g_sel;
-                    if (g_sel >= g_scroll + VISIBLE_ROWS) g_scroll = g_sel - VISIBLE_ROWS + 1;
+                    clamp_scroll(&g_sel, &g_scroll, g_file_count);
                 } else if (g_tab == TAB_DUMP) {
                     g_dump_sel = (g_dump_sel + 1) % 4;
+                } else if (g_tab == TAB_DIAG) {
+                    g_diag_sel = (g_diag_sel + 1) % DIAG_ITEM_COUNT;
+                    clamp_scroll(&g_diag_sel, &g_diag_scroll, DIAG_ITEM_COUNT);
                 } else if (g_tab == TAB_SAVES) {
                     g_saves_sel = (g_saves_sel + 1) % 2;
                 } else if (g_tab == TAB_ERASE) {
                     g_erase_sel = (g_erase_sel + 1) % 2;
-                } else if (g_tab == TAB_INFO) {
-                    if (g_info_page == 0) {
-                        g_cfg_sel = (g_cfg_sel + 1) % 4;
-                    } else {
-                        g_info_page = (g_info_page + 1) % INFO_PAGES;
-                    }
+                } else if (g_tab == TAB_CONF) {
+                    g_conf_sel = (g_conf_sel + 1) % CONF_ITEM_COUNT;
+                    clamp_scroll(&g_conf_sel, &g_conf_scroll, CONF_ITEM_COUNT);
+                } else if (g_tab == TAB_EXIT) {
+                    g_exit_sel = (g_exit_sel + 1) % EXIT_ITEM_COUNT;
                 }
                 sync_selection_status();
                 dirty = true;
@@ -1068,142 +2047,32 @@ int main(void) {
                     go_parent_dir(".gba");
                     sync_selection_status();
                     dirty = true;
-                } else if (g_tab == TAB_INFO && g_info_page > 0) {
-                    g_info_page = (g_info_page + INFO_PAGES - 1) % INFO_PAGES;
-                    sync_selection_status();
-                    dirty = true;
                 }
             } else if (kd & KEY_X) {
-                slot2_probe_cart(&g_cart);
-                snprintf(g_status_title, sizeof(g_status_title), "SLOT-2 REDETECTADO");
-                snprintf(g_status_line1, sizeof(g_status_line1), "%s", g_cart.chip_name);
-                snprintf(g_status_line2, sizeof(g_status_line2), "ROM: %s [%s]", g_cart.rom_title, g_cart.rom_code);
-                g_status_col = g_cart.writable ? COL_GREEN : COL_YELLOW;
+                trigger_secondary_x();
                 dirty = true;
             } else if (kd & KEY_Y) {
-                load_directory(".gba");
+                trigger_tertiary_y();
+                dirty = true;
+            } else if (kd & KEY_START) {
+                select_tab_direct(TAB_EXIT);
                 sync_selection_status();
                 dirty = true;
             }
 
-            /* Touch screen handling */
             if (kd & KEY_TOUCH) {
-                /* Top tabs */
-                if (touch.py >= 6 && touch.py <= 44) {
-                    if (touch.px < 20) {
-                        g_tab = (AppTab)((g_tab + TAB_COUNT - 1) % TAB_COUNT);
-                        sync_selection_status();
-                        dirty = true;
-                    } else if (touch.px > 235) {
-                        g_tab = (AppTab)((g_tab + 1) % TAB_COUNT);
-                        sync_selection_status();
-                        dirty = true;
-                    } else {
-                        int ti = (touch.px - 22) / 43;
-                        if (ti >= 0 && ti < TAB_COUNT) {
-                            g_tab = (AppTab)ti;
-                            sync_selection_status();
-                            dirty = true;
-                        }
-                    }
-                }
-                /* INFO header page arrows [<] [>] */
-                else if (g_tab == TAB_INFO && touch.py >= 48 && touch.py <= 65) {
-                    if (touch.px >= 194 && touch.px <= 221) {
-                        g_info_page = (g_info_page + INFO_PAGES - 1) % INFO_PAGES;
-                        sync_selection_status();
-                        dirty = true;
-                    } else if (touch.px >= 222 && touch.px <= 249) {
-                        g_info_page = (g_info_page + 1) % INFO_PAGES;
-                        sync_selection_status();
-                        dirty = true;
-                    }
-                }
-                /* List rows */
-                else if (touch.py >= 66 && touch.py <= 156) {
-                    if (g_tab == TAB_FLASH && g_file_count > 0) {
-                        int row = (touch.py - 68) / 17;
-                        int idx = g_scroll + row;
-                        if (row >= 0 && row < VISIBLE_ROWS && idx < g_file_count) {
-                            if (idx == g_sel) {
-                                trigger_primary_action();
-                            } else {
-                                g_sel = idx;
-                                sync_selection_status();
-                            }
-                            dirty = true;
-                        }
-                    } else if (g_tab == TAB_DUMP) {
-                        int row = (touch.py - 67) / 18;
-                        if (row >= 0 && row < 4) {
-                            if (row == g_dump_sel) trigger_primary_action();
-                            else { g_dump_sel = row; sync_selection_status(); }
-                            dirty = true;
-                        }
-                    } else if (g_tab == TAB_SAVES) {
-                        int row = (touch.py - 70) / 24;
-                        if (row >= 0 && row < 2) {
-                            if (row == g_saves_sel) trigger_primary_action();
-                            else { g_saves_sel = row; sync_selection_status(); }
-                            dirty = true;
-                        }
-                    } else if (g_tab == TAB_ERASE) {
-                        int row = (touch.py - 70) / 24;
-                        if (row >= 0 && row < 2) {
-                            if (row == g_erase_sel) trigger_primary_action();
-                            else { g_erase_sel = row; sync_selection_status(); }
-                            dirty = true;
-                        }
-                    } else if (g_tab == TAB_INFO) {
-                        if (g_info_page == 0) {
-                            int row = (touch.py - 67) / 18;
-                            if (row >= 0 && row < 4) {
-                                g_cfg_sel = row;
-                                trigger_primary_action();
-                                dirty = true;
-                            }
-                        } else {
-                            g_info_page = (g_info_page + 1) % INFO_PAGES;
-                            sync_selection_status();
-                            dirty = true;
-                        }
-                    }
-                }
-                /* Bottom action buttons */
-                else if (touch.py >= 164 && touch.py <= 186) {
-                    if (touch.px >= 6 && touch.px <= 78) {
-                        trigger_primary_action();
-                        dirty = true;
-                    } else if (touch.px >= 82 && touch.px <= 150) {
-                        slot2_probe_cart(&g_cart);
-                        sync_selection_status();
-                        dirty = true;
-                    } else if (touch.px >= 154 && touch.px <= 202) {
-                        load_directory(".gba");
-                        sync_selection_status();
-                        dirty = true;
-                    } else if (touch.px >= 206 && touch.px <= 250) {
-                        if (g_tab == TAB_INFO) {
-                            g_info_page = (g_info_page + 1) % INFO_PAGES;
-                        } else {
-                            g_tab = (AppTab)((g_tab + 1) % TAB_COUNT);
-                        }
-                        sync_selection_status();
-                        dirty = true;
-                    }
-                }
+                handle_touch_input(touch.px, touch.py, &dirty);
             }
         }
 
-        if (dirty) {
-            draw_top_screen();
-            draw_bottom_screen();
-            ui_present_both();
+        if (dirty && !g_quit_to_loader) {
+            render_ui();
             dirty = false;
-        } else {
+        } else if (!g_quit_to_loader) {
             swiWaitForVBlank();
         }
     }
 
+    ui_set_screen_mode(UI_SCREEN_DUAL);
     return 0;
 }

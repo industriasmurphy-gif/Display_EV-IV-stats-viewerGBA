@@ -310,6 +310,101 @@ for (const [label, rom] of testCases) {
   if (!threw) throw new Error('Expected factory-patched ROM guard to reject 0xEA3E7FFE');
   console.log('[OK] Factory-patched ROM double-patch guard rejected 0xEA3E7FFE -> 0x08FA0000');
 }
+
+// No-RTC tests: verify Kanto skips cleanly, and Hoenn (pokeemerald + pokeruby) patches RtcGetErrorStatus & RtcInit
+function seedHoennRtcBlock(rom, isEmerald) {
+  // Seed siirtc.o with 5 GPIO 0x080000C4 literals around 0x002E8000
+  const siiBase = 0x002e8000;
+  for (let i = 0; i < 5; i++) {
+    writeU32(rom, siiBase + 0x40 + i * 0x20, 0x080000c4);
+  }
+  const sErrAddr = 0x03000518;
+  const sRtcAddr = 0x03000520;
+  const localTimeAddr = 0x03005cf8;
+
+  // RtcGetErrorStatus @ 0x0002F300: ldr r0, [pc, #4] (=sErrorStatus); ldrh r0, [r0]; bx lr
+  const getErrOff = isEmerald ? 0x0002f300 : 0x00009300;
+  writeU16(rom, getErrOff + 0, 0x4801);
+  writeU16(rom, getErrOff + 2, 0x8800);
+  writeU16(rom, getErrOff + 4, 0x4770);
+  writeU16(rom, getErrOff + 6, 0x46c0);
+  writeU32(rom, getErrOff + 8, sErrAddr);
+
+  // RtcInit @ 0x0002F340 / 0x00009340: push {r4, lr}; bl sii1; bl sii2; ldr r0, =sErrorStatus; pop {r4, pc}
+  const rtcInitOff = isEmerald ? 0x0002f340 : 0x00009340;
+  writeU16(rom, rtcInitOff + 0, 0xb510);
+  writeBl(rom, rtcInitOff + 2, 0x08000000 + siiBase + 0x10);
+  writeBl(rom, rtcInitOff + 6, 0x08000000 + siiBase + 0x30);
+  writeU16(rom, rtcInitOff + 10, 0x4801); // ((+14)&~3)+4 = +16
+  writeU16(rom, rtcInitOff + 12, 0xbd10);
+  writeU16(rom, rtcInitOff + 14, 0x46c0);
+  writeU32(rom, rtcInitOff + 16, sErrAddr);
+
+  // RtcCalcLocalTime @ 0x0002F588 / 0x000095B8
+  const calcOff = isEmerald ? 0x0002f588 : 0x000095b8;
+  writeU16(rom, calcOff + 0, 0xb510); // push {r4, lr}
+  writeU16(rom, calcOff + 2, 0x4c07); // ldr r4, [pc, #28] -> calcOff+32 = sRtc
+  writeU16(rom, calcOff + 4, 0x1c20); // mov r0, r4
+  writeBl(rom, calcOff + 6, 0x08000000 + calcOff - 0x40);
+  writeU16(rom, calcOff + 10, 0x4906); // ldr r1, [pc, #24] -> calcOff+36 = gLocalTime
+  if (isEmerald) {
+    writeU16(rom, calcOff + 12, 0x4806); // ldr r0, [pc, #24] -> calcOff+40 = gSaveBlock2Ptr
+    writeU16(rom, calcOff + 14, 0x6802); // ldr r2, [r0]
+    writeU16(rom, calcOff + 16, 0x3298); // add r2, #0x98
+    writeU16(rom, calcOff + 18, 0x1c20); // mov r0, r4
+    writeBl(rom, calcOff + 20, 0x08000000 + calcOff - 0x80);
+    writeU16(rom, calcOff + 24, 0xbc10); // pop {r4}
+    writeU16(rom, calcOff + 26, 0xbc01);
+    writeU16(rom, calcOff + 28, 0x4700);
+    writeU32(rom, calcOff + 32, sRtcAddr);
+    writeU32(rom, calcOff + 36, localTimeAddr);
+    writeU32(rom, calcOff + 40, 0x03005d90);
+  } else {
+    writeU16(rom, calcOff + 12, 0x4a06); // ldr r2, [pc, #24] -> calcOff+40 = localTimeOffset
+    writeU16(rom, calcOff + 14, 0x1c20); // mov r0, r4
+    writeBl(rom, calcOff + 16, 0x08000000 + calcOff - 0x80);
+    writeU16(rom, calcOff + 20, 0xbc10); // pop {r4}
+    writeU16(rom, calcOff + 22, 0xbc01);
+    writeU16(rom, calcOff + 24, 0x4700);
+    writeU32(rom, calcOff + 32, sRtcAddr);
+    writeU32(rom, calcOff + 36, localTimeAddr);
+    writeU32(rom, calcOff + 40, 0x02024ea0);
+  }
+  return { getErrOff, rtcInitOff, sErrAddr };
+}
+
+{
+  // Kanto ROM (no GPIO 0x080000C4) -> noRtc.applicable === false
+  const kantoRom = makeSyntheticGen3Rom(true);
+  const kRes = patchRomForBatterylessRepro(kantoRom);
+  if (kRes.noRtc.applicable !== false || kRes.noRtc.patched !== false) {
+    throw new Error('Expected Kanto ROM to skip No-RTC patch');
+  }
+  console.log('[OK] Kanto No-RTC skip verified');
+}
+
+for (const [label, isEm] of [['Hoenn Emerald No-RTC', true], ['Hoenn Ruby/Sapphire No-RTC', false]]) {
+  const rom = isEm ? makeAgbccBpeeLikeRom() : makeSyntheticGen3Rom(false);
+  const { getErrOff, rtcInitOff, sErrAddr } = seedHoennRtcBlock(rom, isEm);
+  const res = patchRomForBatterylessRepro(rom);
+  if (!res.noRtc.applicable || !res.noRtc.patched) {
+    throw new Error(label + ' failed: ' + res.noRtc.note);
+  }
+  const ge0 = res.patchedRom[getErrOff] | (res.patchedRom[getErrOff + 1] << 8);
+  const ge1 = res.patchedRom[getErrOff + 2] | (res.patchedRom[getErrOff + 3] << 8);
+  if (ge0 !== 0x2000 || ge1 !== 0x4770) {
+    throw new Error(label + ' RtcGetErrorStatus opcodes mismatch');
+  }
+  const ri0 = res.patchedRom[rtcInitOff] | (res.patchedRom[rtcInitOff + 1] << 8);
+  const ri1 = res.patchedRom[rtcInitOff + 2] | (res.patchedRom[rtcInitOff + 3] << 8);
+  const ri2 = res.patchedRom[rtcInitOff + 4] | (res.patchedRom[rtcInitOff + 5] << 8);
+  const ri3 = res.patchedRom[rtcInitOff + 6] | (res.patchedRom[rtcInitOff + 7] << 8);
+  const riLit = (res.patchedRom[rtcInitOff + 8] | (res.patchedRom[rtcInitOff + 9] << 8) | (res.patchedRom[rtcInitOff + 10] << 16) | (res.patchedRom[rtcInitOff + 11] << 24)) >>> 0;
+  if (ri0 !== 0x2001 || ri1 !== 0x4901 || ri2 !== 0x8008 || ri3 !== 0x4770 || riLit !== sErrAddr) {
+    throw new Error(label + ' RtcInit opcodes mismatch');
+  }
+  console.log('[OK]', label, '-> RtcGetErrorStatus & RtcInit patched cleanly');
+}
 `;
 
 const run = spawnSync('npx', ['tsx', '-e', verifier], {

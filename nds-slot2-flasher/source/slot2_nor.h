@@ -10,7 +10,8 @@ typedef enum {
     S2_FLASH_INTEL = 2,       /* Intel / Sharp / Numonyx 28F StrataFlash */
     S2_FLASH_AMD_5555 = 3,    /* SST / Legacy AMD (0x5555/0x2AAA word) */
     S2_FLASH_AMD_AAA = 4,     /* Shifted AMD / M29EW (0x0AAA/0x0555 word = 0x1554/0x0AAA byte) */
-    S2_FLASH_AMD_AAA_554 = 5  /* Shifted-A0 AMD / Spansion (0x0AAA/0x0554 word = 0x1554/0x0AA8 byte) */
+    S2_FLASH_AMD_AAA_554 = 5, /* Shifted-A0 AMD / Spansion (0x0AAA/0x0554 word = 0x1554/0x0AA8 byte) */
+    S2_FLASH_AMD_555_SWAP = 6 /* D0/D1-swapped AMD / Spansion (0x0555/0x02AA with 0xA9/0x56 cmds) */
 } Slot2FlashKind;
 
 typedef struct {
@@ -18,8 +19,13 @@ typedef struct {
     bool writable;
     bool bus_open_ok;
     uint16_t exmem_val;
+    uint16_t exmem_timing;     /* Winning REG_EXMEMCNT low 5-bit waitstates (0x0000 or 0x000F) */
     uint16_t raw_word0;
     uint16_t raw_word1;
+    uint16_t probe_555_id0;    /* Diagnostic raw Autoselect @ 0x0555/0x02AA */
+    uint16_t probe_555_id1;
+    uint16_t probe_aaa_id0;    /* Diagnostic raw Autoselect @ 0x0AAA/0x0555 */
+    uint16_t probe_aaa_id1;
     Slot2FlashKind kind;
     uint16_t manf_id;
     uint16_t dev_id;
@@ -39,6 +45,9 @@ typedef void (*Slot2ProgressFn)(int percent, const char *phase, uint32_t done_by
 
 void slot2_init_bus(void);
 void slot2_probe_cart(Slot2CartInfo *info);
+
+/* Manual fallback override for Spansion 227E / JS28F128M29EWL 16 MB repro carts */
+void slot2_force_spansion_227e(Slot2CartInfo *info);
 
 /* Erase a single NOR sector at byte offset `byte_off` (must be sector-aligned) */
 bool slot2_erase_sector(const Slot2CartInfo *info, uint32_t byte_off);
@@ -62,7 +71,7 @@ bool slot2_dump_rom_to_file(
     int err_out_len
 );
 
-/* Erase the last 256 KB batteryless save region (0x08FC0000..0x08FFFFFF) */
+/* Erase the safe batteryless save region (0x08FA0000..0x08FDFFFF + best-effort 0x08FE0000) */
 bool slot2_erase_batteryless_save(
     const Slot2CartInfo *info,
     Slot2ProgressFn progress_cb,

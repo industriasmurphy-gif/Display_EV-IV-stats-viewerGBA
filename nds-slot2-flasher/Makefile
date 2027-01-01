@@ -20,9 +20,9 @@ SOURCES		:=	source
 INCLUDES	:=	include
 ICON		:=	icon.bmp
 
-GAME_TITLE		:=	MURPHY GAMES GBA FLASHER
-GAME_SUBTITLE1	:=	Slot-2 NOR Flasher v1.2
-GAME_SUBTITLE2	:=	Spansion 227E / M29EW / 28F
+GAME_TITLE		:=	MURPHY GAMES
+GAME_SUBTITLE1	:=	Save Sync v2.1b
+GAME_SUBTITLE2	:=	Murphy Games
 GAME_ICON		:=	$(TOPDIR)/$(ICON)
 
 include $(DEVKITARM)/ds_rules
