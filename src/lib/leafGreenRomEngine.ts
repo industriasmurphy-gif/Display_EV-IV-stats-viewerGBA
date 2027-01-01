@@ -7,6 +7,7 @@ import { computeCrc32, formatHex, FreeSpaceBlock } from './gbaRomEngine';
 import { disassembleThumb } from './thumbDisassembler';
 import { RepelEngineSymbols, scanRepelEngineSymbols } from './reusableRepelEngine';
 import { scanTrainerCardSidSymbols, TrainerCardSidSymbols } from './trainerCardSidEngine';
+import { buildTrainerCardForensics } from './trainerCardForensics';
 import { DaycareStepCounterSymbol, scanDaycareStepCounter } from './daycareStepScanner';
 
 export type LeafGreenTargetId = 'BPGS' | 'BPGE' | 'BPRS' | 'BPRE';
@@ -1346,7 +1347,14 @@ export function analyzeLeafGreenRom(
     `TrainerCardSid: ${trainerCardSidSymbols.ready ? `READY (${trainerCardSidSymbols.diagnosticNote})` : `NOT READY (${trainerCardSidSymbols.diagnosticNote})`}`
   );
   if (!trainerCardSidSymbols.ready) {
-    lines.push(...trainerCardSidSymbols.diagnosticLines);
+    lines.push(
+      ...trainerCardSidSymbols.diagnosticLines,
+      ...buildTrainerCardForensics(
+        bytes,
+        [helpers.convertInt],
+        [summary.addTextPrinter3Addr, helpers.windowPrintHelper]
+      )
+    );
   }
 
   if (summary.textColorsAddr >= 0x08000000) {

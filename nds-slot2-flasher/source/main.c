@@ -152,7 +152,8 @@ static void load_directory(const char *ext_filter) {
         if (!is_dir && ext_filter != NULL && !ends_with_ci(ent->d_name, ext_filter)) {
             continue;
         }
-        snprintf(g_files[g_file_count].name, sizeof(g_files[0].name), "%s", ent->d_name);
+        snprintf(g_files[g_file_count].name, sizeof(g_files[0].name), "%.*s",
+                 (int)(sizeof(g_files[0].name) - 1), ent->d_name);
         g_files[g_file_count].size = is_dir ? 0U : (uint32_t)st.st_size;
         g_files[g_file_count].is_dir = is_dir;
         g_file_count++;
@@ -555,7 +556,8 @@ static void execute_confirmed_action(void) {
     } else if (act == CONFIRM_RESTORE_SRAM) {
         char path[128];
         snprintf(path, sizeof(path), "sd:/GBA_SAVES/%s.sav", g_cart.rom_code);
-        snprintf(g_status_line1, sizeof(g_status_line1), "%s", path);
+        snprintf(g_status_line1, sizeof(g_status_line1), "%.*s",
+                 (int)(sizeof(g_status_line1) - 1), path);
         ok = slot2_restore_sram(path, on_progress, err, sizeof(err));
         if (ok) {
             snprintf(g_status_title, sizeof(g_status_title), "SRAM RESTAURADA AL 100%%");
@@ -608,7 +610,8 @@ static void trigger_primary_action(void) {
         }
         g_busy = true;
         g_prog_pct = 0;
-        snprintf(g_status_line1, sizeof(g_status_line1), "%s", out_path);
+        snprintf(g_status_line1, sizeof(g_status_line1), "%.*s",
+                 (int)(sizeof(g_status_line1) - 1), out_path);
         char err[64] = "";
         bool ok = slot2_dump_rom_to_file(out_path, sz, on_progress, err, sizeof(err));
         g_busy = false;
@@ -629,7 +632,8 @@ static void trigger_primary_action(void) {
             snprintf(out_path, sizeof(out_path), "sd:/GBA_SAVES/%s.sav", g_cart.rom_code);
             g_busy = true;
             g_prog_pct = 0;
-            snprintf(g_status_line1, sizeof(g_status_line1), "%s", out_path);
+            snprintf(g_status_line1, sizeof(g_status_line1), "%.*s",
+                     (int)(sizeof(g_status_line1) - 1), out_path);
             char err[64] = "";
             bool ok = slot2_backup_sram(out_path, on_progress, err, sizeof(err));
             g_busy = false;

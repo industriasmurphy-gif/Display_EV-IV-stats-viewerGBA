@@ -366,7 +366,7 @@ function findPrintIdEpilogueHook(
   let cur = afterPrinterOff;
   let endOff = -1;
 
-  while (cur < fnEnd && prefix.length < 6) {
+  while (cur < fnEnd && prefix.length < 10) {
     const hw = readU16(bytes, cur);
 
     // Return form A: pop {rX}; bx rX  (rX in r0..r3)
@@ -411,11 +411,22 @@ function findPrintIdEpilogueHook(
 
   if (endOff < 0) return null;
   const totalBytes = endOff - afterPrinterOff;
-  if (hasInternalBranchInto(bytes, fnOff, fnEnd, afterPrinterOff + 2, endOff)) {
+  // Scan only executable code [fnOff, endOff) so literal pool words after endOff are never misinterpreted as branches
+  if (hasInternalBranchInto(bytes, fnOff, endOff, afterPrinterOff + 2, endOff)) {
     return null;
   }
 
-  if ((afterPrinterOff & 2) === 0 && totalBytes >= 8) {
+  // If the function returns on a 2-byte-aligned address before a 4-byte-aligned literal pool (e.g. BPRE 0x08089FCA,
+  // BPGE 0x08089F9E), agbcc emits a dead 2-byte alignment pad (0x0000 or 0x46C0) that can never be an ldr [pc] target.
+  let usableBytes = totalBytes;
+  if ((endOff & 2) !== 0 && endOff + 2 <= fnEnd) {
+    const padHw = readU16(bytes, endOff);
+    if (padHw === 0x0000 || padHw === 0x46c0) {
+      usableBytes += 2;
+    }
+  }
+
+  if ((afterPrinterOff & 2) === 0 && usableBytes >= 8) {
     return {
       hookAddr: (0x08000000 + afterPrinterOff) >>> 0,
       hookSize: 8,
@@ -423,7 +434,7 @@ function findPrintIdEpilogueHook(
       epiloguePrefixOpcodes: prefix,
     };
   }
-  if (totalBytes >= 10) {
+  if (usableBytes >= 10) {
     return {
       hookAddr: (0x08000000 + afterPrinterOff) >>> 0,
       hookSize: 10,
@@ -435,6 +446,63 @@ function findPrintIdEpilogueHook(
 }
 
 /**
+ * In pokeruby (AXPE/AXVE/AXPS/AXVS), SummaryScreen_PrintSkills calls 2-arg ConvertIntToDecimalString
+ * (e.g. 0x08006DDC EN / 0x08006F3C ES), whereas TrainerCard_PrintIdNumber and our SID payload use
+ * 4-arg ConvertIntToDecimalStringN (e.g. 0x08006BC4 EN / 0x08006D24 ES, ~0x218 bytes earlier).
+ * If hintConvAddr itself already has 4-arg (mode=2, digits=5) callers, keeps it untouched; otherwise
+ * dynamically resolves 4-arg ConvertIntToDecimalStringN by call-site voting in [hint - 0x600, hint + 0x200].
+ */
+function resolvePokerubyConvertIntN(bytes: Uint8Array, hintConvAddr: number): number {
+  const scanStart = 0x030000;
+  const scanEnd = Math.min(bytes.length - 4, 0x220000);
+
+  // 1. Check if hintConvAddr is already 4-arg ConvertIntToDecimalStringN
+  for (let off = scanStart; off < scanEnd; off += 2) {
+    const bl = decodeBlTarget(bytes, off);
+    if (bl === null) continue;
+    if (bl === hintConvAddr && matchConvIntArgs(bytes, off, 2, 5)) {
+      return hintConvAddr;
+    }
+    off += 2;
+  }
+
+  // 2. Vote for nearby 4-arg ConvertIntToDecimalStringN in string_util.o
+  const minTarget = Math.max(0x08005000, (hintConvAddr - 0x600) >>> 0);
+  const maxTarget = (hintConvAddr + 0x200) >>> 0;
+  const voteEnd = Math.min(bytes.length - 4, 0x180000);
+  const votes = new Map<number, number>();
+
+  for (let off = scanStart; off < voteEnd; off += 2) {
+    const bl = decodeBlTarget(bytes, off);
+    if (bl === null) continue;
+    if (bl !== hintConvAddr && bl >= minTarget && bl <= maxTarget) {
+      if (matchConvIntArgs(bytes, off, 2, 5)) {
+        votes.set(bl, (votes.get(bl) ?? 0) + 5);
+      } else if (
+        matchConvIntArgs(bytes, off, 2, 2) ||
+        matchConvIntArgs(bytes, off, 1, 3) ||
+        matchConvIntArgs(bytes, off, 0, 3) ||
+        matchConvIntArgs(bytes, off, 1, 6) ||
+        matchConvIntArgs(bytes, off, 1, 7)
+      ) {
+        votes.set(bl, (votes.get(bl) ?? 0) + 1);
+      }
+    }
+    off += 2;
+  }
+
+  let bestAddr = hintConvAddr;
+  let bestVotes = 2; // require at least 3 weighted votes
+  for (const [addr, count] of votes.entries()) {
+    if (count > bestVotes) {
+      bestVotes = count;
+      bestAddr = addr;
+    }
+  }
+  return bestAddr >>> 0;
+}
+
+/**
  * Dynamically scans any clean Gen 3 ROM for Trainer Card SID symbols & safe hook site.
  */
 export function scanTrainerCardSidSymbols(
@@ -442,9 +510,19 @@ export function scanTrainerCardSidSymbols(
   engine: TrainerCardEngineKind,
   hints: TrainerCardSidHints
 ): TrainerCardSidSymbols {
-  const convAddr = hints.convertIntToDecimalStringAddr >>> 0;
+  const hintConvAddr = hints.convertIntToDecimalStringAddr >>> 0;
   const getMonAddr = hints.getMonDataAddr >>> 0;
   const diagLines: string[] = [`=== TRAINER CARD SID ENGINE (${engine}) ===`];
+
+  const convAddr =
+    engine === 'pokeruby' && hintConvAddr
+      ? resolvePokerubyConvertIntN(bytes, hintConvAddr)
+      : hintConvAddr;
+  if (engine === 'pokeruby' && hintConvAddr && convAddr !== hintConvAddr) {
+    diagLines.push(
+      `Resolved 4-arg ConvertIntToDecimalStringN=${fmtHex(convAddr)} (from 2-arg hint ${fmtHex(hintConvAddr)})`
+    );
+  }
 
   const makeEmpty = (note: string): TrainerCardSidSymbols => {
     diagLines.push(`TrainerCardSid: NOT READY (${note})`);
@@ -527,12 +605,16 @@ export function scanTrainerCardSidSymbols(
     // Reject ONLY if GetMonData is called INSIDE this same function (Summary Screen OT ID calls GetMonData; PrintIdOnCard never does)
     let fnCallsGetMonData = false;
     let fnCallsMenuPrintText = false;
+    let fnConvCalls = 0;
     for (let cur = fnOff; cur < fnEnd - 2; cur += 2) {
       const fbl = decodeBlTarget(bytes, cur);
       if (fbl !== null) {
         if (getMonAddr && fbl === getMonAddr) {
           fnCallsGetMonData = true;
           break;
+        }
+        if (fbl === convAddr) {
+          fnConvCalls++;
         }
         if (engine === 'pokeruby' && hints.menuPrintTextAddr && fbl === hints.menuPrintTextAddr) {
           fnCallsMenuPrintText = true;
@@ -583,8 +665,10 @@ export function scanTrainerCardSidSymbols(
     if (hasMin2) score += 3;
     if (hasMoney67) score += 2;
     if (hasOtherConv >= 2) score += 2;
-    if (
-      (engine === 'pokeruby' && off >= 0x078000 && off <= 0x0f0000) ||
+    if (fnConvCalls === 1 && fnEnd - fnOff <= 0x90) score += 2;
+    if (engine === 'pokeruby' && off >= 0x078000 && off <= 0x0f0000) {
+      score += 4;
+    } else if (
       (engine === 'pokefirered' && off >= 0x070000 && off <= 0x120000) ||
       (engine === 'pokeemerald' && off >= 0x0a0000 && off <= 0x150000)
     ) {
@@ -711,7 +795,7 @@ export function scanTrainerCardSidSymbols(
         cur += 2;
       }
     } else {
-      // pokeruby: find Menu_PrintText (or record last BL after ConvertIntToDecimalStringN for epilogue fallback)
+      // pokeruby: keep hints.menuPrintTextAddr if known, and always record the LAST BL before epilogue
       let lastBlOff = -1;
       for (let cur = cand.blOff + 4; cur < cand.fnEnd - 2; cur += 2) {
         const bl = decodeBlTarget(bytes, cur);
@@ -719,16 +803,12 @@ export function scanTrainerCardSidSymbols(
         lastBlOff = cur;
         if (hints.menuPrintTextAddr && bl === hints.menuPrintTextAddr) {
           textPrinterAddr = bl;
-          printerCallOff = cur;
-          break;
-        }
-        if (!textPrinterAddr && bl >= 0x08068000 && bl <= 0x08080000) {
+        } else if (!textPrinterAddr && bl >= 0x08068000 && bl <= 0x08080000) {
           textPrinterAddr = bl;
-          printerCallOff = cur;
         }
         cur += 2;
       }
-      if (printerCallOff < 0 && lastBlOff >= 0) {
+      if (lastBlOff >= 0) {
         printerCallOff = lastBlOff;
       }
     }
@@ -946,12 +1026,31 @@ export function scanTrainerCardSidSymbols(
     );
   }
 
-  // Dump top candidate disassembly for diagnostics
+  // Dump top candidate & its direct caller disassembly for diagnostics
   const top = candidates[0];
   const topAddr = (0x08000000 + top.fnOff) >>> 0;
   diagLines.push('', `--- Top PrintIdOnCard candidate (${fmtHex(topAddr)}, ${top.details}) ---`);
-  for (const ins of disassembleThumb(bytes, top.fnOff, 36)) {
+  for (const ins of disassembleThumb(bytes, top.fnOff, 48)) {
     diagLines.push(`  ${fmtHex(ins.address)}  ${ins.rawHex.padEnd(9)}  ${ins.mnemonic} ${ins.operands}`);
+  }
+  const cStart = Math.max(0, top.fnOff - 0x2000);
+  const cEnd = Math.min(bytes.length - 4, top.fnOff + 0x2000);
+  let callersDumped = 0;
+  for (let off = cStart; off < cEnd && callersDumped < 2; off += 2) {
+    if (decodeBlTarget(bytes, off) === topAddr) {
+      let cPro = off;
+      for (let b = 2; b <= 0x80 && off - b >= 0; b += 2) {
+        if ((readU16(bytes, off - b) & 0xff00) === 0xb500) {
+          cPro = off - b;
+          break;
+        }
+      }
+      diagLines.push('', `--- Caller of ${fmtHex(topAddr)} at BL=${fmtHex(0x08000000 + off)} (fn=${fmtHex(0x08000000 + cPro)}) ---`);
+      for (const ins of disassembleThumb(bytes, cPro, 48)) {
+        diagLines.push(`  ${fmtHex(ins.address)}  ${ins.rawHex.padEnd(9)}  ${ins.mnemonic} ${ins.operands}`);
+      }
+      callersDumped++;
+    }
   }
   return makeEmpty(`Hook de Ficha de Entrenador no verificado (top=${fmtHex(topAddr)})`);
 }

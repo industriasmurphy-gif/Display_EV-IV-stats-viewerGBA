@@ -4,6 +4,13 @@
 #include <stdio.h>
 #include <string.h>
 
+#if defined(__has_include)
+#  if __has_include(<calico/nds/gbacart.h>)
+#    include <calico/nds/gbacart.h>
+#    define USE_CALICO_GBACART 1
+#  endif
+#endif
+
 #define GBA_ROM_U16   ((volatile uint16_t *)0x08000000U)
 #define GBA_ROM_U8    ((volatile uint8_t *)0x08000000U)
 #define GBA_SRAM_U8   ((volatile uint8_t *)0x0A000000U)
@@ -21,7 +28,14 @@ static inline void bus_delay(int cycles) {
 }
 
 void slot2_init_bus(void) {
+#ifdef USE_CALICO_GBACART
+    static bool s_gbacart_opened = false;
+    if (!s_gbacart_opened) {
+        s_gbacart_opened = gbacartOpen();
+    }
+#else
     sysSetCartOwner(BUS_OWNER_ARM9);
+#endif
     /* Conservative Slot-2 waitstates: SRAM=18 cycles (bits 0..1=3), ROM=10/6 cycles (bits 2..4=0) */
     REG_EXMEMCNT = (REG_EXMEMCNT & ~0x001FU) | 0x0003U;
     bus_delay(64);

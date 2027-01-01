@@ -1,0 +1,12 @@
+=== EMERALD CALIBRATED ROM ANALYSIS (pokeemerald) ===
+ROM: BPEE | Target: BPEE | Rev: 0 | CRC32: 1F1C08FB
+Status: PATCHER READY (27/27 verified)
+Tables: gBaseStats=0x083203CC gNatureStatTable=0x0831E818 gNatureNamePointers=0x0861CB50 gTypeNames=0x0831AE38
+CoreRAM: sMonSummaryScreenPtr=0x0203CF1C gMain=0x030022C0 gTasks=0x03005E00 gPaletteFade=0x02037FD4 gWindows=0x02020004
+CoreFuncs: GetMonData=0x0806A518 ConvInt=0x08008CC0 PlaySE=0x080A37A4 LoadPalette=0x080A1938 AddTextPrinter4=0x08199EEC
+WindowAPI: AddWin=0x08003380 RemWin=0x08003574 CopyToVram=0x08003658 PutTilemap=0x0800378C ClearTilemap=0x080038A4 FillRect=0x08003B64 FillBuf=0x08003C48 SchedBg=0x081999BC
+SummaryHook: TaskInput=0x081C0510 PromptHook=0x081C0530 ChangeMon=0x081C0604 ButtonAHook=0x081C05AC Exit=0x081C05FE
+RepelEngine: READY (Update=0x080B5870 VarGet=0x0809D694 VarSet=0x0809D6B0 Setup=0x08098EF8 Vanilla=0x082A4B2A)
+WallClockRtc: READY (WallClockInit=0x08134A28 Resume=0x08134A3E RtcCalcLocalTime=0x0802F588 gLocalTime=0x03005CF8)
+TrainerCardSid: READY (Hook=0x080C3678(epilogue8) PrintId=0x080C3608 SaveBlock2=0x03005D90* Printer=0x08199E64 Win=1 Font=1)
+FreeSpace: 0x08E3CF70(1804KB)

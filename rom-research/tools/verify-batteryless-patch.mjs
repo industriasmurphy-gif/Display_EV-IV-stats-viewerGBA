@@ -133,9 +133,111 @@ function makeSyntheticGen3Rom(isV103) {
   return rom;
 }
 
-for (const isV103 of [true, false]) {
-  const label = isV103 ? 'FLASH1M_V103 (5 ptrs)' : 'FLASH1M_V102 (4 ptrs)';
-  const rom = makeSyntheticGen3Rom(isV103);
+function makeAgbccBpeeLikeRom() {
+  const rom = new Uint8Array(16 * 1024 * 1024);
+  rom.fill(0xff, 0x00e50000, 0x01000000);
+
+  const tag = 'FLASH1M_V103';
+  for (let i = 0; i < tag.length; i++) rom[0x009a5674 + i] = tag.charCodeAt(i);
+  const maxTimeOff = 0x009a5600;
+  writeU16(rom, maxTimeOff, 10);
+
+  const fnBase = 0x082e9600;
+  function writeSetupInfo(off, maker, dev) {
+    let p = off;
+    writeU32(rom, p, (fnBase + 0x10) | 1); p += 4;
+    writeU32(rom, p, (fnBase + 0x40) | 1); p += 4;
+    writeU32(rom, p, (fnBase + 0x80) | 1); p += 4;
+    writeU32(rom, p, (fnBase + 0xc0) | 1); p += 4;
+    writeU32(rom, p, (fnBase + 0x100) | 1); p += 4;
+    writeU32(rom, p, 0x08000000 + maxTimeOff); p += 4;
+    writeU32(rom, p, 0x00020000); p += 4;
+    writeU32(rom, p, 0x00001000); p += 4;
+    rom[p] = 12; rom[p + 1] = 0; p += 2;
+    writeU16(rom, p, 32); p += 2;
+    writeU16(rom, p, 0); p += 2;
+    writeU16(rom, p, 3); p += 2;
+    writeU16(rom, p, 1); p += 2;
+    rom[p] = maker; rom[p + 1] = dev; p += 2;
+  }
+
+  const mxOff = 0x009a5700;
+  const sanyoOff = 0x009a5740;
+  const defOff = 0x009a5780;
+  writeSetupInfo(mxOff, 0xc2, 0x09);
+  writeSetupInfo(sanyoOff, 0x62, 0x13);
+  writeSetupInfo(defOff, 0x00, 0x00);
+
+  const tableOff = 0x009a5684;
+  writeU32(rom, tableOff + 0, 0x08000000 + mxOff);
+  writeU32(rom, tableOff + 4, 0x08000000 + sanyoOff);
+  writeU32(rom, tableOff + 8, 0x08000000 + defOff);
+
+  // Exact BPEE offsets: ReadFlashId @ 0x082E900C, IdentifyFlash @ 0x082E94E8 (+0x4DC)
+  const readIdOff = 0x002e900c;
+  writeU16(rom, readIdOff + 0, 0xb500);
+  writeU16(rom, readIdOff + 2, 0x4801);
+  writeU16(rom, readIdOff + 4, 0xbd00);
+  writeU16(rom, readIdOff + 6, 0x46c0);
+  writeU32(rom, readIdOff + 8, 0x0e005555);
+
+  const idOff = 0x002e94e8;
+  writeU16(rom, idOff + 0, 0xb570);
+  writeU16(rom, idOff + 2, 0x4804);
+  writeBl(rom, idOff + 4, 0x08000000 + readIdOff);
+  writeU16(rom, idOff + 8, 0x4903);
+  writeU16(rom, idOff + 10, 0x4a04);
+  writeU16(rom, idOff + 12, 0xbd70);
+  writeU32(rom, idOff + 20, 0x04000204);
+  writeU32(rom, idOff + 24, 0x08000000 + tableOff);
+  writeU32(rom, idOff + 28, 0x03007400);
+
+  // ReadFlash_Core @ 0x082E90A0 (leaf, no push lr), ReadFlash @ 0x082E90B8 (BEFORE idOff-0x400!)
+  // Uses mov r4, #0xE0; lsl r4, r4, #20 for FLASH_BASE (NO 0x0E000000 in literal pool!)
+  const readCoreOff = 0x002e90a0;
+  writeU16(rom, readCoreOff, 0x4770); // bx lr
+  const readFlashOff = 0x002e90b8;
+  writeU16(rom, readFlashOff + 0, 0xb5f0);
+  writeU16(rom, readFlashOff + 2, 0xb0a0); // sub sp, #0x80
+  writeU16(rom, readFlashOff + 4, 0x4805); // +28 = WAITCNT
+  writeU16(rom, readFlashOff + 6, 0x24e0); // mov r4, #0xE0
+  writeU16(rom, readFlashOff + 8, 0x0524); // lsl r4, r4, #20 -> 0x0E000000
+  writeU16(rom, readFlashOff + 10, 0x4a05); // +32 = gFlash
+  writeU16(rom, readFlashOff + 12, 0x4b05); // +36 = ReadFlash_Core
+  writeU16(rom, readFlashOff + 14, 0xbdf0);
+  writeU32(rom, readFlashOff + 28, 0x04000204);
+  writeU32(rom, readFlashOff + 32, 0x03007400);
+  writeU32(rom, readFlashOff + 36, (0x08000000 + readCoreOff) | 1);
+
+  // VerifyFlashSector_Core @ 0x082E9180, VerifyFlashSector @ 0x082E91A0, VerifyFlashSectorNBytes @ 0x082E9240
+  const verifyCoreOff = 0x002e9180;
+  writeU16(rom, verifyCoreOff, 0x4770);
+  for (const [idx, vOff] of [[0, 0x002e91a0], [1, 0x002e9240]]) {
+    writeU16(rom, vOff + 0, 0xb5f0);
+    writeU16(rom, vOff + 2, 0xb0a0);
+    writeU16(rom, vOff + 4, 0x4806); // +32 = WAITCNT
+    writeU16(rom, vOff + 6, 0x250e); // mov r5, #0x0E
+    writeU16(rom, vOff + 8, 0x062d); // lsl r5, r5, #24 -> 0x0E000000
+    writeU16(rom, vOff + 10, 0x4a06); // +36 = gFlash
+    writeU16(rom, vOff + 12, 0x4b06); // +40 = extra ptr (VerifyFlashSector for NBytes!) or Core
+    writeU16(rom, vOff + 14, 0x4c07); // +44 = VerifyFlashSector_Core
+    writeU16(rom, vOff + 16, 0xbdf0);
+    writeU32(rom, vOff + 32, 0x04000204);
+    writeU32(rom, vOff + 36, 0x03007400);
+    writeU32(rom, vOff + 40, idx === 1 ? (0x08000000 + 0x002e91a0) | 1 : (0x08000000 + verifyCoreOff) | 1);
+    writeU32(rom, vOff + 44, (0x08000000 + verifyCoreOff) | 1);
+  }
+
+  return rom;
+}
+
+const testCases = [
+  ['FLASH1M_V103 (5 ptrs)', makeSyntheticGen3Rom(true)],
+  ['FLASH1M_V102 (4 ptrs)', makeSyntheticGen3Rom(false)],
+  ['agbcc BPEE-like (mov+lsl FLASH_BASE, ReadFlash before IdentifyFlash-0x400)', makeAgbccBpeeLikeRom()],
+];
+
+for (const [label, rom] of testCases) {
   const scan = scanAgbFlashSymbols(rom);
   if (!scan.ready) {
     throw new Error(label + ' scan failed: ' + scan.diagnostics.join(' | '));

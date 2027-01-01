@@ -374,77 +374,196 @@ export function scanAgbFlashSymbols(rom: Uint8Array): AgbFlashScanResult {
   let verifyFlashSectorOff: number | null = null;
   let verifyFlashSectorNBytesOff: number | null = null;
 
+  function functionReferencesFlashBase(funcOff: number, poolVals: number[], maxScan = 0x180): boolean {
+    if (poolVals.includes(0x0e000000)) return true;
+    // agbcc / GCC Thumb-1 normally synthesizes 0x0E000000 with `mov rD, #imm8; lsl rX, rD, #s`
+    // (e.g. mov #0xE0; lsl #20 or mov #0x0E; lsl #24 or mov #7; lsl #25) without a literal pool entry.
+    const limit = Math.min(rom.length - 2, funcOff + maxScan);
+    for (let off = funcOff; off < limit; off += 2) {
+      const ins = readU16(rom, off);
+      if (off > funcOff + 8 && (ins & 0xff00) === 0xb500) break;
+      if ((ins & 0xf800) === 0x2000) {
+        const rd = (ins >>> 8) & 7;
+        const imm8 = ins & 0xff;
+        if (imm8 === 0) continue;
+        const lookEnd = Math.min(limit, off + 32);
+        for (let off2 = off + 2; off2 < lookEnd; off2 += 2) {
+          const ins2 = readU16(rom, off2);
+          if ((ins2 & 0xff00) === 0xb500) break;
+          // LSL rX, rY, #imm5 -> 00000 iiiii yyy xxx
+          if ((ins2 & 0xf800) === 0x0000) {
+            const rs = (ins2 >>> 3) & 7;
+            const shift = (ins2 >>> 6) & 0x1f;
+            if (rs === rd && shift > 0 && ((imm8 << shift) >>> 0) === 0x0e000000) {
+              return true;
+            }
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  function functionHasStackBuffer(funcOff: number): boolean {
+    const limit = Math.min(rom.length - 2, funcOff + 32);
+    for (let off = funcOff; off < limit; off += 2) {
+      const ins = readU16(rom, off);
+      if (off > funcOff + 2 && (ins & 0xff00) === 0xb500) break;
+      // sub sp, #imm7*4 -> 1011 0000 1 iiiiiii (0xB080..0xB0FF)
+      if ((ins & 0xff80) === 0xb080) return true;
+    }
+    return false;
+  }
+
   if (identifyFlashOff !== null) {
-    const idPoolVals = Array.from(collectFunctionLiteralPool(rom, identifyFlashOff, 0x120).values());
+    const idPoolVals = Array.from(collectFunctionLiteralPool(rom, identifyFlashOff, 0x140).values());
     const idIwramSet = new Set(idPoolVals.filter(isIwramAddr));
 
-    const winStart = Math.max(0, identifyFlashOff - 0x400);
-    const winEnd = Math.min(rom.length - 0x20, identifyFlashOff + 0x1200);
+    // Exclude already-identified agb_flash routines so they can never be confused with Read/Verify
+    const knownFnOffs = new Set<number>([identifyFlashOff]);
+    if (readFlashIdOff !== null) knownFnOffs.add(readFlashIdOff);
+    for (const s of setupInfos) {
+      const ptrs = [
+        s.programFlashByteAddr,
+        s.programFlashSectorAddr,
+        s.eraseFlashChipAddr,
+        s.eraseFlashSectorAddr,
+        s.waitForFlashWriteAddr,
+      ];
+      for (const p of ptrs) {
+        if (p !== null && p >= GBA_ROM_BASE) {
+          knownFnOffs.add(((p & ~1) - GBA_ROM_BASE) >>> 0);
+        }
+      }
+    }
+
+    // Cover both agb_flash.o (around ReadFlashId) and agb_flash_1m.o (around IdentifyFlash)
+    const anchorMin =
+      readFlashIdOff !== null ? Math.min(identifyFlashOff, readFlashIdOff) : identifyFlashOff;
+    const anchorMax =
+      readFlashIdOff !== null ? Math.max(identifyFlashOff, readFlashIdOff) : identifyFlashOff;
+    const winStart = Math.max(0, anchorMin - 0x1000);
+    const winEnd = Math.min(rom.length - 0x20, anchorMax + 0x1800);
 
     interface FlashAccessCandidate {
       off: number;
+      leafCorePtrs: number[];
       corePtrs: number[];
-      usesGFlash: number | null;
+      usesGFlash: number;
+      hasFlashBase: boolean;
+      hasStackBuf: boolean;
     }
     const candidates: FlashAccessCandidate[] = [];
 
     for (let off = winStart; off < winEnd; off += 2) {
+      if (knownFnOffs.has(off)) continue;
       const ins = readU16(rom, off);
       if ((ins & 0xff00) !== 0xb500) continue; // push {..., lr}
 
-      const pool = collectFunctionLiteralPool(rom, off, 0x140);
+      const pool = collectFunctionLiteralPool(rom, off, 0x180);
       const vals = Array.from(pool.values());
-      if (!vals.includes(0x04000204)) continue; // REG_WAITCNT
-      if (!vals.includes(0x0e000000)) continue; // FLASH_BASE
+      if (!vals.includes(0x04000204) && !vals.includes(0x04000200)) continue; // REG_WAITCNT
 
       // Must reference one of IdentifyFlash's IWRAM globals (`gFlash`)
       const sharedIwram = vals.find((v) => idIwramSet.has(v)) ?? null;
       if (sharedIwram === null) continue;
 
-      // Must copy a *_Core function located in ROM (`0x08xxxxxx`) within ±0x400 bytes
-      const corePtrs = vals.filter(
-        (v) =>
-          v >= GBA_ROM_BASE &&
-          v - GBA_ROM_BASE < rom.length &&
-          Math.abs(((v & ~1) - (GBA_ROM_BASE + off)) | 0) <= 0x400 &&
-          ((v & ~1) !== ((GBA_ROM_BASE + off) >>> 0))
-      );
-      if (corePtrs.length === 0) continue;
+      const fnAddr = (GBA_ROM_BASE + off) >>> 0;
+      const hasFlashBase = functionReferencesFlashBase(off, vals, 0x180);
+      const hasStackBuf = functionHasStackBuffer(off);
 
-      candidates.push({ off, corePtrs, usesGFlash: sharedIwram });
+      // Nearby ROM addresses (`*_Core` routines copied to stack live right before ReadFlash / VerifyFlashSector)
+      const nearbyRomPtrs = vals.filter((v) => {
+        if (v < GBA_ROM_BASE || v - GBA_ROM_BASE >= rom.length) return false;
+        const even = (v & ~1) >>> 0;
+        if (even === fnAddr) return false;
+        return Math.abs((even - fnAddr) | 0) <= 0x400;
+      });
+      const leafCorePtrs = nearbyRomPtrs.filter((v) => {
+        const even = (v & ~1) >>> 0;
+        if (even >= fnAddr) return false;
+        const firstIns = readU16(rom, even - GBA_ROM_BASE);
+        return (firstIns & 0xff00) !== 0xb500;
+      });
+
+      if (nearbyRomPtrs.length === 0 && !(hasFlashBase && hasStackBuf)) continue;
+
+      candidates.push({
+        off,
+        leafCorePtrs,
+        corePtrs: leafCorePtrs.length > 0 ? leafCorePtrs : nearbyRomPtrs,
+        usesGFlash: sharedIwram,
+        hasFlashBase,
+        hasStackBuf,
+      });
     }
 
-    // Group candidates by shared *_Core ROM pointer:
+    // Prefer candidates that reference FLASH_BASE if there are more than 3
+    const activeCandidates =
+      candidates.length > 3 && candidates.filter((c) => c.hasFlashBase).length >= 3
+        ? candidates.filter((c) => c.hasFlashBase)
+        : candidates;
+
+    // Group candidates by shared *_Core ROM pointer (checking set intersection, not only index 0):
     //   - `VerifyFlashSector` and `VerifyFlashSectorNBytes` share `VerifyFlashSector_Core`
-    //   - `ReadFlash` has its own `ReadFlash_Core` and appears before `VerifyFlashSector`
-    if (candidates.length >= 3) {
+    //   - `ReadFlash` has its own `ReadFlash_Core` (and sits before `VerifyFlashSector`)
+    if (activeCandidates.length >= 3) {
       const byCore = new Map<number, FlashAccessCandidate[]>();
-      for (const cand of candidates) {
-        const key = (cand.corePtrs[0] & ~1) >>> 0;
-        const list = byCore.get(key) ?? [];
-        list.push(cand);
-        byCore.set(key, list);
+      for (const cand of activeCandidates) {
+        const seenKeys = new Set<number>();
+        for (const p of cand.corePtrs) {
+          const key = (p & ~1) >>> 0;
+          if (seenKeys.has(key)) continue;
+          seenKeys.add(key);
+          const list = byCore.get(key) ?? [];
+          list.push(cand);
+          byCore.set(key, list);
+        }
       }
 
+      let verifyPair: FlashAccessCandidate[] | null = null;
       for (const [, group] of byCore) {
         if (group.length === 2) {
-          group.sort((a, b) => a.off - b.off);
-          verifyFlashSectorOff = group[0].off;
-          verifyFlashSectorNBytesOff = group[1].off;
-          if (group[0].usesGFlash !== null) gFlashIwramAddr = group[0].usesGFlash;
-        } else if (group.length === 1 && readFlashOff === null) {
-          readFlashOff = group[0].off;
-          if (group[0].usesGFlash !== null) gFlashIwramAddr = group[0].usesGFlash;
+          verifyPair = [...group].sort((a, b) => a.off - b.off);
+          break;
+        }
+      }
+
+      if (verifyPair !== null) {
+        verifyFlashSectorOff = verifyPair[0].off;
+        verifyFlashSectorNBytesOff = verifyPair[1].off;
+        gFlashIwramAddr = verifyPair[0].usesGFlash;
+
+        const others = activeCandidates
+          .filter((c) => c.off !== verifyFlashSectorOff && c.off !== verifyFlashSectorNBytesOff)
+          .sort((a, b) => a.off - b.off);
+        // Prefer the candidate closest before VerifyFlashSector (standard agb_flash.c order)
+        const beforeVerify = others.filter((c) => c.off < verifyFlashSectorOff!);
+        const pickedRead =
+          beforeVerify.length > 0 ? beforeVerify[beforeVerify.length - 1] : others[0];
+        if (pickedRead) {
+          readFlashOff = pickedRead.off;
         }
       }
 
       // Fallback ordering if all 3 candidates were found in sequence (ReadFlash -> Verify -> VerifyNBytes)
-      if (readFlashOff === null || verifyFlashSectorOff === null || verifyFlashSectorNBytesOff === null) {
-        candidates.sort((a, b) => a.off - b.off);
-        readFlashOff = candidates[0].off;
-        verifyFlashSectorOff = candidates[1].off;
-        verifyFlashSectorNBytesOff = candidates[2].off;
+      if (
+        readFlashOff === null ||
+        verifyFlashSectorOff === null ||
+        verifyFlashSectorNBytesOff === null
+      ) {
+        const sorted = [...activeCandidates].sort((a, b) => a.off - b.off);
+        readFlashOff = sorted[0].off;
+        verifyFlashSectorOff = sorted[1].off;
+        verifyFlashSectorNBytesOff = sorted[2].off;
+        gFlashIwramAddr = sorted[0].usesGFlash;
       }
+    } else if (candidates.length > 0) {
+      diagnostics.push(
+        `Partial Read/Verify candidates (${candidates.length}): ${candidates
+          .map((c) => `${formatHex(GBA_ROM_BASE + c.off)}(fb=${c.hasFlashBase ? 1 : 0},cores=${c.corePtrs.length})`)
+          .join(', ')}`
+      );
     }
   }
 

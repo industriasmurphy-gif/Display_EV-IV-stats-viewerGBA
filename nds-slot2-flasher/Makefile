@@ -10,10 +10,9 @@ $(error "Please set DEVKITPRO in your environment. export DEVKITPRO=<path to>dev
 endif
 
 TOPDIR ?= $(CURDIR)
-include $(DEVKITARM)/ds_rules
 
 #---------------------------------------------------------------------------------
-# Target configuration
+# Target & NDS Banner metadata (defined before ds_rules so %.nds picks them up)
 #---------------------------------------------------------------------------------
 TARGET		:=	murphy-gba-flasher
 BUILD		:=	build
@@ -24,6 +23,9 @@ ICON		:=	icon.bmp
 GAME_TITLE		:=	MURPHY GAMES GBA FLASHER
 GAME_SUBTITLE1	:=	Slot-2 NOR Flasher v1.0
 GAME_SUBTITLE2	:=	JS28F128M29EWL / M29EW / 28F
+GAME_ICON		:=	$(TOPDIR)/$(ICON)
+
+include $(DEVKITARM)/ds_rules
 
 #---------------------------------------------------------------------------------
 # Compiler & Linker options
@@ -33,7 +35,7 @@ CFLAGS		:=	-g -Wall -Wextra -O2 -ffunction-sections -fdata-sections $(ARCH) $(IN
 LDFLAGS		:=	-specs=ds_arm9.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map) -Wl,--gc-sections
 LIBNDS		?=	$(DEVKITPRO)/libnds
 LIBS		:=	-lfat -lnds9
-LIBDIRS		:=	$(LIBNDS)
+LIBDIRS		:=	$(LIBNDS) $(CALICO)
 
 ifneq ($(BUILD),$(notdir $(CURDIR)))
 
@@ -49,7 +51,7 @@ export INCLUDE	:=	$(foreach dir,$(INCLUDES),-I$(CURDIR)/$(dir)) \
 					-I$(CURDIR)/$(BUILD)
 export LIBPATHS	:=	$(foreach dir,$(LIBDIRS),-L$(dir)/lib)
 
-export _ICON	:=	$(CURDIR)/$(ICON)
+export LD		:=	$(CC)
 
 .PHONY: $(BUILD) clean all
 
@@ -68,8 +70,6 @@ else
 DEPENDS	:=	$(OFILES:.o=.d)
 
 $(OUTPUT).nds	:	$(OUTPUT).elf
-	ndstool -c $@ -9 $< -b $(_ICON) "$(GAME_TITLE);$(GAME_SUBTITLE1);$(GAME_SUBTITLE2)"
-	@echo built ... $(notdir $@)
 
 $(OUTPUT).elf	:	$(OFILES)
 
