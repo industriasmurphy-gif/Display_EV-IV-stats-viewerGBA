@@ -4,6 +4,12 @@
 #include <stdio.h>
 #include <string.h>
 
+#if defined(__has_include)
+#  if __has_include(<calico/nds/ntrcard.h>)
+#    define USE_CALICO_NTRCARD 1
+#  endif
+#endif
+
 #define GBA_ROM_U8    ((volatile uint8_t *)0x08000000U)
 #define GBA_ROM_U16   ((volatile uint16_t *)0x08000000U)
 #define GBA_SRAM_U8   ((volatile uint8_t *)0x0A000000U)
@@ -571,7 +577,9 @@ static void run_slot1_nds_diag(CartDiagReport *rep) {
     uint8_t hdr[512];
     memset(hdr, 0, sizeof(hdr));
 
+#ifndef USE_CALICO_NTRCARD
     sysSetCardOwner(BUS_OWNER_ARM9);
+#endif
     diag_delay(64);
     cardReadHeader(hdr);
 

@@ -1392,7 +1392,7 @@ static void execute_confirmed_action(void) {
 
     if (act == CONFIRM_REBOOT_DS) {
         ui_set_screen_mode(UI_SCREEN_DUAL);
-        swiSoftReset();
+        g_quit_to_loader = true;
         return;
     }
     if (act == CONFIRM_POWER_OFF) {
