@@ -9,15 +9,23 @@
  *   - Dynamically locates Nintendo's `agb_flash` 1M driver (`MX29L010` / `LE26FV10N1TS_10` /
  *     `DefaultFlash` structs, `sSetupInfos`, `IdentifyFlash`, `ReadFlashId`, `ReadFlash`,
  *     `VerifyFlashSector`, `VerifyFlashSectorNBytes`) without relying on hardcoded addresses.
- *   - Stores the full 128 KB (32 × 4 KB) Pokémon save directly in the final 128 KB NOR block
- *     of the 16 MB ROM (`0x08FE0000..0x08FFFFFF`), using the preceding 128 KB NOR block
- *     (`0x08FC0000..0x08FDFFFF`) as an atomic power-loss-safe backup block during erases.
+ *   - Stores the full 128 KB (32 × 4 KB) Pokémon save directly in NOR Flash (preferring
+ *     `0x08FC0000..0x08FDFFFF` with atomic backup at `0x08FA0000..0x08FBFFFF` on 16 MB ROMs
+ *     so the hardware WP#-protected top 128 KB block `0x08FE0000..0x08FFFFFF` stays untouched,
+ *     matching factory AGB-E05-01 repro carts).
  *   - Completely independent of volatile SRAM / coin-cell batteries: saves synchronously inside
  *     Pokémon's normal "Saving... Don't turn off the power." screen with zero screen glitches.
- *   - Runs all NOR Flash erase/program loops from a position-independent Thumb-1 worker copied
- *     onto the IWRAM stack with interrupts disabled and conservative waitstates.
- *   - Auto-detects NOR command sets (AMD/M29EW 0x555/0x2AA, Intel/Sharp 28F, SST 0x5555/0x2AAA)
- *     and CFI erase block geometry (128 KB vs 64 KB) at runtime.
+ *   - Pauses IRQs (IME/IE), Sound Timers (TM0/TM1), and all 4 DMA channels (including m4a
+ *     DirectSound FIFO DMA1/DMA2) while executing the position-independent Thumb-1 NOR worker
+ *     from unused top EWRAM (`0x0203F400`) with conservative 8-cycle WS0 waitstates (`0x000F`).
+ *   - Enforces Micron M29EW 65nm 64-bit ECC compliance (never double-programming a halfword
+ *     or 8-byte ECC page without an intervening block erase, including `ProgramFlashByte`).
+ *   - Auto-detects all 4 NOR Flash protocols:
+ *       1) AMD / Micron M29EW / Spansion S29GL standard x16 (`0x0AAA / 0x0554`)
+ *       2) AMD / Micron M29EW / S29GL shifted x16 (`0x1554 / 0x0AAA`, AGB-E05-01 PCB)
+ *       3) Intel / Sharp 28F StrataFlash (`0x90`, `0x60/0xD0` + unlock wait, `0x20/0xD0`, `0x40`)
+ *       4) SST / legacy AMD (`0xAAAA / 0x5554`)
+ *     plus CFI erase block geometry (128 KB vs 64 KB) at runtime.
  */
 
 import { computeCrc32, formatHex } from './gbaRomEngine';
@@ -65,6 +73,10 @@ export interface BatterylessPatchResult {
 
 const GBA_ROM_BASE = 0x08000000;
 const SAVE_MAGIC_POKEMON_GEN3 = 0x08012025;
+// Unused top 8 KB of EWRAM across all Gen 3 ROMs (pokeruby <= 0x02039xxx, pokefirered/pokeemerald <= 0x0203Dxxx),
+// matching the exact EWRAM scratch region (0x0203F900..0x0203FC10) used by factory AGB-E05-01 repro carts.
+const EWRAM_SECTOR_BUF = 0x0203e000; // 4 KB scratch for ECC-safe ProgramFlashByte
+const EWRAM_WORKER_BASE = 0x0203f400; // 3 KB window for position-independent NOR worker
 
 function readU16(rom: Uint8Array, off: number): number {
   return rom[off] | (rom[off + 1] << 8);
@@ -815,14 +827,14 @@ class MiniThumbAsm {
 }
 
 /**
- * Builds the 100% position-independent Thumb-1 IWRAM NOR Flash worker.
- * Copied onto the GBA IWRAM stack before disabling interrupts and issuing NOR commands.
+ * Builds the 100% position-independent Thumb-1 NOR Flash worker executed from EWRAM (`0x0203F400`)
+ * with IRQs, Sound Timers (TM0/TM1), and DMA0..3 paused so nothing contends on the ROM bus.
  *
  * Entry ABI:
  *   r0 = sectorNum (0..31), OR 0xFFFF = EraseFlashChip, OR 0x8000|sectorNum = ProgramFlashByte
  *   r1 = src (const u8* in EWRAM/IWRAM) [or byteOffset for ProgramFlashByte]
- *   r2 = SAVE_BASE (0x08FE0000)         [or byteVal for ProgramFlashByte]
- *   r3 = BACKUP_BASE (0x08FC0000)       [or SAVE_BASE for ProgramFlashByte]
+ *   r2 = SAVE_BASE (e.g. 0x08FC0000)    [or byteVal for ProgramFlashByte]
+ *   r3 = BACKUP_BASE (SAVE_BASE-0x20000)[or SAVE_BASE for ProgramFlashByte]
  * Returns:
  *   r0 = 0 on success, 1 on error / no writable NOR flash detected
  */
@@ -834,7 +846,7 @@ function buildIwramNorWorker(): Uint8Array {
   //   [sp+4]  = src / offset
   //   [sp+8]  = SAVE_BASE
   //   [sp+12] = BACKUP_BASE
-  //   [sp+16] = kindFlags (low byte: 1=AMD555, 2=Intel, 3=AMD5555; bit8: two64k)
+  //   [sp+16] = kindFlags (low byte: 1=AMD_555, 2=Intel_28F, 3=SST_5555, 4=AMD_AAA_1554; bit8: two64k)
   //   [sp+20] = skipStart | (skipEnd << 8)
   a.label('worker_entry');
   a.push(0xf0, true); // push {r4-r7, lr}
@@ -854,7 +866,7 @@ function buildIwramNorWorker(): Uint8Array {
   a.label('worker_has_flash');
   a.strSp(0, 16); // save kindFlags
 
-  // Dispatch special ops (use short skip + unconditional b for +/-2KB range)
+  // Dispatch special ops
   a.ldrSp(0, 0);
   a.ldrLit(4, 0x0000ffff);
   a.cmpReg(0, 4);
@@ -876,16 +888,18 @@ function buildIwramNorWorker(): Uint8Array {
   a.b('worker_exit');
 
   a.label('worker_sec_valid');
-  // r4 = dst = SAVE_BASE + (sectorNum << 12)
+  // r4 = dst = SAVE_BASE + (sectorNum << 12), r5 = src
   a.lslImm(4, 0, 12);
   a.ldrSp(5, 8);
   a.addReg(4, 4, 5);
-  a.ldrSp(5, 4); // r5 = src (byte ptr)
+  a.ldrSp(5, 4);
 
-  // Fast-path scan: check if every halfword satisfies (cur & newVal) == newVal
-  a.movImm(6, 0); // byte offset i = 0..4094
-  a.movImm(7, 1);
-  a.lslImm(7, 7, 12); // 0x1000
+  // M29EW 64-bit ECC-safe fast-path scan:
+  //   bit 0 of r7 = allEqual (every halfword in dst already equals src -> 0 writes!)
+  //   bit 1 of r7 = allBlank (every halfword in dst is 0xFFFF -> freshly erased, write once!)
+  // Never bit-clear an already-programmed non-0xFFFF halfword without erasing first!
+  a.movImm(6, 0);
+  a.movImm(7, 3);
   a.label('fast_scan_loop');
   a.ldrbReg(0, 5, 6);
   a.addImm3(1, 6, 1);
@@ -893,22 +907,43 @@ function buildIwramNorWorker(): Uint8Array {
   a.lslImm(1, 1, 8);
   a.orrReg(0, 1); // r0 = new halfword
   a.ldrhReg(1, 4, 6); // r1 = current NOR halfword
-  a.andReg(1, 0); // r1 = cur & new
   a.cmpReg(1, 0);
-  a.bne('worker_need_erase');
+  a.beq('fs_eq_ok');
+  a.movImm(2, 1);
+  a.bicReg(7, 2);
+  a.label('fs_eq_ok');
+  a.ldrLit(2, 0x0000ffff);
+  a.cmpReg(1, 2);
+  a.beq('fs_ff_ok');
+  a.movImm(2, 2);
+  a.bicReg(7, 2);
+  a.label('fs_ff_ok');
+  a.cmpImm(7, 0);
+  a.beq('worker_need_erase');
   a.addImm8(6, 2);
-  a.cmpReg(6, 7);
-  a.bcc('fast_scan_loop');
+  a.lsrImm(0, 6, 12);
+  a.cmpImm(0, 0);
+  a.beq('fast_scan_loop');
 
-  // Fast path: program ONLY changed halfwords directly into dst (0 erase!)
+  // If allEqual (bit 0 set), sector already matches byte-for-byte -> done!
+  a.movImm(0, 1);
+  a.tstReg(7, 0);
+  a.beq('fast_prog_start');
+  a.movImm(0, 0);
+  a.b('worker_exit');
+
+  // Otherwise allBlank == 1: program every non-0xFFFF halfword ONCE into pristine erased NOR!
+  a.label('fast_prog_start');
   a.movImm(6, 0);
+  a.movImm(7, 1);
+  a.lslImm(7, 7, 12); // 0x1000
   a.label('fast_prog_loop');
   a.ldrbReg(1, 5, 6);
   a.addImm3(2, 6, 1);
   a.ldrbReg(2, 5, 2);
   a.lslImm(2, 2, 8);
   a.orrReg(1, 2); // r1 = new halfword
-  a.ldrhReg(2, 4, 6);
+  a.ldrLit(2, 0x0000ffff);
   a.cmpReg(1, 2);
   a.beq('fast_prog_skip');
   a.addReg(0, 4, 6); // r0 = dst + i
@@ -972,6 +1007,7 @@ function buildIwramNorWorker(): Uint8Array {
   a.lslImm(1, 1, 8);
   a.addImm8(1, 14);
 
+  // Entry point for single-sector atomic update (never bulk-clears other sectors)
   a.label('store_skip_range');
   a.strSp(1, 20);
 
@@ -1047,43 +1083,69 @@ function buildIwramNorWorker(): Uint8Array {
   a.b('worker_exit');
 
   // === ProgramFlashByte(0x8000|sectorNum, offset, data, SAVE_BASE) ===
+  // 100% M29EW 64-bit ECC-safe: copies the 4 KB sector to EWRAM_SECTOR_BUF, patches the
+  // single byte, and runs an atomic single-sector erase-and-program so an 8-byte ECC page
+  // (e.g. Emerald's signature 0xFF8..0xFFB adjacent to counter 0xFFC..0xFFF) is NEVER
+  // double-programmed without an erase!
   a.label('worker_prog_byte');
   a.movImm(4, 0x1f);
-  a.andReg(0, 4); // sectorNum 0..31
-  a.lslImm(0, 0, 12);
-  a.ldrSp(4, 12); // SAVE_BASE passed in r3
-  a.addReg(0, 0, 4);
-  a.ldrSp(5, 4);  // offset
-  a.addReg(0, 0, 5);
-  a.movImm(6, 1);
-  a.andReg(6, 0); // odd byte?
-  a.movImm(4, 1);
-  a.bicReg(0, 4); // halfword-aligned addr
-  a.ldrhImm(4, 0, 0); // cur halfword
-  a.ldrSp(5, 8); // data byte
-  a.movImm(7, 0xff);
-  a.andReg(5, 7);
-  a.cmpImm(6, 0);
-  a.beq('pb_low_byte');
-  a.lslImm(5, 5, 8);
-  a.andReg(4, 7); // keep low byte
-  a.orrReg(4, 5);
-  a.b('pb_do_prog');
-  a.label('pb_low_byte');
-  a.lslImm(7, 7, 8); // 0xFF00
-  a.andReg(4, 7); // keep high byte
-  a.orrReg(4, 5);
-  a.label('pb_do_prog');
-  a.movReg(1, 4);
-  a.ldrSp(2, 16);
-  a.bl('nor_prog_u16');
+  a.andReg(0, 4); // r0 = sectorNum 0..31
+  a.strSp(0, 0);  // normalized sectorNum
+  a.lslImm(4, 0, 12);
+  a.ldrSp(5, 12); // SAVE_BASE passed in r3
+  a.addReg(4, 4, 5); // r4 = secAddr = SAVE_BASE + (sectorNum << 12)
+  a.ldrSp(6, 4);  // offset
+  a.ldrLit(7, 0x00000fff);
+  a.andReg(6, 7); // clamp offset 0..4095
+  a.ldrSp(7, 8);  // data byte
+  a.movImm(3, 0xff);
+  a.andReg(7, 3);
+  // Early exit if byte already equals data
+  a.ldrbReg(2, 4, 6);
+  a.cmpReg(2, 7);
+  a.bne('pb_copy_sector');
+  a.movImm(0, 0);
   a.b('worker_exit');
+
+  a.label('pb_copy_sector');
+  // Copy 4 KB secAddr (r4) -> EWRAM_SECTOR_BUF (r5) using 32-bit words
+  a.ldrLit(5, EWRAM_SECTOR_BUF);
+  a.movImm(1, 0);
+  a.movImm(2, 1);
+  a.lslImm(2, 2, 12); // 0x1000
+  a.label('pb_copy_loop');
+  a.ldrImm(3, 4, 0);
+  a.strImm(3, 5, 0);
+  a.addImm8(4, 4);
+  a.addImm8(5, 4);
+  a.addImm8(1, 4);
+  a.cmpReg(1, 2);
+  a.bcc('pb_copy_loop');
+
+  // Patch target byte in EWRAM_SECTOR_BUF[offset] = data and route through atomic
+  // single-sector erase-and-program (store_skip_range) so M29EW 64-bit ECC stays 100% valid!
+  a.ldrLit(5, EWRAM_SECTOR_BUF);
+  a.addReg(3, 5, 6);
+  a.strbImm(7, 3, 0);
+  a.strSp(5, 4); // [sp+4] = src = EWRAM_SECTOR_BUF
+  a.ldrSp(2, 12); // SAVE_BASE
+  a.strSp(2, 8);  // [sp+8] = SAVE_BASE
+  a.movImm(3, 2);
+  a.lslImm(3, 3, 16); // 0x20000
+  a.subReg(3, 2, 3);  // BACKUP_BASE = SAVE_BASE - 0x20000
+  a.strSp(3, 12);     // [sp+12] = BACKUP_BASE
+  // Single-sector skip range: skipStart = sectorNum, skipEnd = sectorNum + 1
+  a.ldrSp(0, 0);
+  a.addImm3(1, 0, 1);
+  a.lslImm(1, 1, 8);
+  a.orrReg(1, 0);
+  a.b('store_skip_range');
 
   a.label('worker_fail');
   a.movImm(0, 1);
 
   a.label('worker_exit');
-  // Return NOR cleanly to Read Array mode
+  // Return NOR cleanly to Read Array mode (both Intel 0xFF and AMD 0xF0)
   a.ldrLit(4, GBA_ROM_BASE);
   a.movImm(5, 0xff);
   a.strhImm(5, 4, 0);
@@ -1169,20 +1231,30 @@ function buildIwramNorWorker(): Uint8Array {
   a.pop(0x02, false);
   a.bx(1);
 
+  a.flushPool();
+
   // Helper: nor_detect() -> r0 = kind | (two64k << 8)
-  //   1 = AMD/M29EW/Spansion/Macronix (0x555/0x2AA — e.g. JS28F128M29EWL!)
-  //   2 = Intel/Sharp 28F (0x90/0x20/0x40/0xFF)
-  //   3 = SST/legacy AMD (0x5555/0x2AAA)
+  //   1 = AMD / Micron M29EW / Spansion S29GL standard x16 (0x0AAA / 0x0554)
+  //   4 = AMD / Micron M29EW / S29GL shifted x16 (0x1554 / 0x0AAA — AGB-E05-01 PCB!)
+  //   2 = Intel / Sharp 28F StrataFlash (0x90 / 0x60+0xD0 / 0x20+0xD0 / 0x40 / 0xFF)
+  //   3 = SST / legacy AMD (0xAAAA / 0x5554)
   //   0 = Not detected (read-only ROM / emulator)
   a.label('nor_detect');
   a.push(0xf0, true); // push {r4-r7, lr}
+  a.subSp(4); // [sp+0] = orig2 (*(u16*)0x08000004)
   a.ldrLit(4, GBA_ROM_BASE);
-  a.ldrhImm(5, 4, 0); // orig0
-  a.ldrhImm(6, 4, 2); // orig1
-
-  // 1) Probe AMD/M29EW (0x0AAA / 0x0554 byte offsets) FIRST — matches JS28F128M29EWL natively!
+  // Ensure clean Read Array state before reading baseline header words
+  a.movImm(0, 0xff);
+  a.strhImm(0, 4, 0);
   a.movImm(0, 0xf0);
   a.strhImm(0, 4, 0);
+  a.nop();
+  a.ldrhImm(5, 4, 0); // orig0
+  a.ldrhImm(6, 4, 2); // orig1
+  a.ldrhImm(0, 4, 4); // orig2
+  a.strSp(0, 0);
+
+  // 1) Probe AMD/M29EW standard x16 (0x0AAA / 0x0554)
   a.ldrLit(2, 0x00000aaa);
   a.ldrLit(3, 0x00000554);
   a.movImm(0, 0xaa);
@@ -1191,6 +1263,7 @@ function buildIwramNorWorker(): Uint8Array {
   a.strhReg(0, 4, 3);
   a.movImm(0, 0x90);
   a.strhReg(0, 4, 2);
+  a.nop();
   a.ldrhImm(0, 4, 0); // id0
   a.ldrhImm(1, 4, 2); // id1
   a.movImm(7, 0xf0);
@@ -1198,16 +1271,45 @@ function buildIwramNorWorker(): Uint8Array {
 
   a.bl('nor_id_changed');
   a.cmpImm(0, 0);
-  a.beq('det_try_intel');
+  a.beq('det_try_amd_aaa');
   a.movImm(7, 1); // FLASH_AMD_555
   a.b('det_check_cfi');
 
-  // 2) Probe Intel/Sharp 28F (0x90 @ 0x0000)
+  // 2) Probe AMD/M29EW shifted x16 (0x1554 / 0x0AAA — AGB-E05-01 PCB wiring!)
+  a.label('det_try_amd_aaa');
+  a.movImm(0, 0xf0);
+  a.strhImm(0, 4, 0);
+  a.ldrLit(2, 0x00001554);
+  a.ldrLit(3, 0x00000aaa);
+  a.movImm(0, 0xaa);
+  a.strhReg(0, 4, 2);
+  a.movImm(0, 0x55);
+  a.strhReg(0, 4, 3);
+  a.movImm(0, 0x90);
+  a.strhReg(0, 4, 2);
+  a.nop();
+  a.ldrhImm(0, 4, 0); // id0 (maker)
+  a.ldrhImm(1, 4, 4); // id1 (shifted A0 device ID @ +0x04)
+  a.movImm(7, 0xf0);
+  a.strhImm(7, 4, 0);
+
+  // Compare against orig0 (r5) and orig2 ([sp+0])
+  a.movReg(7, 6); // save orig1 in r7
+  a.ldrSp(6, 0);  // load orig2 into r6
+  a.bl('nor_id_changed');
+  a.movReg(6, 7); // restore orig1
+  a.cmpImm(0, 0);
+  a.beq('det_try_intel');
+  a.movImm(7, 4); // FLASH_AMD_AAA_1554
+  a.b('det_check_cfi');
+
+  // 3) Probe Intel/Sharp 28F (0x90 @ 0x0000)
   a.label('det_try_intel');
   a.movImm(0, 0xff);
   a.strhImm(0, 4, 0);
   a.movImm(0, 0x90);
   a.strhImm(0, 4, 0);
+  a.nop();
   a.ldrhImm(0, 4, 0);
   a.ldrhImm(1, 4, 2);
   a.movImm(7, 0xff);
@@ -1219,7 +1321,7 @@ function buildIwramNorWorker(): Uint8Array {
   a.movImm(7, 2); // FLASH_INTEL
   a.b('det_check_cfi');
 
-  // 3) Probe SST / legacy AMD (0xAAAA / 0x5554 byte offsets)
+  // 4) Probe SST / legacy AMD (0xAAAA / 0x5554)
   a.label('det_try_sst');
   a.movImm(0, 0xf0);
   a.strhImm(0, 4, 0);
@@ -1231,6 +1333,7 @@ function buildIwramNorWorker(): Uint8Array {
   a.strhReg(0, 4, 3);
   a.movImm(0, 0x90);
   a.strhReg(0, 4, 2);
+  a.nop();
   a.ldrhImm(0, 4, 0);
   a.ldrhImm(1, 4, 2);
   a.movImm(7, 0xf0);
@@ -1241,27 +1344,41 @@ function buildIwramNorWorker(): Uint8Array {
   a.beq('det_none');
   a.movImm(7, 3); // FLASH_AMD_5555
 
-  // 4) Query CFI (0x98 @ word 0x55 = byte 0xAA) to detect 64 KB vs 128 KB erase block size
+  // 5) Query CFI (0x98 @ +0xAA for kinds 1/2/3, or @ +0x154 for kind 4) to detect 64 KB vs 128 KB blocks
   a.label('det_check_cfi');
+  a.cmpImm(7, 4);
+  a.beq('cfi_shifted');
   a.movImm(2, 0xaa);
   a.movImm(0, 0x98);
   a.strhReg(0, 4, 2);
+  a.nop();
   a.ldrhImm(0, 4, 0x20); // word 0x10 = 'Q' (0x51)
   a.ldrhImm(1, 4, 0x22); // word 0x11 = 'R' (0x52)
   a.ldrhImm(2, 4, 0x24); // word 0x12 = 'Y' (0x59)
-  a.movImm(3, 0x60);     // word 0x30 = erase block size high byte (2 = 128KB, 1 = 64KB)
+  a.movImm(3, 0x60);     // word 0x30 = erase block size MSB (2 = 128KB, 1 = 64KB)
   a.ldrhReg(3, 4, 3);
-  // Reset back to Read Array
-  a.cmpImm(7, 2);
-  a.beq('cfi_rst_intel');
-  a.movImm(6, 0xf0);
-  a.strhImm(6, 4, 0);
-  a.b('cfi_parse');
-  a.label('cfi_rst_intel');
+  a.b('cfi_reset');
+
+  a.label('cfi_shifted');
+  a.ldrLit(2, 0x00000154);
+  a.movImm(0, 0x98);
+  a.strhReg(0, 4, 2);
+  a.nop();
+  a.movImm(0, 0x40);
+  a.ldrhReg(0, 4, 0); // 'Q'
+  a.movImm(1, 0x44);
+  a.ldrhReg(1, 4, 1); // 'R'
+  a.movImm(2, 0x48);
+  a.ldrhReg(2, 4, 2); // 'Y'
+  a.movImm(3, 0xc0);
+  a.ldrhReg(3, 4, 3); // erase block size MSB
+
+  a.label('cfi_reset');
   a.movImm(6, 0xff);
   a.strhImm(6, 4, 0);
+  a.movImm(6, 0xf0);
+  a.strhImm(6, 4, 0);
 
-  a.label('cfi_parse');
   a.cmpImm(0, 0x51); // 'Q'
   a.bne('det_done');
   a.cmpImm(1, 0x52); // 'R'
@@ -1282,6 +1399,7 @@ function buildIwramNorWorker(): Uint8Array {
   a.movImm(7, 0);
   a.label('det_done');
   a.movReg(0, 7);
+  a.addSp(4);
   a.pop(0xf0, false);
   a.pop(0x02, false);
   a.bx(1);
@@ -1305,6 +1423,24 @@ function buildIwramNorWorker(): Uint8Array {
   a.bx(14);
 
   a.flushPool();
+
+  // Helper: nor_amd_unlock_addrs(r0=kind) -> r2=addr1, r3=addr2 (preserves r4-r7)
+  a.label('nor_amd_unlock_addrs');
+  a.cmpImm(0, 1);
+  a.beq('ua_555');
+  a.cmpImm(0, 4);
+  a.beq('ua_1554');
+  a.ldrLit(2, 0x0000aaaa);
+  a.ldrLit(3, 0x00005554);
+  a.bx(14);
+  a.label('ua_555');
+  a.ldrLit(2, 0x00000aaa);
+  a.ldrLit(3, 0x00000554);
+  a.bx(14);
+  a.label('ua_1554');
+  a.ldrLit(2, 0x00001554);
+  a.ldrLit(3, 0x00000aaa);
+  a.bx(14);
 
   // Helper: nor_erase_block(r0=blockAddr, r1=kindFlags) -> r0 (0=ok, 1=err)
   // Erases 128 KB block (if bit 8 of kindFlags is set, erases blockAddr and blockAddr+0x10000)
@@ -1337,22 +1473,15 @@ function buildIwramNorWorker(): Uint8Array {
   a.push(0xf0, true);
   a.movReg(4, 0); // addr
   a.movImm(5, 0xff);
-  a.andReg(5, 1); // kind = 1, 2, or 3
+  a.andReg(5, 1); // kind = 1, 2, 3, or 4
   a.ldrLit(6, GBA_ROM_BASE);
 
   a.cmpImm(5, 2);
   a.beq('es_intel');
 
-  // AMD / M29EW / SST sector erase
-  a.cmpImm(5, 1);
-  a.beq('es_amd555');
-  a.ldrLit(2, 0x0000aaaa);
-  a.ldrLit(3, 0x00005554);
-  a.b('es_amd_go');
-  a.label('es_amd555');
-  a.ldrLit(2, 0x00000aaa);
-  a.ldrLit(3, 0x00000554);
-  a.label('es_amd_go');
+  // AMD / M29EW / S29GL / SST sector erase
+  a.movReg(0, 5);
+  a.bl('nor_amd_unlock_addrs');
   a.movImm(0, 0xaa);
   a.strhReg(0, 6, 2);
   a.movImm(1, 0x55);
@@ -1370,12 +1499,18 @@ function buildIwramNorWorker(): Uint8Array {
   a.strhImm(7, 6, 0);
   a.b('es_exit');
 
-  // Intel 28F unlock + block erase
+  // Intel 28F unlock (0x60/0xD0 + wait for J3!) + block erase (0x50/0x20/0xD0)
   a.label('es_intel');
+  a.movImm(0, 0x50);
+  a.strhImm(0, 4, 0);
   a.movImm(0, 0x60);
   a.strhImm(0, 4, 0);
   a.movImm(0, 0xd0);
   a.strhImm(0, 4, 0);
+  a.movImm(0, 0x70); // Read Status Register (works on both J3 and P30)
+  a.strhImm(0, 4, 0);
+  a.movReg(0, 4);
+  a.bl('nor_intel_wait');
   a.movImm(0, 0x50);
   a.strhImm(0, 4, 0);
   a.movImm(0, 0x20);
@@ -1408,16 +1543,9 @@ function buildIwramNorWorker(): Uint8Array {
   a.cmpImm(7, 2);
   a.beq('np_intel');
 
-  // AMD / M29EW / SST word program
-  a.cmpImm(7, 1);
-  a.beq('np_amd555');
-  a.ldrLit(2, 0x0000aaaa);
-  a.ldrLit(3, 0x00005554);
-  a.b('np_amd_go');
-  a.label('np_amd555');
-  a.ldrLit(2, 0x00000aaa);
-  a.ldrLit(3, 0x00000554);
-  a.label('np_amd_go');
+  // AMD / M29EW / S29GL / SST word program
+  a.movReg(0, 7);
+  a.bl('nor_amd_unlock_addrs');
   a.movImm(0, 0xaa);
   a.strhReg(0, 6, 2);
   a.movImm(1, 0x55);
@@ -1460,6 +1588,7 @@ function buildIwramNorWorker(): Uint8Array {
   a.ldrLit(2, 0x00400000); // timeout
   a.label('aw_loop');
   a.ldrhImm(3, 0, 0); // a
+  a.nop(); // bus settle on clone PCBs
   a.ldrhImm(4, 0, 0); // b
   a.movReg(5, 3);
   a.eorReg(5, 4);
@@ -1474,6 +1603,7 @@ function buildIwramNorWorker(): Uint8Array {
   a.beq('aw_next');
   // Re-read once after DQ5
   a.ldrhImm(3, 0, 0);
+  a.nop();
   a.ldrhImm(4, 0, 0);
   a.movReg(5, 3);
   a.eorReg(5, 4);
@@ -1500,6 +1630,7 @@ function buildIwramNorWorker(): Uint8Array {
   a.ldrLit(2, 0x00400000);
   a.label('iw_loop');
   a.ldrhImm(1, 0, 0);
+  a.nop();
   a.movImm(3, 0x80); // SR.7 ready
   a.tstReg(1, 3);
   a.bne('iw_ready');
@@ -1559,6 +1690,20 @@ export function patchRomForBatterylessRepro(inputRom: Uint8Array): BatterylessPa
     );
   }
 
+  // Guard: refuse to double-patch a factory-patched batteryless repro dump whose boot vector
+  // already branches into a high-ROM factory SRAM/NOR loader (e.g. 0x08FA0000 or 0x08F70000).
+  const bootWord = readU32(rom, 0);
+  if (((bootWord & 0xff000000) >>> 0) === 0xea000000) {
+    const imm24 = bootWord & 0x00ffffff;
+    const signedImm = (imm24 & 0x800000) !== 0 ? imm24 | ~0x00ffffff : imm24;
+    const bootTarget = (GBA_ROM_BASE + 8 + signedImm * 4) >>> 0;
+    if (bootTarget >= 0x08800000) {
+      throw new Error(
+        `Esta ROM ya tiene un parche batteryless/SRAM de fábrica en el arranque (0x08000000 -> ${formatHex(bootTarget)}). Para evitar conflictos, carga una ROM BASE LIMPIA (sin parche de fábrica), aplica tus parches EV-IV/Repelente/SID/RTC y luego descarga la Opción 2.`
+      );
+    }
+  }
+
   const scan = scanAgbFlashSymbols(rom);
   log.push(...scan.diagnostics);
   if (!scan.ready) {
@@ -1567,21 +1712,31 @@ export function patchRomForBatterylessRepro(inputRom: Uint8Array): BatterylessPa
     );
   }
 
-  // Reserve the final two 128 KB NOR blocks (aligned to 0x20000):
-  //   - saveBlockOff   = rom.length - 0x20000 (0x08FE0000 on 16 MB ROMs)
-  //   - backupBlockOff = rom.length - 0x40000 (0x08FC0000 on 16 MB ROMs)
-  const saveBlockOff = rom.length - 0x20000;
-  const backupBlockOff = rom.length - 0x40000;
+  // Reserve two 128 KB NOR blocks (aligned to 0x20000):
+  //   - Preferred layout (matches factory AGB-E05-01 Emerald cart & avoids hardware WP#-locked top
+  //     128 KB block 0x08FE0000..0x08FFFFFF on M29EWH / Top-Boot chips):
+  //       saveBlockOff   = rom.length - 0x40000 (0x08FC0000 on 16 MB ROMs)
+  //       backupBlockOff = rom.length - 0x60000 (0x08FA0000 on 16 MB ROMs)
+  //   - Fallback layout if only the final 256 KB are 0xFF:
+  //       saveBlockOff   = rom.length - 0x20000 (0x08FE0000 on 16 MB ROMs)
+  //       backupBlockOff = rom.length - 0x40000 (0x08FC0000 on 16 MB ROMs)
+  let saveBlockOff: number;
+  let backupBlockOff: number;
+  if (rom.length >= 0x00800000 && isRangeAllFF(rom, rom.length - 0x60000, 0x40000)) {
+    saveBlockOff = rom.length - 0x40000;
+    backupBlockOff = rom.length - 0x60000;
+  } else if (isRangeAllFF(rom, rom.length - 0x40000, 0x40000)) {
+    saveBlockOff = rom.length - 0x20000;
+    backupBlockOff = rom.length - 0x40000;
+  } else {
+    throw new Error(
+      `Los bloques finales de 256 KB de la ROM (${formatHex(GBA_ROM_BASE + rom.length - 0x60000)}..${formatHex(GBA_ROM_BASE + rom.length - 1)}) no están vacíos (0xFF). No se puede instalar el almacenamiento NOR sin pila sin sobrescribir datos.`
+    );
+  }
   const saveBlockAddr = (GBA_ROM_BASE + saveBlockOff) >>> 0;
   const backupBlockAddr = (GBA_ROM_BASE + backupBlockOff) >>> 0;
 
-  if (!isRangeAllFF(rom, backupBlockOff, 0x40000)) {
-    throw new Error(
-      `Los últimos 256 KB de la ROM (${formatHex(backupBlockAddr)}..${formatHex(GBA_ROM_BASE + rom.length - 1)}) no están vacíos (0xFF). No se puede instalar el almacenamiento NOR sin pila sin sobrescribir datos.`
-    );
-  }
-
-  // Place our ~1 KB ROM driver cleanly in free 0xFF space right before backupBlockOff (4 KB aligned)
+  // Place our ~1.6 KB ROM driver cleanly in free 0xFF space right before backupBlockOff (4 KB aligned)
   let driverOff = -1;
   for (let probe = backupBlockOff - 0x1000; probe >= 0x00600000; probe -= 0x1000) {
     if (isRangeAllFF(rom, probe, 0x1000)) {
@@ -1596,11 +1751,11 @@ export function patchRomForBatterylessRepro(inputRom: Uint8Array): BatterylessPa
   }
   const driverBaseAddr = (GBA_ROM_BASE + driverOff) >>> 0;
 
-  // Build position-independent IWRAM NOR worker
+  // Build position-independent EWRAM NOR worker (executed from 0x0203F400..0x0203FFFF)
   const iwramWorker = buildIwramNorWorker();
   const iwramCopyBytes = (iwramWorker.length + 3) & ~3;
-  if (iwramCopyBytes > 0x600) {
-    throw new Error(`IWRAM NOR worker exceeded safe stack budget (${iwramCopyBytes} bytes).`);
+  if (iwramCopyBytes > 0xb00) {
+    throw new Error(`EWRAM NOR worker exceeded safe 0x0203F400 budget (${iwramCopyBytes} bytes).`);
   }
 
   // Build ROM-side driver wrapper
@@ -1684,20 +1839,77 @@ export function patchRomForBatterylessRepro(inputRom: Uint8Array): BatterylessPa
   // fall through into bl_invoke_iwram
 
   // 8. bl_invoke_iwram(r0, r1, r2, r3):
-  //    Stashes r0..r3 at [sp+0..+12], copies `iwram_worker_blob` to sp+16, disables IME,
-  //    sets WAITCNT=0x0003, invokes worker at (sp+16)|1, restores WAITCNT & IME, returns r0.
+  //    Saves & pauses IRQs (IME/IE), Sound Timers (TM0/TM1), and DMA0..3 (stopping live DirectSound
+  //    FIFO DMA1/DMA2 bursts from touching 0x08000000 mid-NOR-command!), sets WAITCNT=0x000F
+  //    (8-cycle WS0 + 8-cycle SRAM + Prefetch OFF), copies worker to EWRAM 0x0203F400 (0 IWRAM
+  //    stack bloat), invokes worker, and cleanly restores all hardware registers while preserving r0.
+  //    Stack frame (52 bytes):
+  //      [sp+0..12]  = r0..r3
+  //      [sp+16] = REG_IME (0x04000208)      [sp+20] = REG_IE (0x04000200)
+  //      [sp+24] = REG_WAITCNT (0x04000204)  [sp+28] = REG_TM0CNT_H (0x04000102)
+  //      [sp+32] = REG_TM1CNT_H (0x04000106) [sp+36] = REG_DMA0CNT_H (0x040000BA)
+  //      [sp+40] = REG_DMA1CNT_H (0x040000C6)[sp+44] = REG_DMA2CNT_H (0x040000D2)
+  //      [sp+48] = REG_DMA3CNT_H (0x040000DE)
   drv.label('bl_invoke_iwram');
   drv.push(0xf0, true); // push {r4-r7, lr}
-  drv.subSp(iwramCopyBytes + 16);
+  drv.subSp(52);
   drv.strSp(0, 0);
   drv.strSp(1, 4);
   drv.strSp(2, 8);
   drv.strSp(3, 12);
 
-  // Copy iwram_worker_blob (aligned words) from ROM -> sp + 16
+  // Save & disable REG_IME (0x04000208), REG_IE (0x04000200), save REG_WAITCNT (0x04000204)
+  drv.ldrLit(4, 0x04000200);
+  drv.ldrhImm(5, 4, 8); // IME
+  drv.strSp(5, 16);
+  drv.movImm(7, 0);
+  drv.strhImm(7, 4, 8); // REG_IME = 0
+  drv.ldrhImm(5, 4, 0); // IE
+  drv.strSp(5, 20);
+  drv.strhImm(7, 4, 0); // REG_IE = 0
+  drv.ldrhImm(5, 4, 4); // WAITCNT
+  drv.strSp(5, 24);
+
+  // Save & pause Sound Timers TM0CNT_H (0x04000102) & TM1CNT_H (0x04000106)
+  drv.ldrLit(5, 0x04000100);
+  drv.movImm(7, 0x80); // bit 7 = Timer Start
+  drv.ldrhImm(6, 5, 2);
+  drv.strSp(6, 28);
+  drv.bicReg(6, 7);
+  drv.strhImm(6, 5, 2);
+  drv.ldrhImm(6, 5, 6);
+  drv.strSp(6, 32);
+  drv.bicReg(6, 7);
+  drv.strhImm(6, 5, 6);
+
+  // Save & pause DMA0..DMA3 (clears bit 15 Enable so Sound FIFO DMA1/DMA2 cannot access ROM!)
+  drv.ldrLit(5, 0x040000b8);
+  drv.movImm(7, 0x80);
+  drv.lslImm(7, 7, 8); // 0x8000 = DMA Enable
+  drv.ldrhImm(6, 5, 2);  // DMA0CNT_H (0xBA)
+  drv.strSp(6, 36);
+  drv.bicReg(6, 7);
+  drv.strhImm(6, 5, 2);
+  drv.ldrhImm(6, 5, 14); // DMA1CNT_H (0xC6)
+  drv.strSp(6, 40);
+  drv.bicReg(6, 7);
+  drv.strhImm(6, 5, 14);
+  drv.ldrhImm(6, 5, 26); // DMA2CNT_H (0xD2)
+  drv.strSp(6, 44);
+  drv.bicReg(6, 7);
+  drv.strhImm(6, 5, 26);
+  drv.ldrhImm(6, 5, 38); // DMA3CNT_H (0xDE)
+  drv.strSp(6, 48);
+  drv.bicReg(6, 7);
+  drv.strhImm(6, 5, 38);
+
+  // Set REG_WAITCNT = 0x000F (8-cycle SRAM, 8-cycle WS0 first access, 2-cycle WS0 second, Prefetch OFF)
+  drv.movImm(7, 0x0f);
+  drv.strhImm(7, 4, 4);
+
+  // Copy iwram_worker_blob (aligned words) from ROM -> EWRAM_WORKER_BASE (0x0203F400)
   drv.adrLabel(4, 'iwram_worker_blob');
-  drv.movReg(5, 13); // r5 = sp
-  drv.addImm8(5, 16);
+  drv.ldrLit(5, EWRAM_WORKER_BASE);
   drv.ldrLit(6, iwramCopyBytes);
   drv.label('copy_iw_loop');
   drv.ldrImm(7, 4, 0);
@@ -1707,30 +1919,47 @@ export function patchRomForBatterylessRepro(inputRom: Uint8Array): BatterylessPa
   drv.subImm8(6, 4);
   drv.bne('copy_iw_loop');
 
-  // Save REG_IME (0x04000208) in r4 and REG_WAITCNT (0x04000204) in r5
-  drv.ldrLit(6, 0x04000204);
-  drv.ldrhImm(5, 6, 0); // saved WAITCNT
-  drv.ldrhImm(4, 6, 4); // saved IME
-  drv.movImm(7, 0);
-  drv.strhImm(7, 6, 4); // REG_IME = 0
-  drv.movImm(7, 3);
-  drv.strhImm(7, 6, 0); // REG_WAITCNT = 0x0003 (conservative waitstates, prefetch OFF)
+  // Settling NOPs so any in-flight bus/DMA cycle finishes cleanly before entering NOR commands
+  drv.nop();
+  drv.nop();
+  drv.nop();
+  drv.nop();
 
-  // Reload r0..r3 and call IWRAM worker ((sp + 16) | 1)
+  // Reload r0..r3 and call EWRAM worker (EWRAM_WORKER_BASE | 1)
   drv.ldrSp(0, 0);
   drv.ldrSp(1, 4);
   drv.ldrSp(2, 8);
   drv.ldrSp(3, 12);
-  drv.movReg(7, 13); // r7 = sp
-  drv.addImm8(7, 17); // +16 + Thumb bit
+  drv.ldrLit(7, (EWRAM_WORKER_BASE | 1) >>> 0);
   drv.bl('bl_call_r7');
 
-  // Restore REG_WAITCNT & REG_IME (preserve return value in r0!)
-  drv.ldrLit(6, 0x04000204);
-  drv.strhImm(5, 6, 0);
-  drv.strhImm(4, 6, 4);
+  // Restore REG_WAITCNT, DMA0..3CNT_H, TM0..1CNT_H, REG_IE, REG_IME (preserve r0!)
+  drv.ldrLit(4, 0x04000200);
+  drv.ldrSp(6, 24);
+  drv.strhImm(6, 4, 4); // REG_WAITCNT
 
-  drv.addSp(iwramCopyBytes + 16);
+  drv.ldrLit(5, 0x040000b8);
+  drv.ldrSp(6, 36);
+  drv.strhImm(6, 5, 2);  // DMA0CNT_H
+  drv.ldrSp(6, 40);
+  drv.strhImm(6, 5, 14); // DMA1CNT_H
+  drv.ldrSp(6, 44);
+  drv.strhImm(6, 5, 26); // DMA2CNT_H
+  drv.ldrSp(6, 48);
+  drv.strhImm(6, 5, 38); // DMA3CNT_H
+
+  drv.ldrLit(5, 0x04000100);
+  drv.ldrSp(6, 28);
+  drv.strhImm(6, 5, 2);  // TM0CNT_H
+  drv.ldrSp(6, 32);
+  drv.strhImm(6, 5, 6);  // TM1CNT_H
+
+  drv.ldrSp(6, 20);
+  drv.strhImm(6, 4, 0);  // REG_IE
+  drv.ldrSp(6, 16);
+  drv.strhImm(6, 4, 8);  // REG_IME
+
+  drv.addSp(52);
   drv.pop(0xf0, false);
   drv.pop(0x02, false); // pop {r1} = lr
   drv.bx(1);

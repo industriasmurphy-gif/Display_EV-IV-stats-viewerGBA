@@ -231,6 +231,15 @@ function makeAgbccBpeeLikeRom() {
   return rom;
 }
 
+function hasU32Literal(bytes, value) {
+  const v = value >>> 0;
+  for (let i = 0; i + 4 <= bytes.length; i += 4) {
+    const w = (bytes[i] | (bytes[i + 1] << 8) | (bytes[i + 2] << 16) | (bytes[i + 3] << 24)) >>> 0;
+    if (w === v) return true;
+  }
+  return false;
+}
+
 const testCases = [
   ['FLASH1M_V103 (5 ptrs)', makeSyntheticGen3Rom(true)],
   ['FLASH1M_V102 (4 ptrs)', makeSyntheticGen3Rom(false)],
@@ -243,19 +252,63 @@ for (const [label, rom] of testCases) {
     throw new Error(label + ' scan failed: ' + scan.diagnostics.join(' | '));
   }
   const res = patchRomForBatterylessRepro(rom);
-  if (res.saveBlockAddr !== 0x08fe0000 || res.backupBlockAddr !== 0x08fc0000) {
-    throw new Error('Unexpected NOR block addresses');
+  // Preferred layout avoids WP# top 128 KB block (0x08FE0000) when 0x08FA0000..0x08FDFFFF is free
+  if (res.saveBlockAddr !== 0x08fc0000 || res.backupBlockAddr !== 0x08fa0000) {
+    throw new Error('Unexpected preferred NOR block addresses: ' + res.saveBlockAddr.toString(16) + '/' + res.backupBlockAddr.toString(16));
   }
   // Ensure ReadFlashId starts with mov r0,#9; lsl r0,#8; add r0,#0xC2; bx lr
   const rfIdOff = scan.readFlashIdAddr - 0x08000000;
   if (res.patchedRom[rfIdOff] !== 0x09 || res.patchedRom[rfIdOff + 1] !== 0x20 || res.patchedRom[rfIdOff + 6] !== 0x70 || res.patchedRom[rfIdOff + 7] !== 0x47) {
     throw new Error('ReadFlashId patch mismatch');
   }
-  // Disassemble driver entry cleanly
+  // Verify assembled driver contains DMA/Timer pause, EWRAM worker/buf, and shifted 0x1554/0x0AAA literals
   const drvOff = res.driverBaseAddr - 0x08000000;
+  const drvSlice = res.patchedRom.subarray(drvOff, drvOff + res.driverSize);
+  for (const [name, lit] of [
+    ['DMA base 0x040000B8', 0x040000b8],
+    ['Timer base 0x04000100', 0x04000100],
+    ['IRQ/WAIT base 0x04000200', 0x04000200],
+    ['EWRAM worker 0x0203F400', 0x0203f400],
+    ['EWRAM sector buf 0x0203E000', 0x0203e000],
+    ['AMD std 0x0AAA', 0x00000aaa],
+    ['AMD std 0x0554', 0x00000554],
+    ['AMD shifted 0x1554 (AGB-E05-01)', 0x00001554],
+    ['SST 0xAAAA', 0x0000aaaa],
+    ['SST 0x5554', 0x00005554],
+  ]) {
+    if (!hasU32Literal(drvSlice, lit)) {
+      throw new Error(label + ' missing expected literal: ' + name);
+    }
+  }
+  // Disassemble driver entry cleanly
   const ins = disassembleThumb(res.patchedRom, drvOff, 40);
   if (ins.length < 30) throw new Error('Disassembly too short');
-  console.log('[OK]', label, '-> driver:', res.driverSize, 'B @', '0x' + res.driverBaseAddr.toString(16), 'IWRAM worker:', res.iwramWorkerSize, 'B, CRC:', res.patchedCrc32);
+  console.log('[OK]', label, '-> driver:', res.driverSize, 'B @', '0x' + res.driverBaseAddr.toString(16), 'EWRAM worker:', res.iwramWorkerSize, 'B, Save:', '0x' + res.saveBlockAddr.toString(16), 'Backup:', '0x' + res.backupBlockAddr.toString(16), 'CRC:', res.patchedCrc32);
+}
+
+// Fallback test: when 0xFA0000..0xFBFFFF is occupied, fall back cleanly to 0x08FE0000/0x08FC0000
+{
+  const rom = makeSyntheticGen3Rom(true);
+  rom[0x00fa0000] = 0x12;
+  const res = patchRomForBatterylessRepro(rom);
+  if (res.saveBlockAddr !== 0x08fe0000 || res.backupBlockAddr !== 0x08fc0000) {
+    throw new Error('Expected fallback 0x08FE0000/0x08FC0000');
+  }
+  console.log('[OK] Fallback layout (0xFA0000 occupied) -> Save 0x08fe0000, Backup 0x08fc0000');
+}
+
+// Guard test: factory-patched repro ROM with boot hook 0xEA3E7FFE (b 0x08FA0000) must be rejected cleanly
+{
+  const rom = makeSyntheticGen3Rom(true);
+  writeU32(rom, 0, 0xea3e7ffe);
+  let threw = false;
+  try {
+    patchRomForBatterylessRepro(rom);
+  } catch (err) {
+    threw = String(err).includes('0x08fa0000') || String(err).includes('0x08FA0000');
+  }
+  if (!threw) throw new Error('Expected factory-patched ROM guard to reject 0xEA3E7FFE');
+  console.log('[OK] Factory-patched ROM double-patch guard rejected 0xEA3E7FFE -> 0x08FA0000');
 }
 `;
 

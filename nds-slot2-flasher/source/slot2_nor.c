@@ -84,26 +84,41 @@ static bool intel_wait_ready(volatile uint16_t *addr) {
     return false;
 }
 
+static inline void amd_cmd_offsets(Slot2FlashKind kind, uint32_t *c1, uint32_t *c2) {
+    if (kind == S2_FLASH_AMD_AAA) {
+        *c1 = 0x0AAAU;
+        *c2 = 0x0555U;
+    } else if (kind == S2_FLASH_AMD_5555) {
+        *c1 = 0x5555U;
+        *c2 = 0x2AAAU;
+    } else {
+        *c1 = 0x0555U;
+        *c2 = 0x02AAU;
+    }
+}
+
 static void identify_chip_label(Slot2CartInfo *info) {
     uint16_t m = info->manf_id;
     uint16_t d = info->dev_id;
     uint16_t e1 = info->ext_id1;
 
-    if (info->kind == S2_FLASH_AMD_555) {
+    if (info->kind == S2_FLASH_AMD_555 || info->kind == S2_FLASH_AMD_AAA) {
+        const char *tag = (info->kind == S2_FLASH_AMD_AAA) ? " AAA" : "";
         if ((m == 0x0089U || m == 0x0020U) && d == 0x227EU) {
             if (e1 == 0x2221U || info->total_size == 16U * 1024U * 1024U) {
-                snprintf(info->chip_name, sizeof(info->chip_name), "JS28F128M29EWL / M29EW");
+                snprintf(info->chip_name, sizeof(info->chip_name), "JS28F128M29EWL%s", tag);
             } else {
-                snprintf(info->chip_name, sizeof(info->chip_name), "Micron M29EW Series");
+                snprintf(info->chip_name, sizeof(info->chip_name), "Micron M29EW%s", tag);
             }
         } else if (m == 0x0001U && d == 0x227EU) {
-            snprintf(info->chip_name, sizeof(info->chip_name), "Spansion S29GL (AMD)");
+            snprintf(info->chip_name, sizeof(info->chip_name), "Spansion S29GL%s", tag);
         } else if (m == 0x00C2U) {
-            snprintf(info->chip_name, sizeof(info->chip_name), "Macronix MX29GL (AMD)");
+            snprintf(info->chip_name, sizeof(info->chip_name), "Macronix MX29GL%s", tag);
         } else if (m == 0x0004U || m == 0x0020U) {
-            snprintf(info->chip_name, sizeof(info->chip_name), "Fujitsu/ST M29W (AMD)");
+            snprintf(info->chip_name, sizeof(info->chip_name), "Fujitsu/ST M29W%s", tag);
         } else {
-            snprintf(info->chip_name, sizeof(info->chip_name), "NOR Flash AMD 0x555");
+            snprintf(info->chip_name, sizeof(info->chip_name),
+                     info->kind == S2_FLASH_AMD_AAA ? "NOR AMD 0xAAA/M29EW" : "NOR Flash AMD 0x555");
         }
     } else if (info->kind == S2_FLASH_INTEL) {
         if (m == 0x0089U) {
@@ -208,6 +223,32 @@ void slot2_probe_cart(Slot2CartInfo *info) {
         info->ext_id2 = ext2;
     }
 
+    /* 1b. Probe shifted AMD / M29EW (0x0AAA / 0x0555 word = 0x1554 / 0x0AAA byte, AGB-E05-01 clones) */
+    if (!info->writable) {
+        base[0] = 0x00F0U;
+        bus_delay(24);
+        base[0x0AAAU] = 0x00AAU;
+        base[0x0555U] = 0x0055U;
+        base[0x0AAAU] = 0x0090U;
+        bus_delay(32);
+        id0 = base[0];
+        id1 = base[1];
+        ext1 = base[0x0EU];
+        ext2 = base[0x0FU];
+        uint16_t id2 = base[2];
+        base[0] = 0x00F0U;
+        bus_delay(32);
+        if ((id0 != orig0 || id1 != orig1) && id0 != 0xFFFFU && id0 != 0x0000U) {
+            info->cart_present = true;
+            info->writable = true;
+            info->kind = S2_FLASH_AMD_AAA;
+            info->manf_id = id0;
+            info->dev_id = (id1 == orig1 && id2 != orig0) ? id2 : id1;
+            info->ext_id1 = ext1;
+            info->ext_id2 = ext2;
+        }
+    }
+
     /* 2. Probe Intel / Sharp 28F (0x90 @ 0x0000) */
     if (!info->writable) {
         base[0] = 0x00FFU;
@@ -249,26 +290,44 @@ void slot2_probe_cart(Slot2CartInfo *info) {
         }
     }
 
-    /* 4. Query CFI (0x98 @ word 0x55) to read exact capacity, sector size, and write buffer length */
+    /* 4. Query CFI (0x98 @ word 0x55 or 0xAA for shifted boards) to read exact capacity & write buffer */
     if (info->writable) {
+        uint32_t cfi_addr = (info->kind == S2_FLASH_AMD_AAA) ? 0x00AAU : 0x0055U;
         nor_reset_read(info->kind);
-        base[0x0055U] = 0x0098U;
+        base[cfi_addr] = 0x0098U;
         bus_delay(32);
         uint16_t q = base[0x10U] & 0xFFU;
         uint16_t r = base[0x11U] & 0xFFU;
         uint16_t y = base[0x12U] & 0xFFU;
+        uint32_t stride = 1U;
+        if (!(q == 'Q' && r == 'R' && y == 'Y') && cfi_addr != 0x0055U) {
+            /* Also try standard 0x0055 CFI query even on shifted boards */
+            nor_reset_read(info->kind);
+            base[0x0055U] = 0x0098U;
+            bus_delay(32);
+            q = base[0x10U] & 0xFFU;
+            r = base[0x11U] & 0xFFU;
+            y = base[0x12U] & 0xFFU;
+        }
+        if (!(q == 'Q' && r == 'R' && y == 'Y')) {
+            q = base[0x20U] & 0xFFU;
+            r = base[0x22U] & 0xFFU;
+            y = base[0x24U] & 0xFFU;
+            stride = 2U;
+        }
         if (q == 'Q' && r == 'R' && y == 'Y') {
             info->cfi_valid = true;
-            uint32_t size_pow = base[0x27U] & 0xFFU;
+            uint32_t size_pow = base[0x27U * stride] & 0xFFU;
             if (size_pow >= 18U && size_pow <= 25U) {
                 info->total_size = 1U << size_pow;
             }
-            uint32_t blk_units = (uint32_t)(base[0x2FU] & 0xFFU) | ((uint32_t)(base[0x30U] & 0xFFU) << 8);
+            uint32_t blk_units = (uint32_t)(base[0x2FU * stride] & 0xFFU) |
+                                 ((uint32_t)(base[0x30U * stride] & 0xFFU) << 8);
             if (blk_units >= 16U && blk_units <= 2048U) {
                 info->sector_size = blk_units * 256U;
             }
             /* Max multi-byte write buffer size = 2^N bytes (e.g. N=6 -> 64 bytes = 32 words on M29EW) */
-            uint32_t buf_pow = base[0x2AU] & 0xFFU;
+            uint32_t buf_pow = base[0x2AU * stride] & 0xFFU;
             if (buf_pow >= 4U && buf_pow <= 10U) {
                 uint32_t buf_bytes = 1U << buf_pow;
                 uint32_t buf_words = buf_bytes >> 1;
@@ -289,10 +348,11 @@ bool slot2_erase_sector(const Slot2CartInfo *info, uint32_t byte_off) {
     volatile uint16_t *sec = base + (byte_off >> 1);
 
     if (info->kind == S2_FLASH_INTEL) {
-        /* Unlock block + Clear Status + Block Erase */
+        /* Unlock block + wait ready + Clear Status + Block Erase */
         sec[0] = 0x0060U;
         sec[0] = 0x00D0U;
-        bus_delay(64);
+        sec[0] = 0x0070U;
+        intel_wait_ready(sec);
         sec[0] = 0x0050U;
         sec[0] = 0x0020U;
         sec[0] = 0x00D0U;
@@ -302,8 +362,8 @@ bool slot2_erase_sector(const Slot2CartInfo *info, uint32_t byte_off) {
         bus_delay(32);
         return ok;
     } else {
-        uint32_t c1 = (info->kind == S2_FLASH_AMD_555) ? 0x0555U : 0x5555U;
-        uint32_t c2 = (info->kind == S2_FLASH_AMD_555) ? 0x02AAU : 0x2AAAU;
+        uint32_t c1, c2;
+        amd_cmd_offsets(info->kind, &c1, &c2);
         base[c1] = 0x00AAU;
         base[c2] = 0x0055U;
         base[c1] = 0x0080U;
@@ -333,8 +393,8 @@ static bool nor_program_word(const Slot2CartInfo *info, uint32_t byte_off, uint1
         }
         return ok;
     } else {
-        uint32_t c1 = (info->kind == S2_FLASH_AMD_555) ? 0x0555U : 0x5555U;
-        uint32_t c2 = (info->kind == S2_FLASH_AMD_555) ? 0x02AAU : 0x2AAAU;
+        uint32_t c1, c2;
+        amd_cmd_offsets(info->kind, &c1, &c2);
         base[c1] = 0x00AAU;
         base[c2] = 0x0055U;
         base[c1] = 0x00A0U;
@@ -367,8 +427,8 @@ static bool amd_program_buffer(
 
     volatile uint16_t *base = GBA_ROM_U16;
     volatile uint16_t *dst = base + (byte_off >> 1);
-    uint32_t c1 = (info->kind == S2_FLASH_AMD_555) ? 0x0555U : 0x5555U;
-    uint32_t c2 = (info->kind == S2_FLASH_AMD_555) ? 0x02AAU : 0x2AAAU;
+    uint32_t c1, c2;
+    amd_cmd_offsets(info->kind, &c1, &c2);
 
     base[c1] = 0x00AAU;
     base[c2] = 0x0055U;
@@ -418,7 +478,8 @@ bool slot2_flash_gba_file(
     slot2_init_bus();
     uint32_t sec_size = info->sector_size > 0 ? info->sector_size : (128U * 1024U);
     uint32_t num_sectors = (file_size + sec_size - 1U) / sec_size;
-    bool use_amd_buf = (info->kind == S2_FLASH_AMD_555 && info->write_buf_words >= 16U);
+    bool use_amd_buf = ((info->kind == S2_FLASH_AMD_555 || info->kind == S2_FLASH_AMD_AAA) &&
+                        info->write_buf_words >= 16U);
     uint32_t buf_words = use_amd_buf ? info->write_buf_words : 1U;
 
     /* Step 1: Erase required NOR sectors (0% -> 15%) */
@@ -589,20 +650,26 @@ bool slot2_erase_batteryless_save(
     char *err_out,
     int err_out_len
 ) {
-    if (!info->writable || info->total_size < 0x40000U) {
+    if (!info->writable || info->total_size < 0x60000U) {
         snprintf(err_out, err_out_len, "Cartucho no escribible.");
         return false;
     }
     slot2_init_bus();
     uint32_t sec_size = info->sector_size > 0 ? info->sector_size : (128U * 1024U);
-    uint32_t start = info->total_size - 0x40000U;
-    uint32_t count = 0x40000U / sec_size;
-    if (count == 0) count = 1;
+    /*
+     * Erase the safe batteryless save+backup window (0x00FA0000..0x00FDFFFF on 16 MB carts),
+     * then attempt the top block (0x00FE0000) best-effort so WP#-locked M29EWL top blocks
+     * never cause a false failure.
+     */
+    uint32_t safe_start = info->total_size - 0x60000U;
+    uint32_t safe_len = 0x40000U;
+    uint32_t safe_count = safe_len / sec_size;
+    if (safe_count == 0) safe_count = 1;
 
-    for (uint32_t i = 0; i < count; i++) {
-        uint32_t off = start + i * sec_size;
+    for (uint32_t i = 0; i < safe_count; i++) {
+        uint32_t off = safe_start + i * sec_size;
         if (progress_cb) {
-            progress_cb((int)((i * 100U) / count), "BORRANDO SECTORES SAVE NOR...", i * sec_size, 0x40000U);
+            progress_cb((int)((i * 80U) / safe_count), "BORRANDO SAVE NOR (0xFA-0xFD)...", i * sec_size, safe_len);
         }
         if (!slot2_erase_sector(info, off)) {
             nor_reset_read(info->kind);
@@ -610,9 +677,19 @@ bool slot2_erase_batteryless_save(
             return false;
         }
     }
+
+    /* Best-effort erase of legacy top sector (e.g. 0x00FE0000) if not WP#-protected */
+    uint32_t top_off = info->total_size - sec_size;
+    if (top_off >= safe_start + safe_len) {
+        if (progress_cb) {
+            progress_cb(90, "LIMPIANDO SECTOR FINAL...", safe_len, safe_len);
+        }
+        (void)slot2_erase_sector(info, top_off);
+    }
+
     nor_reset_read(info->kind);
     if (progress_cb) {
-        progress_cb(100, "SECTORES SAVE BORRADOS OK!", 0x40000U, 0x40000U);
+        progress_cb(100, "PARTIDA NOR BORRADA OK!", safe_len, safe_len);
     }
     return true;
 }

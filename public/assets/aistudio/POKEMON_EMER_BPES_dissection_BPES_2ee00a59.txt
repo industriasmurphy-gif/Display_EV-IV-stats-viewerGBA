@@ -1,0 +1,304 @@
+=== EMERALD CALIBRATED ROM ANALYSIS (pokeemerald) ===
+ROM: BPES | Target: BPES | Rev: 0 | CRC32: 1216BBF9
+Status: PATCHER READY (27/27 verified)
+Tables: gBaseStats=0x08326688 gNatureStatTable=0x08324AD4 gNatureNamePointers=0x0861F46C gTypeNames=0x0832109C
+CoreRAM: sMonSummaryScreenPtr=0x0203CF1C gMain=0x030022C0 gTasks=0x03005E00 gPaletteFade=0x02037FD4 gWindows=0x02020004
+CoreFuncs: GetMonData=0x0806A518 ConvInt=0x08008CC0 PlaySE=0x080A37B8 LoadPalette=0x080A194C AddTextPrinter4=0x08199AF0
+WindowAPI: AddWin=0x08003380 RemWin=0x08003574 CopyToVram=0x08003658 PutTilemap=0x0800378C ClearTilemap=0x080038A4 FillRect=0x08003B64 FillBuf=0x08003C48 SchedBg=0x081995C0
+SummaryHook: TaskInput=0x081C0130 PromptHook=0x081C0150 ChangeMon=0x081C0224 ButtonAHook=0x081C01CC Exit=0x081C021E
+RepelEngine: READY (Update=0x080B5884 VarGet=0x0809D6A8 VarSet=0x0809D6C4 Setup=0x08098F0C Vanilla=0x082AADEB)
+WallClockRtc: READY (WallClockInit=0x08134640 Resume=0x08134656 RtcCalcLocalTime=0x0802F588 gLocalTime=0x03005CF8)
+TrainerCardSid: READY (Hook=0x080C343C(epilogue8) PrintId=0x080C33CC SaveBlock2=0x03005D90* Printer=0x08199A68 Win=1 Font=1)
+FreeSpace: 0x08E3CF70(1420KB), 0x08FA0F50(124KB), 0x08FE0000(64KB), 0x08FF1FA0(56KB)
+
+========================================================================
+=== ANÁLISIS TÉCNICO DE GUARDADO Y CARTUCHO SIN PILA (BATTERYLESS) ===
+========================================================================
+Modo: SOLO LECTURA (la ROM analizada no ha sido modificada)
+
+[1] TIPO DE GUARDADO DETECTADO EN LA ROM
+  - Tag SDK: "FLASH1M_V103" @ offset 0x9A5674 (GBA 0x089A5674)
+  - Driver agb_flash nativo: DETECTADO (IdentifyFlash=0x082E94E8, ReadFlashId=0x082E900C, ReadFlash=0x082E9260, VerifySector=0x082E932C, SetupInfos=3)
+
+[2] RUTINA BATTERYLESS (AUTOGUARDADO EN NOR FLASH / PARCHE SRAM)
+  - Vector de arranque 0x08000000: HOOK DETECTADO (0xEA3E7FFE -> b 0x08FA0000, normal=0x080000C0)
+  - Rutinas agb_flash modificadas/enganchadas: ninguna detectada
+  - Estado: SÍ — 3 bloque(s) de rutina batteryless / guardado detectado(s)
+
+  --- Rutina #1: Hook de arranque @ 0x08000000 -> 0x08FA0000 ---
+  * Inicio: offset 0xFA0000 (GBA 0x08FA0000) | Fin aprox.: 0xFA0F48 (3912 B) | Modo: ARM
+  * Familia Flash inferida: Multi-chip (soporta AMD/Spansion/M29EW + Intel/Sharp 28F)
+  * Comandos/claves detectados: AMD/M29EW unlock addrs: 0x08000AAA, 0x08000554, 0x08001554 | AMD/Spansion/M29EW cmds: 0xAA, 0x55, 0x80, 0x30, 0xA0, 0xF0 | Intel/Sharp 28F cmds: 0x60, 0x20, 0xD0, 0x40, 0x70, 0x50, 0xFF | Deshabilita IRQ (REG_IME 0x04000208)
+  * Literales clave (pool): 0x03005D90, 0x04000084, 0x04000130, 0x04000200, 0x04000208, 0x08000554, 0x08000AAA, 0x08001554, 0x09000000, 0x0E000630
+  * Volcado hex (primeros 128 B):
+    0x08FA0000 (0xFA0000): 00 00 A0 E1 E0 00 9F E5 E0 10 9F E5 E0 20 9F E5
+    0x08FA0010 (0xFA0010): 00 30 91 E5 00 30 80 E5 04 10 81 E2 04 00 80 E2
+    0x08FA0020 (0xFA0020): 02 00 51 E1 F9 FF FF 1A BC 00 9F E5 10 FF 2F E1
+    0x08FA0030 (0xFA0030): 09 04 A0 E3 00 10 A0 E3 00 10 C0 E5 FC 00 A0 E3
+    0x08FA0040 (0xFA0040): 00 08 A0 E1 02 13 A0 E3 01 00 80 E1 0E 14 A0 E3
+    0x08FA0050 (0xFA0050): 10 20 A0 E3 02 26 A0 E1 00 30 D0 E5 00 00 A0 E1
+    0x08FA0060 (0xFA0060): 00 40 D0 E5 04 00 53 E1 FA FF FF 1A 00 30 C1 E5
+    0x08FA0070 (0xFA0070): 01 10 81 E2 01 00 80 E2 01 20 52 E2 F5 FF FF 1A
+  * Volcado hex alrededor de comandos/literales clave (0xFA02C0):
+    0x08FA02C0 (0xFA02C0): B2 20 D1 E0 B0 28 C0 E1 B2 20 D1 E0 BA 2B C0 E1
+    0x08FA02D0 (0xFA02D0): B2 20 D1 E0 B6 2C C0 E1 B2 20 D1 E0 B2 2D C0 E1
+    0x08FA02E0 (0xFA02E0): B2 20 D1 E0 BE 2D C0 E1 FF 00 BD E8 01 00 54 E3
+    0x08FA02F0 (0xFA02F0): 01 00 00 0A 1C 40 9F E5 14 FF 2F E1 18 40 9F E5
+    0x08FA0300 (0xFA0300): 14 FF 2F E1 08 02 00 04 00 F9 03 02 00 02 00 04
+    0x08FA0310 (0xFA0310): 02 F9 03 02 84 00 00 04 A3 01 FA 08 AF 01 FA 08
+    0x08FA0320 (0xFA0320): 3C 02 1F E5 20 10 9F E5 20 20 9F E5 00 30 91 E5
+    0x08FA0330 (0xFA0330): 00 30 80 E5 04 10 81 E2 04 00 80 E2 02 00 51 E1
+  * Palabras ARM32 (primeras 64 palabras):
+    0x08FA0000: 0xE1A00000  0xE59F00E0  0xE59F10E0  0xE59F20E0
+    0x08FA0010: 0xE5913000  0xE5803000  0xE2811004  0xE2800004
+    0x08FA0020: 0xE1510002  0x1AFFFFF9  0xE59F00BC  0xE12FFF10
+    0x08FA0030: 0xE3A00409  0xE3A01000  0xE5C01000  0xE3A000FC
+    0x08FA0040: 0xE1A00800  0xE3A01302  0xE1800001  0xE3A0140E
+    0x08FA0050: 0xE3A02010  0xE1A02602  0xE5D03000  0xE1A00000
+    0x08FA0060: 0xE5D04000  0xE1530004  0x1AFFFFFA  0xE5C13000
+    0x08FA0070: 0xE2811001  0xE2800001  0xE2522001  0x1AFFFFF5
+    0x08FA0080: 0xE3A00409  0xE3A01001  0xE5C01000  0xE3A000FC
+    0x08FA0090: 0xE2800001  0xE1A00800  0xE3A01302  0xE1800001
+    0x08FA00A0: 0xE3A016E1  0xE3A02010  0xE1A02602  0xE5D03000
+    0x08FA00B0: 0xE1A00000  0xE5D04000  0xE1530004  0x1AFFFFFA
+    0x08FA00C0: 0xE5C13000  0xE2811001  0xE2800001  0xE2522001
+    0x08FA00D0: 0x1AFFFFF5  0xE3A00409  0xE3A01000  0xE5C01000
+    0x08FA00E0: 0xE1A00000  0xE59F000C  0xE12FFF10  0x0203FC10
+    0x08FA00F0: 0x08FA0030  0x08FA00FC  0x08000204  0xE1A00000
+
+  --- Rutina #2: Cluster batteryless/SRAM (0x04000208) en zona alta ---
+  * Inicio: offset 0x9ACAA0 (GBA 0x089ACAA0) | Fin aprox.: 0x9ADAA0 (4096 B) | Modo: Thumb
+  * Familia Flash inferida: No concluyente (revisar volcado hex/ASM abajo)
+  * Comandos/claves detectados: Deshabilita IRQ (REG_IME 0x04000208) | Configura WAITCNT (0x04000204)
+  * Literales clave (pool): 0x03000000, 0x03000130, 0x030001C4, 0x03001888, 0x03007E60, 0x03007FA0, 0x03007FFC, 0x040000D4, 0x04000204, 0x04000208
+  * Volcado hex (primeros 128 B):
+    0x089ACAA0 (0x9ACAA0): 00 F0 00 F0 00 F0 00 F0 00 F0 00 F0 00 FF F0 00
+    0x089ACAB0 (0x9ACAB0): F0 00 F0 00 F0 00 F0 00 F0 00 F0 00 F0 00 FF F0
+    0x089ACAC0 (0x9ACAC0): 00 F0 00 F0 00 F0 00 F0 00 F0 00 F0 00 F0 00 FF
+    0x089ACAD0 (0x9ACAD0): F0 00 F0 00 F0 00 F0 00 F0 00 F0 00 F0 00 F0 00
+    0x089ACAE0 (0x9ACAE0): FF F0 00 F0 00 F0 00 F0 00 F0 00 F0 00 F0 00 F0
+    0x089ACAF0 (0x9ACAF0): 00 FF F0 00 F0 00 F0 00 F0 00 F0 00 F0 00 F0 00
+    0x089ACB00 (0x9ACB00): F0 00 FF F0 00 F0 00 F0 00 F0 00 F0 00 F0 00 F0
+    0x089ACB10 (0x9ACB10): 00 F0 00 FF F0 00 F0 00 F0 00 F0 00 F0 00 F0 00
+  * Volcado hex alrededor de comandos/literales clave (0x9ACE60):
+    0x089ACE60 (0x9ACE60): 0F 49 00 20 08 80 FC 20 00 F0 28 F8 0D 49 0E 4A
+    0x089ACE70 (0x9ACE70): 10 1C 08 80 0D 4A 0E 48 10 60 C0 20 80 04 50 60
+    0x089ACE80 (0x9ACE80): 0C 48 0D 49 40 1A C1 0F 40 18 40 10 80 21 09 06
+    0x089ACE90 (0x9ACE90): 08 43 90 60 90 68 00 F0 1B F8 FE E7 30 01 00 03
+    0x089ACEA0 (0x9ACEA0): 08 02 00 04 04 02 00 04 B4 45 00 00 D4 00 00 04
+    0x089ACEB0 (0x9ACEB0): 18 68 01 02 C4 01 00 03 00 00 00 03 01 DF 70 47
+    0x089ACEC0 (0x9ACEC0): 00 47 C0 46 08 47 C0 46 10 47 C0 46 18 47 C0 46
+    0x089ACED0 (0x9ACED0): 20 47 C0 46 28 47 C0 46 30 47 C0 46 38 47 C0 46
+  * Desensamblado Thumb (primeras 80 instrucciones):
+    0x089ACAA0  F000       .hword 0xF000
+    0x089ACAA2  F000       .hword 0xF000
+    0x089ACAA4  F000       .hword 0xF000
+    0x089ACAA6  F000       .hword 0xF000
+    0x089ACAA8  F000       .hword 0xF000
+    0x089ACAAA  F000 FF00  bl 0x089AD8AE
+    0x089ACAAE  00F0       lsl r0, r6, #0x3
+    0x089ACAB0  00F0       lsl r0, r6, #0x3
+    0x089ACAB2  00F0       lsl r0, r6, #0x3
+    0x089ACAB4  00F0       lsl r0, r6, #0x3
+    0x089ACAB6  00F0       lsl r0, r6, #0x3
+    0x089ACAB8  00F0       lsl r0, r6, #0x3
+    0x089ACABA  00F0       lsl r0, r6, #0x3
+    0x089ACABC  00F0       lsl r0, r6, #0x3
+    0x089ACABE  F0FF       .hword 0xF0FF
+    0x089ACAC0  F000       .hword 0xF000
+    0x089ACAC2  F000       .hword 0xF000
+    0x089ACAC4  F000       .hword 0xF000
+    0x089ACAC6  F000       .hword 0xF000
+    0x089ACAC8  F000       .hword 0xF000
+    0x089ACACA  F000       .hword 0xF000
+    0x089ACACC  F000 FF00  bl 0x089AD8D0
+    0x089ACAD0  00F0       lsl r0, r6, #0x3
+    0x089ACAD2  00F0       lsl r0, r6, #0x3
+    0x089ACAD4  00F0       lsl r0, r6, #0x3
+    0x089ACAD6  00F0       lsl r0, r6, #0x3
+    0x089ACAD8  00F0       lsl r0, r6, #0x3
+    0x089ACADA  00F0       lsl r0, r6, #0x3
+    0x089ACADC  00F0       lsl r0, r6, #0x3
+    0x089ACADE  00F0       lsl r0, r6, #0x3
+    0x089ACAE0  F0FF       .hword 0xF0FF
+    0x089ACAE2  F000       .hword 0xF000
+    0x089ACAE4  F000       .hword 0xF000
+    0x089ACAE6  F000       .hword 0xF000
+    0x089ACAE8  F000       .hword 0xF000
+    0x089ACAEA  F000       .hword 0xF000
+    0x089ACAEC  F000       .hword 0xF000
+    0x089ACAEE  F000 FF00  bl 0x089AD8F2
+    0x089ACAF2  00F0       lsl r0, r6, #0x3
+    0x089ACAF4  00F0       lsl r0, r6, #0x3
+    0x089ACAF6  00F0       lsl r0, r6, #0x3
+    0x089ACAF8  00F0       lsl r0, r6, #0x3
+    0x089ACAFA  00F0       lsl r0, r6, #0x3
+    0x089ACAFC  00F0       lsl r0, r6, #0x3
+    0x089ACAFE  00F0       lsl r0, r6, #0x3
+    0x089ACB00  00F0       lsl r0, r6, #0x3
+    0x089ACB02  F0FF       .hword 0xF0FF
+    0x089ACB04  F000       .hword 0xF000
+    0x089ACB06  F000       .hword 0xF000
+    0x089ACB08  F000       .hword 0xF000
+    0x089ACB0A  F000       .hword 0xF000
+    0x089ACB0C  F000       .hword 0xF000
+    0x089ACB0E  F000       .hword 0xF000
+    0x089ACB10  F000 FF00  bl 0x089AD914
+    0x089ACB14  00F0       lsl r0, r6, #0x3
+    0x089ACB16  00F0       lsl r0, r6, #0x3
+    0x089ACB18  00F0       lsl r0, r6, #0x3
+    0x089ACB1A  00F0       lsl r0, r6, #0x3
+    0x089ACB1C  00F0       lsl r0, r6, #0x3
+    0x089ACB1E  00F0       lsl r0, r6, #0x3
+    0x089ACB20  00F0       lsl r0, r6, #0x3
+    0x089ACB22  00F0       lsl r0, r6, #0x3
+    0x089ACB24  F0FF       .hword 0xF0FF
+    0x089ACB26  F000       .hword 0xF000
+    0x089ACB28  F000       .hword 0xF000
+    0x089ACB2A  F000       .hword 0xF000
+    0x089ACB2C  F000       .hword 0xF000
+    0x089ACB2E  F000       .hword 0xF000
+    0x089ACB30  F000       .hword 0xF000
+    0x089ACB32  F000 FF00  bl 0x089AD936
+    0x089ACB36  00F0       lsl r0, r6, #0x3
+    0x089ACB38  00F0       lsl r0, r6, #0x3
+    0x089ACB3A  00F0       lsl r0, r6, #0x3
+    0x089ACB3C  00F0       lsl r0, r6, #0x3
+    0x089ACB3E  00F0       lsl r0, r6, #0x3
+    0x089ACB40  00F0       lsl r0, r6, #0x3
+    0x089ACB42  00F0       lsl r0, r6, #0x3
+    0x089ACB44  00F0       lsl r0, r6, #0x3
+    0x089ACB46  F0FF       .hword 0xF0FF
+    0x089ACB48  F000       .hword 0xF000
+
+  --- Rutina #3: Cluster batteryless/SRAM (0x0E000000) en zona alta ---
+  * Inicio: offset 0xCF898C (GBA 0x08CF898C) | Fin aprox.: 0xCF998C (4096 B) | Modo: Thumb
+  * Familia Flash inferida: Rutina SRAM directa (0x0E000000, sin comandos NOR detectados en este bloque)
+  * Comandos/claves detectados: Referencia SRAM 0x0E000000
+  * Literales clave (pool): 0x03001223, 0x03003C10, 0x0300420A, 0x09070000, 0x0E000000
+  * Volcado hex (primeros 128 B):
+    0x08CF898C (0xCF898C): 00 F0 F0 DC 00 E0 00 03 11 EF DF DD 10 03 F0 FE
+    0x08CF899C (0xCF899C): DE 00 03 68 DD 10 E7 20 01 0F 00 C3 0F 0E 00 20
+    0x08CF89AC (0xCF89AC): 00 FE 01 6B FD FD 00 00 ED 00 6D 0B 00 DD EF 0B
+    0x08CF89BC (0xCF89BC): 00 B0 BA 00 68 00 00 EC 20 03 00 F0 00 00 08 00
+    0x08CF89CC (0xCF89CC): 28 00 EB 00 03 B0 00 03 00 FB DE BC 21 17 DD 01
+    0x08CF89DC (0xCF89DC): 17 50 96 B0 01 50 CB DD DD AA A0 1E DE 40 03 EE
+    0x08CF89EC (0xCF89EC): 00 E2 DE 40 02 DD C1 00 02 D0 01 FF DD DD BD 00
+    0x08CF89FC (0xCF89FC): 30 03 C2 00 8F 10 03 BD 00 00 DD 00 EF ED FC 01
+  * Desensamblado Thumb (primeras 80 instrucciones):
+    0x08CF898C  F000       .hword 0xF000
+    0x08CF898E  DCF0       bgt 0x08CF8972
+    0x08CF8990  E000       b 0x08CF8994
+    0x08CF8992  0300       lsl r0, r0, #0xC
+    0x08CF8994  EF11       .hword 0xEF11
+    0x08CF8996  DDDF       ble 0x08CF8958
+    0x08CF8998  0310       lsl r0, r2, #0xC
+    0x08CF899A  FEF0       .hword 0xFEF0
+    0x08CF899C  00DE       lsl r6, r3, #0x3
+    0x08CF899E  6803       ldr r3, [r0, #0x0]
+    0x08CF89A0  10DD       asr r5, r3, #0x3
+    0x08CF89A2  20E7       mov r0, #0xE7
+    0x08CF89A4  0F01       lsr r1, r0, #0x1C
+    0x08CF89A6  C300       stmia r3!, {}
+    0x08CF89A8  0E0F       lsr r7, r1, #0x18
+    0x08CF89AA  2000       mov r0, #0x00
+    0x08CF89AC  FE00       .hword 0xFE00
+    0x08CF89AE  6B01       ldr r1, [r0, #0x30]
+    0x08CF89B0  FDFD       .hword 0xFDFD
+    0x08CF89B2  0000       lsl r0, r0, #0x0
+    0x08CF89B4  00ED       lsl r5, r5, #0x3
+    0x08CF89B6  0B6D       lsr r5, r5, #0xD
+    0x08CF89B8  DD00       ble 0x08CF89BC
+    0x08CF89BA  0BEF       lsr r7, r5, #0xF
+    0x08CF89BC  B000       add sp, #0x00
+    0x08CF89BE  00BA       lsl r2, r7, #0x2
+    0x08CF89C0  0068       lsl r0, r5, #0x1
+    0x08CF89C2  EC00       .hword 0xEC00
+    0x08CF89C4  0320       lsl r0, r4, #0xC
+    0x08CF89C6  F000       .hword 0xF000
+    0x08CF89C8  0000       lsl r0, r0, #0x0
+    0x08CF89CA  0008       lsl r0, r1, #0x0
+    0x08CF89CC  0028       lsl r0, r5, #0x0
+    0x08CF89CE  00EB       lsl r3, r5, #0x3
+    0x08CF89D0  B003       add sp, #0x0C
+    0x08CF89D2  0300       lsl r0, r0, #0xC
+    0x08CF89D4  FB00       .hword 0xFB00
+    0x08CF89D6  BCDE       pop {r1-r4, r6-r7}
+    0x08CF89D8  1721       asr r1, r4, #0x1C
+    0x08CF89DA  01DD       lsl r5, r3, #0x7
+    0x08CF89DC  5017       str r7, [r2, r0]
+    0x08CF89DE  B096       sub sp, #0x58
+    0x08CF89E0  5001       str r1, [r0, r0]
+    0x08CF89E2  DDCB       ble 0x08CF897C
+    0x08CF89E4  AADD       add r2, sp, #0x374
+    0x08CF89E6  1EA0       sub r0, r4, #2
+    0x08CF89E8  40DE       lsr r6, r3
+    0x08CF89EA  EE03       .hword 0xEE03
+    0x08CF89EC  E200       b 0x08CF8DF0
+    0x08CF89EE  40DE       lsr r6, r3
+    0x08CF89F0  DD02       ble 0x08CF89F8
+    0x08CF89F2  00C1       lsl r1, r0, #0x3
+    0x08CF89F4  D002       beq 0x08CF89FC
+    0x08CF89F6  FF01       .hword 0xFF01
+    0x08CF89F8  DDDD       ble 0x08CF89B6
+    0x08CF89FA  00BD       lsl r5, r7, #0x2
+    0x08CF89FC  0330       lsl r0, r6, #0xC
+    0x08CF89FE  00C2       lsl r2, r0, #0x3
+    0x08CF8A00  108F       asr r7, r1, #0x2
+    0x08CF8A02  BD03       pop {r0-r1, pc}
+    0x08CF8A04  0000       lsl r0, r0, #0x0
+    0x08CF8A06  00DD       lsl r5, r3, #0x3
+    0x08CF8A08  EDEF       .hword 0xEDEF
+    0x08CF8A0A  01FC       lsl r4, r7, #0x7
+    0x08CF8A0C  A0DA       add r0, pc, #0x368
+    0x08CF8A0E  F0E1       .hword 0xF0E1
+    0x08CF8A10  3101       add r1, #0x01
+    0x08CF8A12  20DD       mov r0, #0xDD
+    0x08CF8A14  10E7       asr r7, r4, #0x3
+    0x08CF8A16  EFBF       .hword 0xEFBF
+    0x08CF8A18  24EE       mov r4, #0xEE
+    0x08CF8A1A  EB00       .hword 0xEB00
+    0x08CF8A1C  BB00       .hword 0xBB00
+    0x08CF8A1E  6FF0       ldr r0, [r6, #0x7C]
+    0x08CF8A20  B700       .hword 0xB700
+    0x08CF8A22  6FFB       ldr r3, [r7, #0x7C]
+    0x08CF8A24  000B       lsl r3, r1, #0x0
+    0x08CF8A26  6000       str r0, [r0, #0x0]
+    0x08CF8A28  1054       asr r4, r2, #0x1
+    0x08CF8A2A  EE03       .hword 0xEE03
+
+[3] ESPACIO LIBRE REAL AL FINAL DE LA ROM
+  - Tamaño total del archivo: 16777216 bytes (16.00 MB)
+  - Último byte con datos (no 0xFF/0x00): 0xFF1F9A (GBA 0x08FF1F9A)
+  - Espacio libre continuo al final: 56.1 KB (57445 B)
+  - Último byte de datos ANTES de los últimos 256 KB: 0xFA0F47 (GBA 0x08FA0F47) | Margen previo: 124.2 KB (127160 B)
+  - Últimos 128 KB (0xFE0000..0xFFFFFF): OCUPADO POR CÓDIGO/DATOS (7909 B != 0xFF)
+  - Últimos 256 KB (0xFC0000..0xFFFFFF): CON DATOS DE GUARDADO GEN 3 (120867 B != 0xFF)
+
+[4] OFFSET ESTIMADO DEL BLOQUE DE GUARDADO DENTRO DE LA ROM
+  - Partida Gen 3 detectada (firma 0x08012025): offset 0xFC0000..0xFDBFFF (GBA 0x08FC0000) | 28 sector(es) de 4 KB (112.0 KB (114688 B))
+  - Direcciones de bloque NOR referenciadas por la rutina batteryless: 0x09000000 (offset 0x1000000), 0x09070000 (offset 0x1070000)
+  - Bloques con datos en los últimos 512 KB (0xF80000..0xFFFFFF):
+    * 0xFA0002..0xFA0F47 (GBA 0x08FA0002) — 3.8 KB (3910 B)
+    * 0xFC0000..0xFC036F (GBA 0x08FC0000) — 0.9 KB (880 B)
+    * 0xFC0898..0xFC08A6 (GBA 0x08FC0898) — 0.0 KB (15 B)
+    * 0xFC0CA7..0xFC1233 (GBA 0x08FC0CA7) — 1.4 KB (1421 B)
+    * 0xFC1FF4..0xFC1FFD (GBA 0x08FC1FF4) — 0.0 KB (10 B)
+    * 0xFC2FF4..0xFC2FFD (GBA 0x08FC2FF4) — 0.0 KB (10 B)
+    * 0xFC3684..0xFC5D53 (GBA 0x08FC3684) — 9.7 KB (9936 B)
+    * 0xFC5FF4..0xFC5FFD (GBA 0x08FC5FF4) — 0.0 KB (10 B)
+
+[5] COMPATIBILIDAD Y RIESGO DE COLISIÓN CON PARCHES PREVIOS
+  - Parches previos detectados en ganchos del juego: ninguno (ROM base limpia en los puntos de gancho)
+  - Zona libre elegida por el parcheador: 0x08E3CF70 (offset 0xE3CF70)
+  - ALERTA: Datos no identificados en los últimos 256 KB: 0xFDF000..0xFDF52A (1.3 KB (1323 B)). Verificar que no sea un parche previo ni código de la ROM.
+  - ALERTA: Datos no identificados en los últimos 256 KB: 0xFDF7B9..0xFDF7BF (0.0 KB (7 B)). Verificar que no sea un parche previo ni código de la ROM.
+  - ALERTA: Datos no identificados en los últimos 256 KB: 0xFDFF80..0xFDFF82 (0.0 KB (3 B)). Verificar que no sea un parche previo ni código de la ROM.
+  - ALERTA: Datos no identificados en los últimos 128 KB: 0xFF0000..0xFF1F9A (7.9 KB (8091 B)). Verificar que no sea un parche previo ni código de la ROM.
+
+[6] DETECCIÓN DE REFERENCIAS A RTC (RELOJ INTERNO GPIO 0x080000C4/C6/C8)
+  - Bytes de cabecera 0x0000C4..0x0000C9: 00 00 00 00 00 00
+  - Referencias GPIO encontradas: 0x080000C4=16, 0x080000C6=8, 0x080000C8=2
+  - Primeros sitios con literal GPIO/RTC: 0x082E9A58, 0x082E9B24, 0x082E9BCC, 0x082E9A5C, 0x082E9B28, 0x082EA18C, 0x082EA1A0
+  - Conclusión RTC: SÍ — esta ROM usa reloj físico (Hoenn). En un cartucho sin pila/sin chip RTC mostrará aviso de batería seca salvo que apliques parche no-RTC / reloj.
+========================================================================

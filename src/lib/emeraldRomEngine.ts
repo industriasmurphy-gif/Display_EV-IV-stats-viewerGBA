@@ -12,6 +12,7 @@ import { RepelEngineSymbols, scanRepelEngineSymbols } from './reusableRepelEngin
 import { scanWallClockSymbols, WallClockSymbols } from './wallClockEngine';
 import { scanTrainerCardSidSymbols, TrainerCardSidSymbols } from './trainerCardSidEngine';
 import { DaycareStepCounterSymbol, scanDaycareStepCounter } from './daycareStepScanner';
+import { buildBatterylessForensicsReport } from './batterylessForensics';
 
 export type EmeraldTargetId = 'BPES' | 'BPEE';
 
@@ -899,6 +900,20 @@ export function analyzeEmeraldRom(
     `WallClockRtc: ${wallClockSymbols.ready ? `READY (${wallClockSymbols.diagnosticNote})` : `NOT READY (${wallClockSymbols.diagnosticNote})`}`,
     `TrainerCardSid: ${trainerCardSidSymbols.ready ? `READY (${trainerCardSidSymbols.diagnosticNote})` : `NOT READY (${trainerCardSidSymbols.diagnosticNote})`}`,
     `FreeSpace: ${freeSpaceBlocks.slice(0, 4).map((b) => `${formatHex(b.gbaAddress)}(${Math.round(b.sizeBytes / 1024)}KB)`).join(', ')}`,
+    '',
+    ...buildBatterylessForensicsReport(bytes, {
+      engine: 'pokeemerald',
+      gameCode: header.gameCode,
+      selectedFreeSpace: freeSpaceBlocks[0]?.gbaAddress,
+      wallClockRtcReady: wallClockSymbols.ready,
+      hookAddresses: [
+        { label: 'EV-IV (PromptHook)', addr: promptHookAddr },
+        { label: 'EV-IV (ButtonAHook)', addr: buttonAHookAddr },
+        { label: 'Repelente (UpdateRepelCounter)', addr: repelSymbols.updateRepelCounterAddr },
+        { label: 'Reloj RTC (WallClockInit)', addr: wallClockSymbols.startWallClockInitAddr },
+        { label: 'ID Secreto (TrainerCard)', addr: trainerCardSidSymbols.hookAddr },
+      ],
+    }),
     ...(!trainerCardSidSymbols.ready ? ['', ...trainerCardSidSymbols.diagnosticLines] : []),
   ];
 

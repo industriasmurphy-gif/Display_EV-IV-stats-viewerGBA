@@ -9,6 +9,7 @@ import { RepelEngineSymbols, scanRepelEngineSymbols } from './reusableRepelEngin
 import { scanTrainerCardSidSymbols, TrainerCardSidSymbols } from './trainerCardSidEngine';
 import { buildTrainerCardForensics } from './trainerCardForensics';
 import { DaycareStepCounterSymbol, scanDaycareStepCounter } from './daycareStepScanner';
+import { buildBatterylessForensicsReport } from './batterylessForensics';
 
 export type LeafGreenTargetId = 'BPGS' | 'BPGE' | 'BPRS' | 'BPRE';
 export type PokefireredEdition = 'LEAFGREEN' | 'FIRERED';
@@ -1385,7 +1386,20 @@ export function analyzeLeafGreenRom(
   }
 
   lines.push(
-    `FreeSpace: ${freeSpaceBlocks.slice(0, 3).map((b) => `${formatHex(b.gbaAddress)}(${Math.round(b.sizeBytes / 1024)}KB)`).join(', ')}`
+    `FreeSpace: ${freeSpaceBlocks.slice(0, 3).map((b) => `${formatHex(b.gbaAddress)}(${Math.round(b.sizeBytes / 1024)}KB)`).join(', ')}`,
+    '',
+    ...buildBatterylessForensicsReport(bytes, {
+      engine: 'pokefirered',
+      gameCode: header.gameCode,
+      selectedFreeSpace,
+      wallClockRtcReady: false,
+      hookAddresses: [
+        { label: 'EV-IV (ButtonAHook)', addr: summary.buttonAHookAddr },
+        { label: 'EV-IV (PrintControlsTail)', addr: summary.printControlsTailAddr },
+        { label: 'Repelente (UpdateRepelCounter)', addr: repelSymbols.updateRepelCounterAddr },
+        { label: 'ID Secreto (TrainerCard)', addr: trainerCardSidSymbols.hookAddr },
+      ],
+    })
   );
 
   const dumpAsm = (label: string, addr: number, count: number) => {

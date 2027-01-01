@@ -9,6 +9,7 @@ import { scanWallClockDissection, WallClockSymbols } from './wallClockEngine';
 import { scanTrainerCardSidSymbols, TrainerCardSidSymbols } from './trainerCardSidEngine';
 import { buildTrainerCardForensics } from './trainerCardForensics';
 import { DaycareStepCounterSymbol, scanDaycareStepCounter } from './daycareStepScanner';
+import { buildBatterylessForensicsReport } from './batterylessForensics';
 
 export type GameEditionId = 'RUBY' | 'SAPPHIRE';
 export type RubyTargetId = 'AXVE' | 'AXVS' | 'AXPE' | 'AXPS';
@@ -1370,6 +1371,22 @@ export function analyzeGbaRom(
     `ResolvedRAM: gMain=${formatHex(nativeMap.gMain)} gTasks=${formatHex(gTasksAddr)} gPaletteFade=${formatHex(gPaletteFadeAddr)} eSummary=${formatHex(eSummaryScreenDataAddr)}`
   );
 
+  diagnosticLines.push(
+    '',
+    ...buildBatterylessForensicsReport(bytes, {
+      engine: 'pokeruby',
+      gameCode: header.gameCode,
+      selectedFreeSpace,
+      wallClockRtcReady: wallClockDissection.symbols.ready,
+      hookAddresses: [
+        { label: 'EV-IV (SummaryScreen_HandleInput)', addr: summaryHandleInput },
+        { label: 'EV-IV (SummaryScreen_EnterSkills)', addr: summaryEnterSkills },
+        { label: 'Repelente (UpdateRepelCounter)', addr: repelSymbols.updateRepelCounterAddr },
+        { label: 'Reloj RTC (WallClockInit)', addr: wallClockDissection.symbols.startWallClockInitAddr },
+        { label: 'ID Secreto (TrainerCard)', addr: trainerCardSidSymbols.hookAddr },
+      ],
+    })
+  );
   diagnosticLines.push('', ...wallClockDissection.diagnosticLines);
   if (!trainerCardSidSymbols.ready) {
     diagnosticLines.push(
