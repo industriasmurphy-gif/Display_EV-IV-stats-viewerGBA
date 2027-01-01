@@ -307,7 +307,7 @@ static void draw_top_screen(void) {
     /* Official Murphy Games header */
     ui_draw_sprite(fb, 6, 5, MG_APP_ICON_W, MG_APP_ICON_H, mg_app_icon);
     ui_draw_sprite(fb, 34, 2, MG_LOGO_BANNER_W, MG_LOGO_BANNER_H, mg_logo_banner);
-    ui_draw_text_compact(fb, 36, 25, "GBA SLOT-2 FLASHER v1.1", COL_CYAN);
+    ui_draw_text_compact(fb, 36, 25, "GBA SLOT-2 FLASHER v1.2", COL_CYAN);
 
     /* Top-right status badge + Battery icon */
     ui_draw_badge(
@@ -607,12 +607,13 @@ static void draw_bottom_screen(void) {
             ui_draw_text_compact(fb, 12, 145, "Toca [>] o pulsa [A] -> Hardware 4/4", COL_CYAN);
         } else {
             /* Page 4: Slot-2 Hardware Diagnostics */
-            char l1[48], l2[48], l3[48];
+            char l1[48], l2[48], l3[48], l4[48];
             const char *proto =
-                g_cart.kind == S2_FLASH_AMD_555  ? "AMD 0x555/M29EW" :
-                g_cart.kind == S2_FLASH_AMD_AAA  ? "AMD 0xAAA/M29EW" :
-                g_cart.kind == S2_FLASH_INTEL    ? "Intel 28F" :
-                g_cart.kind == S2_FLASH_AMD_5555 ? "SST 0x5555" : "Ninguno";
+                g_cart.kind == S2_FLASH_AMD_555     ? "AMD 0x555/2AA" :
+                g_cart.kind == S2_FLASH_AMD_AAA     ? "AMD 0xAAA/555" :
+                g_cart.kind == S2_FLASH_AMD_AAA_554 ? "AMD 0xAAA/554" :
+                g_cart.kind == S2_FLASH_INTEL       ? "Intel 28F" :
+                g_cart.kind == S2_FLASH_AMD_5555    ? "SST 0x5555" : "Ninguno";
             snprintf(l1, sizeof(l1), "Proto: %s | CFI:%s", proto, g_cart.cfi_valid ? "SI" : "NO");
             snprintf(l2, sizeof(l2), "JEDEC: %04X:%04X Ext:%04X/%04X",
                      g_cart.manf_id, g_cart.dev_id, g_cart.ext_id1, g_cart.ext_id2);
@@ -620,12 +621,17 @@ static void draw_bottom_screen(void) {
                      (unsigned long)(g_cart.total_size >> 20),
                      (unsigned long)(g_cart.sector_size >> 10),
                      (unsigned long)g_cart.write_buf_words);
+            snprintf(l4, sizeof(l4), "EXM:%04X Bus:%s W:%04X/%04X",
+                     g_cart.exmem_val,
+                     g_cart.bus_open_ok ? "OK" : "NO",
+                     g_cart.raw_word0,
+                     g_cart.raw_word1);
             ui_draw_text_compact(fb, 12, 70, l1, COL_CYAN);
-            ui_draw_text_compact(fb, 12, 84, l2, COL_WHITE);
-            ui_draw_text_compact(fb, 12, 98, l3, COL_GREEN);
-            ui_draw_text_compact(fb, 12, 114, "Compatible AGB-E05-01 / JS28F128", COL_YELLOW);
-            ui_draw_text_compact(fb, 12, 128, "Murphy Games - GBA Flasher v1.1", COL_TEXT_SOFT);
-            ui_draw_text_compact(fb, 12, 144, "Pulsa [X] para redetectar Slot-2", COL_CYAN);
+            ui_draw_text_compact(fb, 12, 83, l2, COL_WHITE);
+            ui_draw_text_compact(fb, 12, 96, l3, COL_GREEN);
+            ui_draw_text_compact(fb, 12, 110, l4, COL_YELLOW);
+            ui_draw_text_compact(fb, 12, 126, "Murphy Games - GBA Flasher v1.2", COL_TEXT_SOFT);
+            ui_draw_text_compact(fb, 12, 142, "Pulsa [X] para redetectar Slot-2", COL_CYAN);
         }
     }
 
@@ -806,9 +812,9 @@ static void sync_selection_status(void) {
             snprintf(g_status_line2, sizeof(g_status_line2), "Toca [<] / [>] o [A] para pasar");
             g_status_col = COL_CYAN;
         } else {
-            snprintf(g_status_title, sizeof(g_status_title), "MURPHY GAMES GBA FLASHER v1.1");
+            snprintf(g_status_title, sizeof(g_status_title), "MURPHY GAMES GBA FLASHER v1.2");
             snprintf(g_status_line1, sizeof(g_status_line1), "DS Lite + R4 + Cartucho Slot-2");
-            snprintf(g_status_line2, sizeof(g_status_line2), "JS28F128M29EWL / M29EW / 28F");
+            snprintf(g_status_line2, sizeof(g_status_line2), "Spansion 227E / M29EW / 28F");
             g_status_col = COL_CYAN;
         }
     }

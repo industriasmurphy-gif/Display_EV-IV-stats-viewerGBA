@@ -6,15 +6,20 @@
 
 typedef enum {
     S2_FLASH_NONE = 0,
-    S2_FLASH_AMD_555 = 1,   /* AMD / Spansion S29GL / Micron M29EW (JS28F128M29EWL) 0x555/0x2AA */
-    S2_FLASH_INTEL = 2,     /* Intel / Sharp / Numonyx 28F StrataFlash */
-    S2_FLASH_AMD_5555 = 3,  /* SST / Legacy AMD 0x5555/0x2AAA */
-    S2_FLASH_AMD_AAA = 4    /* Shifted AMD / M29EW (0x0AAA/0x0555 word = 0x1554/0x0AAA byte) */
+    S2_FLASH_AMD_555 = 1,     /* AMD / Spansion S29GL / Micron M29EW (0x0555/0x02AA word) */
+    S2_FLASH_INTEL = 2,       /* Intel / Sharp / Numonyx 28F StrataFlash */
+    S2_FLASH_AMD_5555 = 3,    /* SST / Legacy AMD (0x5555/0x2AAA word) */
+    S2_FLASH_AMD_AAA = 4,     /* Shifted AMD / M29EW (0x0AAA/0x0555 word = 0x1554/0x0AAA byte) */
+    S2_FLASH_AMD_AAA_554 = 5  /* Shifted-A0 AMD / Spansion (0x0AAA/0x0554 word = 0x1554/0x0AA8 byte) */
 } Slot2FlashKind;
 
 typedef struct {
     bool cart_present;
     bool writable;
+    bool bus_open_ok;
+    uint16_t exmem_val;
+    uint16_t raw_word0;
+    uint16_t raw_word1;
     Slot2FlashKind kind;
     uint16_t manf_id;
     uint16_t dev_id;

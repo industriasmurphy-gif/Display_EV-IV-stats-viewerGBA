@@ -21,8 +21,8 @@ INCLUDES	:=	include
 ICON		:=	icon.bmp
 
 GAME_TITLE		:=	MURPHY GAMES GBA FLASHER
-GAME_SUBTITLE1	:=	Slot-2 NOR Flasher v1.1
-GAME_SUBTITLE2	:=	JS28F128M29EWL / M29EW / 28F
+GAME_SUBTITLE1	:=	Slot-2 NOR Flasher v1.2
+GAME_SUBTITLE2	:=	Spansion 227E / M29EW / 28F
 GAME_ICON		:=	$(TOPDIR)/$(ICON)
 
 include $(DEVKITARM)/ds_rules
@@ -34,6 +34,7 @@ ARCH		:=	-march=armv5te -mtune=arm946e-s
 CFLAGS		:=	-g -Wall -Wextra -O2 -ffunction-sections -fdata-sections $(ARCH) $(INCLUDE) -DARM9
 LDFLAGS		:=	-specs=ds_arm9.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map) -Wl,--gc-sections
 LIBNDS		?=	$(DEVKITPRO)/libnds
+CALICO		?=	$(DEVKITPRO)/calico
 LIBS		:=	-lfat -lnds9
 LIBDIRS		:=	$(LIBNDS) $(CALICO)
 
