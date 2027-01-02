@@ -467,7 +467,10 @@ static void classify_active_cart(CartAnalysis *out) {
     g_cart_bl_detected = bl_confirmed;
 
     bool has_flash = (g_diag.save_hw == DIAG_SAVE_HW_FLASH1M || g_diag.save_hw == DIAG_SAVE_HW_FLASH512);
-    bool has_sram = (g_diag.sram_retains_data || g_diag.save_hw == DIAG_SAVE_HW_SRAM);
+    bool has_sram = (g_diag.sram_retains_data ||
+                     g_diag.save_hw == DIAG_SAVE_HW_SRAM_32K ||
+                     g_diag.save_hw == DIAG_SAVE_HW_SRAM_64K);
+    uint32_t sram_sz = (g_diag.save_hw == DIAG_SAVE_HW_SRAM_32K) ? 32768U : 65536U;
 
     if (!g_cart.writable) {
         /* Original Nintendo Mask ROM cartridge */
@@ -479,8 +482,8 @@ static void classify_active_cart(CartAnalysis *out) {
                      out->save_size == 131072U ? "1M (128KB)" : "512K (64KB)");
         } else if (has_sram) {
             out->save_kind = SAVE_TGT_GBA_SRAM;
-            out->save_size = 65536U;
-            snprintf(out->save_desc, sizeof(out->save_desc), "SRAM 64KB");
+            out->save_size = sram_sz;
+            snprintf(out->save_desc, sizeof(out->save_desc), "SRAM %luKB", (unsigned long)(sram_sz >> 10));
         } else {
             out->save_kind = SAVE_TGT_NONE;
             snprintf(out->save_desc, sizeof(out->save_desc), "%.24s", g_diag.save_hw_label);
@@ -497,8 +500,8 @@ static void classify_active_cart(CartAnalysis *out) {
             snprintf(out->save_desc, sizeof(out->save_desc), "Chip Flash %luKB", (unsigned long)(out->save_size >> 10));
         } else {
             out->save_kind = SAVE_TGT_GBA_SRAM;
-            out->save_size = 65536U;
-            snprintf(out->save_desc, sizeof(out->save_desc), "Chip SRAM 64KB");
+            out->save_size = sram_sz;
+            snprintf(out->save_desc, sizeof(out->save_desc), "Chip SRAM %luKB", (unsigned long)(sram_sz >> 10));
         }
         snprintf(out->class_short, sizeof(out->class_short), "%s", tr("Pirata T1 (Chip)", "Repro T1 (Chip)"));
         snprintf(out->class_detail, sizeof(out->class_detail), "%s | %s",
