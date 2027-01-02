@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:;"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Murphy Games — GBA &amp; Bootleg Studio</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <!-- Barra lateral de navegacion (2 modulos principales) -->
+      <aside class="sidebar">
+        <div class="brand">
+          <div class="brand-badge">MG</div>
+          <div class="brand-text">
+            <h1>Murphy GBA Studio</h1>
+            <p>Original · Emulador · Bootleg</p>
+          </div>
+        </div>
+
+        <nav class="nav-list" aria-label="Modulos principales">
+          <button type="button" class="nav-item active" data-tab="patcher">
+            <span class="nav-num">01</span>
+            <span class="nav-copy">
+              <strong>Parcheador GBA</strong>
+              <small>Original y Cartucho Pirata</small>
+            </span>
+          </button>
+
+          <button type="button" class="nav-item" data-tab="injector">
+            <span class="nav-num">02</span>
+            <span class="nav-copy">
+              <strong>Inyector de .SAV</strong>
+              <small>Partidas 64 / 128 KB a NOR</small>
+            </span>
+          </button>
+        </nav>
+
+        <div class="sidebar-footer">
+          <div class="support-box">
+            <span class="support-title">10 ROMs Gen 3 soportadas</span>
+            <p>Rubi · Zafiro · Esmeralda · Rojo Fuego · Verde Hoja (ES / EN)</p>
+          </div>
+          <div class="safety-note">
+            Nunca sobrescribe tus archivos originales.
+          </div>
+        </div>
+      </aside>
+
+      <!-- Contenido principal -->
+      <main class="workspace">
+        <!-- ===============================================================
+             MODULO 1: PARCHEADOR DE ROM GBA (ORIGINAL / EMULADOR Y BOOTLEG)
+             =============================================================== -->
+        <section id="tab-patcher" class="module-view active">
+          <header class="module-header">
+            <div>
+              <h2>Modulo 1 · Parcheador de ROM GBA</h2>
+              <p>
+                Aplica los parches Gen 3 para emulador o cartucho original, o prepara la ROM con
+                compatibilidad exacta para tu cartucho pirata (sin bateria, SRAM o sin RTC).
+              </p>
+            </div>
+          </header>
+
+          <!-- Paso 1: Cargar ROM y Diagnostico -->
+          <div class="card">
+            <div class="card-head">
+              <h3>1. Seleccionar ROM de entrada (.gba)</h3>
+              <button type="button" id="btn-pick-rom-m1" class="btn btn-secondary">
+                Elegir archivo .gba
+              </button>
+            </div>
+
+            <div id="m1-file-path" class="path-bar empty">
+              Ninguna ROM seleccionada todavia.
+            </div>
+
+            <div id="m1-diag-grid" class="diag-grid hidden">
+              <div class="diag-item">
+                <span class="diag-label">Juego detectado</span>
+                <strong id="m1-diag-game">—</strong>
+              </div>
+              <div class="diag-item">
+                <span class="diag-label">Titulo / Game ID</span>
+                <strong id="m1-diag-id">—</strong>
+              </div>
+              <div class="diag-item">
+                <span class="diag-label">Tamano / CRC32</span>
+                <strong id="m1-diag-size">—</strong>
+              </div>
+              <div class="diag-item">
+                <span class="diag-label">Guardado detectado</span>
+                <strong id="m1-diag-save">—</strong>
+              </div>
+              <div class="diag-item">
+                <span class="diag-label">Cabecera GBA</span>
+                <strong id="m1-diag-header">—</strong>
+              </div>
+              <div class="diag-item">
+                <span class="diag-label">Estado Batteryless</span>
+                <strong id="m1-diag-bl">—</strong>
+              </div>
+            </div>
+
+            <div id="m1-diag-alert" class="alert hidden"></div>
+          </div>
+
+          <!-- Paso 2: Destino de uso (Original/Emulador vs Cartucho Pirata) -->
+          <div class="card">
+            <div class="card-head">
+              <h3>2. ¿Para que vas a usar esta ROM?</h3>
+            </div>
+
+            <div class="target-grid">
+              <label class="target-card selected" id="card-mode-original">
+                <input type="radio" name="targetMode" value="original" checked />
+                <div class="target-card-body">
+                  <div class="target-title-row">
+                    <strong>Emulador / Cartucho Original</strong>
+                    <span class="tag tag-cyan">FLASH 1M + RTC nativo</span>
+                  </div>
+                  <p>
+                    Genera el .gba con los parches de la web que actives abajo, manteniendo el
+                    guardado original de 128 KB y el reloj RTC intactos (mGBA, VisualBoyAdvance,
+                    flashcards o cartuchos originales).
+                  </p>
+                </div>
+              </label>
+
+              <label class="target-card" id="card-mode-bootleg">
+                <input type="radio" name="targetMode" value="bootleg" />
+                <div class="target-card-body">
+                  <div class="target-title-row">
+                    <strong>Cartucho Pirata / Repro (Bootleg)</strong>
+                    <span class="tag tag-emerald">Configuracion de hardware</span>
+                  </div>
+                  <p>
+                    Prepara la ROM segun las caracteristicas fisicas de tu cartucho repro: guardado
+                    en NOR sin bateria, conversion a SRAM 64 KB y eliminacion de dependencia RTC.
+                  </p>
+                </div>
+              </label>
+            </div>
+
+            <!-- Panel desplegable exclusivo de Cartucho Pirata / Bootleg -->
+            <div id="bootleg-options-panel" class="bootleg-panel hidden">
+              <div class="preset-bar">
+                <span class="preset-label">Perfiles rapidos:</span>
+                <button type="button" class="btn-chip" data-preset="nor_nortc">
+                  Sin pila ni RTC (NOR 128 KB + No-RTC)
+                </button>
+                <button type="button" class="btn-chip" data-preset="sram_nortc">
+                  Con chip SRAM 64 KB + Sin RTC
+                </button>
+                <button type="button" class="btn-chip" data-preset="flash_nortc">
+                  Con chip Flash 1M + Sin RTC
+                </button>
+              </div>
+
+              <div class="hw-columns">
+                <div class="hw-group">
+                  <h4>Tipo de guardado del cartucho pirata</h4>
+                  <label class="radio-row">
+                    <input type="radio" name="storageMode" value="batteryless" checked />
+                    <span>
+                      <strong>Sin chip de guardado — NOR sin pila (Batteryless 128 KB)</strong>
+                      <small>
+                        Guarda la partida completa de 128 KB en la misma NOR ROM (0x08FC0000 +
+                        respaldo atomico 0x08FA0000) con silenciado de audio y proteccion ECC M29EW.
+                      </small>
+                    </span>
+                  </label>
+                  <label class="radio-row">
+                    <input type="radio" name="storageMode" value="sram" />
+                    <span>
+                      <strong>Con chip SRAM / FRAM — Parche FLASH1M a SRAM 64 KB</strong>
+                      <small>
+                        Redirige todas las rutinas de guardado al bus SRAM 8-bit (0x0E000000) y
+                        cambia la firma SDK a SRAM_V113.
+                      </small>
+                    </span>
+                  </label>
+                  <label class="radio-row">
+                    <input type="radio" name="storageMode" value="flash1m" />
+                    <span>
+                      <strong>Con chip Flash 1M dedicado — Conservar FLASH 1M</strong>
+                      <small>
+                        No modifica el guardado (util si el repro ya trae chip Flash 128 KB real y
+                        solo necesitas quitar el aviso de RTC).
+                      </small>
+                    </span>
+                  </label>
+                </div>
+
+                <div class="hw-group">
+                  <h4>Reloj interno (RTC) del cartucho pirata</h4>
+                  <label class="radio-row">
+                    <input type="radio" name="rtcMode" value="nortc" checked />
+                    <span>
+                      <strong>Sin reloj interno / pila agotada (No-RTC)</strong>
+                      <small>
+                        Elimina el aviso de pila agotada en Rubi/Zafiro/Esmeralda y bloquea
+                        escrituras GPIO 0x080000C4 hacia la NOR Flash.
+                      </small>
+                    </span>
+                  </label>
+                  <label class="radio-row">
+                    <input type="radio" name="rtcMode" value="keep" />
+                    <span>
+                      <strong>Con reloj RTC funcional (conservar RTC original)</strong>
+                      <small>
+                        Mantiene el driver RTC intacto para cartuchos repro que si montan cristal
+                        de cuarzo + bateria funcional.
+                      </small>
+                    </span>
+                  </label>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Paso 3: Parches opcionales Gen 3 (identicos a la web) -->
+          <div class="card">
+            <div class="card-head">
+              <h3>3. Parches Gen 3 (funciones de la web)</h3>
+              <span class="hint-text">Puedes marcar solo los que necesites o desmarcarlos todos en modo Bootleg</span>
+            </div>
+
+            <div class="checks-grid">
+              <label class="check-tile">
+                <input type="checkbox" id="opt-eviv" checked />
+                <div class="check-copy">
+                  <div class="check-title-row">
+                    <strong>Pantalla EV / IV + Naturalezas</strong>
+                    <span id="badge-eviv" class="mini-badge">Sin ROM</span>
+                  </div>
+                  <small>Muestra BS, EV, IV, totales, Poder Oculto y felicidad al pulsar A en Datos.</small>
+                </div>
+              </label>
+
+              <label class="check-tile">
+                <input type="checkbox" id="opt-egg" checked />
+                <div class="check-copy">
+                  <div class="check-title-row">
+                    <strong>Censurar stats de Huevos</strong>
+                    <span class="mini-badge badge-info">Opcional</span>
+                  </div>
+                  <small>Oculta EV/IV de huevos con "?" y muestra pasos restantes para eclosionar.</small>
+                </div>
+              </label>
+
+              <label class="check-tile">
+                <input type="checkbox" id="opt-repel" checked />
+                <div class="check-copy">
+                  <div class="check-title-row">
+                    <strong>Repelente Reutilizable (BW2)</strong>
+                    <span id="badge-repel" class="mini-badge">Sin ROM</span>
+                  </div>
+                  <small>Pregunta si quieres usar otro repelente automaticamente al agotarse.</small>
+                </div>
+              </label>
+
+              <label class="check-tile" id="tile-autortc">
+                <input type="checkbox" id="opt-autortc" />
+                <div class="check-copy">
+                  <div class="check-title-row">
+                    <strong>Reloj de Pared Auto-RTC (Hoenn)</strong>
+                    <span id="badge-autortc" class="mini-badge">Sin ROM</span>
+                  </div>
+                  <small>Pre-rellena la hora del cuarto desde el RTC real (requiere RTC activo).</small>
+                </div>
+              </label>
+
+              <label class="check-tile">
+                <input type="checkbox" id="opt-sid" checked />
+                <div class="check-copy">
+                  <div class="check-title-row">
+                    <strong>ID Secreto (SID) en Ficha</strong>
+                    <span id="badge-sid" class="mini-badge">Sin ROM</span>
+                  </div>
+                  <small>Muestra tu Secret ID junto al ID normal en la Ficha de Entrenador.</small>
+                </div>
+              </label>
+            </div>
+          </div>
+
+          <!-- Accion principal Modulo 1 -->
+          <div class="action-bar">
+            <button type="button" id="btn-run-patch" class="btn btn-primary" disabled>
+              Parchear y Guardar .GBA...
+            </button>
+            <span id="m1-status-text" class="status-text">Carga una ROM .gba para comenzar.</span>
+          </div>
+
+          <!-- Resultado y Log Tecnico Modulo 1 -->
+          <div id="m1-result-card" class="card result-card hidden">
+            <div class="card-head">
+              <h3 id="m1-result-title">Resultado del parcheo</h3>
+              <span id="m1-result-crc" class="tag tag-emerald">CRC32</span>
+            </div>
+            <div id="m1-result-meta" class="result-meta"></div>
+            <div id="m1-result-warnings" class="warnings-box hidden"></div>
+            <pre id="m1-result-log" class="log-console"></pre>
+          </div>
+        </section>
+
+        <!-- ===============================================================
+             MODULO 2: INYECTOR DE PARTIDAS (.SAV / .DSV) A ROMs BOOTLEG
+             =============================================================== -->
+        <section id="tab-injector" class="module-view">
+          <header class="module-header">
+            <div>
+              <h2>Modulo 2 · Inyector de Partidas (.sav / .dsv)</h2>
+              <p>
+                Inyecta una partida de 64 KB o 128 KB en el bloque NOR de una ROM bootleg sin
+                bateria y exporta un nuevo .gba listo para flashear en tu cartucho fisico.
+              </p>
+            </div>
+          </header>
+
+          <!-- Paso 1: ROM destino -->
+          <div class="card">
+            <div class="card-head">
+              <h3>1. ROM .gba destino (preferiblemente ya parcheada para bootleg NOR)</h3>
+              <button type="button" id="btn-pick-rom-m2" class="btn btn-secondary">
+                Elegir ROM .gba
+              </button>
+            </div>
+            <div id="m2-rom-path" class="path-bar empty">Ninguna ROM seleccionada.</div>
+
+            <div id="m2-rom-grid" class="diag-grid hidden">
+              <div class="diag-item">
+                <span class="diag-label">Juego / Codigo</span>
+                <strong id="m2-rom-game">—</strong>
+              </div>
+              <div class="diag-item">
+                <span class="diag-label">Tamano ROM</span>
+                <strong id="m2-rom-size">—</strong>
+              </div>
+              <div class="diag-item">
+                <span class="diag-label">Driver Batteryless</span>
+                <strong id="m2-rom-bl">—</strong>
+              </div>
+              <div class="diag-item">
+                <span class="diag-label">Offset NOR detectado</span>
+                <strong id="m2-rom-offset">—</strong>
+              </div>
+            </div>
+            <div id="m2-rom-alert" class="alert hidden"></div>
+          </div>
+
+          <!-- Paso 2: Archivo de partida (.sav/.srm/.dsv) -->
+          <div class="card">
+            <div class="card-head">
+              <h3>2. Archivo de partida guardada (.sav / .srm / .dsv)</h3>
+              <button type="button" id="btn-pick-save-m2" class="btn btn-secondary">
+                Elegir partida .sav
+              </button>
+            </div>
+            <div id="m2-save-path" class="path-bar empty">Ninguna partida seleccionada.</div>
+
+            <div id="m2-save-grid" class="diag-grid hidden">
+              <div class="diag-item">
+                <span class="diag-label">Tamano util</span>
+                <strong id="m2-save-size">—</strong>
+              </div>
+              <div class="diag-item">
+                <span class="diag-label">Formato / CRC32</span>
+                <strong id="m2-save-format">—</strong>
+              </div>
+              <div class="diag-item">
+                <span class="diag-label">Sectores Gen 3 (0x08012025)</span>
+                <strong id="m2-save-sectors">—</strong>
+              </div>
+              <div class="diag-item">
+                <span class="diag-label">Ranura activa</span>
+                <strong id="m2-save-slot">—</strong>
+              </div>
+            </div>
+            <div id="m2-save-warnings" class="warnings-box hidden"></div>
+          </div>
+
+          <!-- Paso 3: Opciones de offset y alineacion -->
+          <div class="card">
+            <div class="card-head">
+              <h3>3. Opciones de inyeccion NOR</h3>
+            </div>
+
+            <div class="inject-options-grid">
+              <div class="field-group">
+                <label for="m2-offset-mode">Offset de destino en la ROM</label>
+                <select id="m2-offset-mode">
+                  <option value="auto" selected>Automatico (detectado en la ROM)</option>
+                  <option value="0x00FC0000">Manual: 0x00FC0000 (16 MB estandar / AGB-E05-01)</option>
+                  <option value="0x00FE0000">Manual: 0x00FE0000 (16 MB bloque final)</option>
+                  <option value="0x01FC0000">Manual: 0x01FC0000 (32 MB estandar)</option>
+                  <option value="0x01FE0000">Manual: 0x01FE0000 (32 MB bloque final)</option>
+                </select>
+              </div>
+
+              <div class="field-group">
+                <label for="m2-pad64-mode">Si el .sav es de 64 KB (alineacion a 128 KB)</label>
+                <select id="m2-pad64-mode">
+                  <option value="pad_ff" selected>Rellenar segunda mitad con 0xFF (recomendado)</option>
+                  <option value="mirror_ab">Duplicar los 64 KB en ambos bancos (A y B)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="inline-checks">
+              <label class="inline-check">
+                <input type="checkbox" id="m2-clear-backup" checked />
+                <span>Limpiar banco de respaldo atomico (ej. 0x00FA0000) con 0xFF para arranque limpio</span>
+              </label>
+              <label class="inline-check">
+                <input type="checkbox" id="m2-allow-empty" />
+                <span>Permitir inyectar partida vacia (solo si quieres borrar la partida existente)</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Accion principal Modulo 2 -->
+          <div class="action-bar">
+            <button type="button" id="btn-run-inject" class="btn btn-primary" disabled>
+              Inyectar Partida y Exportar .GBA...
+            </button>
+            <span id="m2-status-text" class="status-text">
+              Selecciona la ROM .gba y el archivo .sav para continuar.
+            </span>
+          </div>
+
+          <!-- Resultado Modulo 2 -->
+          <div id="m2-result-card" class="card result-card hidden">
+            <div class="card-head">
+              <h3 id="m2-result-title">Inyeccion completada</h3>
+              <span id="m2-result-crc" class="tag tag-emerald">CRC32</span>
+            </div>
+            <div id="m2-result-meta" class="result-meta"></div>
+            <div id="m2-result-warnings" class="warnings-box hidden"></div>
+            <pre id="m2-result-log" class="log-console"></pre>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script src="./renderer.js"></script>
+  </body>
+</html>

@@ -1,0 +1,70 @@
+{
+  "name": "murphy-gba-bootleg-studio",
+  "version": "1.0.0",
+  "description": "Murphy Games GBA Studio — Parcheador Gen 3 (Original/Emulador y Cartuchos Piratas Bootleg sin pila/RTC) e Inyector de partidas .sav/.dsv",
+  "main": "main.js",
+  "author": "Murphy Games",
+  "license": "MIT",
+  "scripts": {
+    "bundle:engines": "node scripts/bundle-engines.js",
+    "prestart": "npm run bundle:engines",
+    "start": "electron .",
+    "dev": "npm run bundle:engines && electron . --dev",
+    "prebuild": "npm run bundle:engines",
+    "dist:win": "npm run bundle:engines && electron-builder --win portable",
+    "dist:linux": "npm run bundle:engines && electron-builder --linux AppImage",
+    "dist:mac": "npm run bundle:engines && electron-builder --mac dmg"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "electron": "^32.2.5",
+    "electron-builder": "^25.1.8",
+    "esbuild": "^0.24.0"
+  },
+  "build": {
+    "appId": "com.murphygames.gbabootlegstudio",
+    "productName": "Murphy GBA Bootleg Studio",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "src/core/**/*.js",
+      "src/core/webEngines.bundle.cjs",
+      "src/renderer/**/*",
+      "package.json",
+      "!src/core/webEnginesEntry.ts",
+      "!scripts/**"
+    ],
+    "asar": true,
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "${productName}-${version}-Portable-${arch}.${ext}"
+    },
+    "portable": {
+      "artifactName": "Murphy-GBA-Bootleg-Studio-${version}-Portable.exe"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Utility",
+      "artifactName": "Murphy-GBA-Bootleg-Studio-${version}-${arch}.${ext}"
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.utilities",
+      "artifactName": "Murphy-GBA-Bootleg-Studio-${version}-${arch}.${ext}"
+    }
+  }
+}
