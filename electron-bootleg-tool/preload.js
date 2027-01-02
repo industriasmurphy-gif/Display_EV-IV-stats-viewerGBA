@@ -16,4 +16,7 @@ contextBridge.exposeInMainWorld('bootlegApi', {
   analyzeSave: (filePath) => ipcRenderer.invoke('save:analyze', filePath),
   injectAndSave: (romPath, savePath, options) =>
     ipcRenderer.invoke('save:injectAndSave', { romPath, savePath, options }),
+  openBiosSourceDialog: () => ipcRenderer.invoke('dialog:openBiosSource'),
+  analyzeBiosSource: (filePath) => ipcRenderer.invoke('bios:analyze', filePath),
+  extractAndSaveBios: (filePath) => ipcRenderer.invoke('bios:extractAndSave', filePath),
 });

@@ -18,6 +18,7 @@ const path = require('path');
 const { analyzeGbaRomQuick } = require('./src/core/romAnalyzer');
 const { patchGbaRomUnified } = require('./src/core/bootlegPatcher');
 const { analyzeSaveFile, injectSaveIntoRom } = require('./src/core/saveInjector');
+const { analyzeBiosSourceFile, extractBiosBufferFromFile } = require('./src/core/biosExtractor');
 
 let mainWindow = null;
 
@@ -28,7 +29,7 @@ function createWindow() {
     minWidth: 960,
     minHeight: 680,
     backgroundColor: '#0b0f1e',
-    title: 'Murphy Games — GBA & Bootleg Studio',
+    title: 'Murphy Games — GBA & Bootleg Studio v1.1.0',
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -207,6 +208,78 @@ ipcMain.handle('save:injectAndSave', async (_event, payload) => {
       canceled: false,
       outputPath: saveRes.filePath,
       summary: result.summary,
+    };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+});
+
+/* ============================================================================
+ * IPC HANDLERS — MODULO 3 (EXTRACTOR DE BIOS GBA -> gba_bios.bin)
+ * ============================================================================ */
+
+ipcMain.handle('dialog:openBiosSource', async () => {
+  const res = await dialog.showOpenDialog(mainWindow, {
+    title: 'Seleccionar volcado de gba-bios-dumper (.gba / .sav / .bin)',
+    properties: ['openFile'],
+    filters: [
+      {
+        name: 'Volcados GBA BIOS Dumper (*.gba, *.sav, *.srm, *.dsv, *.raw, *.bin)',
+        extensions: ['gba', 'sav', 'srm', 'dsv', 'raw', 'bin'],
+      },
+      { name: 'Todos los archivos', extensions: ['*'] },
+    ],
+  });
+  if (res.canceled || !res.filePaths || res.filePaths.length === 0) {
+    return { canceled: true };
+  }
+  return { canceled: false, filePath: res.filePaths[0] };
+});
+
+ipcMain.handle('bios:analyze', async (_event, filePath) => {
+  try {
+    if (typeof filePath !== 'string' || !filePath.trim()) {
+      throw new Error('Ruta de volcado invalida.');
+    }
+    const data = analyzeBiosSourceFile(filePath);
+    return { ok: true, data };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+});
+
+ipcMain.handle('bios:extractAndSave', async (_event, filePath) => {
+  try {
+    if (typeof filePath !== 'string' || !filePath.trim()) {
+      throw new Error('Selecciona primero un volcado .gba o .sav de gba-bios-dumper.');
+    }
+
+    const { biosBuffer, analysis } = extractBiosBufferFromFile(filePath);
+    const defaultOut = path.join(path.dirname(filePath), 'gba_bios.bin');
+
+    const saveRes = await dialog.showSaveDialog(mainWindow, {
+      title: 'Guardar BIOS de GBA verificada (gba_bios.bin — 16 KB)',
+      defaultPath: defaultOut,
+      filters: [{ name: 'BIOS GBA (*.bin)', extensions: ['bin'] }],
+    });
+
+    if (saveRes.canceled || !saveRes.filePath) {
+      return { ok: true, canceled: true };
+    }
+
+    if (path.resolve(saveRes.filePath) === path.resolve(filePath)) {
+      throw new Error(
+        'Por seguridad, elige otro nombre o carpeta para no sobrescribir el volcado original.'
+      );
+    }
+
+    fs.writeFileSync(saveRes.filePath, biosBuffer);
+
+    return {
+      ok: true,
+      canceled: false,
+      outputPath: saveRes.filePath,
+      summary: analysis,
     };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };

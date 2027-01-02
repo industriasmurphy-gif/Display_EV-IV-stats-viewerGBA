@@ -109,7 +109,7 @@ bool report_writer_save_txt(
     }
 
     fprintf(fp, "============================================================\n");
-    fprintf(fp, "  MURPHY GAMES - GBA Flasher v2.3 | REPORTE DE DIAGNOSTICO\n");
+    fprintf(fp, "  MURPHY GAMES - GBA Flasher v2.4 | REPORTE DE DIAGNOSTICO\n");
     fprintf(fp, "============================================================\n");
     fprintf(fp, "Fecha y hora      : %s\n", date_human);
     fprintf(fp, "Ranura detectada  : %s\n", slot_name(rep->detected_slot));

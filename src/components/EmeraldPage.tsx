@@ -116,7 +116,7 @@ const EMERALD_COPY = {
     wallClockDesc:
       'Al iniciar partida y ajustar el reloj en Villa Raíz, precarga automáticamente la hora actual del RTC de tu consola o emulador en lugar de las 10:00 AM.',
     wallClockMissing: 'No disponible en esta ROM (no se localizó CB2_StartWallClock / RtcCalcLocalTime).',
-    trainerCardSidLabel: 'Mostrar ID Secreto en la Ficha de Entrenador',
+    trainerCardSidLabel: 'Mostrar ID Secreto en la Ficha de Entrenador (Beta)',
     trainerCardSidDesc:
       'Muestra ID SECRETO/ XXXXX (ES) o SECRET ID/ XXXXX (EN) justo debajo del N.º ID. con la fuente y color nativo de la ficha.',
     trainerCardSidMissing: 'No disponible en esta ROM (no se localizó PrintAllOnCardFront / SaveBlock2Ptr).',
@@ -208,7 +208,7 @@ const EMERALD_COPY = {
     wallClockDesc:
       'When starting a new game and setting the Littleroot bedroom clock, pre-loads your real console/emulator RTC time instead of 10:00 AM.',
     wallClockMissing: 'Unavailable in this ROM (CB2_StartWallClock / RtcCalcLocalTime not found).',
-    trainerCardSidLabel: 'Show Secret ID (SID) on Trainer Card',
+    trainerCardSidLabel: 'Show Secret ID (SID) on Trainer Card (Beta)',
     trainerCardSidDesc:
       'Displays SECRET ID/ XXXXX (EN) or ID SECRETO/ XXXXX (ES) right below IDNo. using the card’s native font and colors.',
     trainerCardSidMissing: 'Unavailable in this ROM (PrintAllOnCardFront / SaveBlock2Ptr not found).',

@@ -643,10 +643,52 @@ static bool amd_program_buffer(
     return ok;
 }
 
-bool slot2_flash_gba_file(
+bool slot2_erase_rom_sectors(
+    const Slot2CartInfo *info,
+    uint32_t erase_bytes,
+    Slot2ProgressFn progress_cb,
+    char *err_out,
+    int err_out_len
+) {
+    if (!info || !info->writable) {
+        snprintf(err_out, err_out_len, "Cartucho Slot-2 no escribible.");
+        return false;
+    }
+    if (erase_bytes == 0U || erase_bytes > info->total_size) {
+        erase_bytes = info->total_size;
+    }
+
+    slot2_init_bus();
+    slot2_reassert_bus(info);
+    uint32_t sec_size = info->sector_size > 0 ? info->sector_size : (128U * 1024U);
+    uint32_t num_sectors = (erase_bytes + sec_size - 1U) / sec_size;
+    if (num_sectors == 0U) num_sectors = 1U;
+
+    for (uint32_t s = 0; s < num_sectors; s++) {
+        uint32_t off = s * sec_size;
+        if (progress_cb && ((s & 1U) == 0U || s + 1U == num_sectors)) {
+            int pct = (int)(((s + 1U) * 100U) / num_sectors);
+            progress_cb(pct, "BORRANDO SECTORES ROM NOR...", off + sec_size, num_sectors * sec_size);
+        }
+        if (!slot2_erase_sector(info, off)) {
+            nor_reset_read(info->kind);
+            snprintf(err_out, err_out_len, "Error borrando sector 0x%06lX.", (unsigned long)off);
+            return false;
+        }
+    }
+
+    nor_reset_read(info->kind);
+    if (progress_cb) {
+        progress_cb(100, "SECTORES ROM BORRADOS OK!", num_sectors * sec_size, num_sectors * sec_size);
+    }
+    return true;
+}
+
+bool slot2_flash_gba_file_ex(
     const Slot2CartInfo *info,
     const char *file_path,
     uint32_t file_size,
+    bool skip_erase_step,
     Slot2ProgressFn progress_cb,
     char *err_out,
     int err_out_len
@@ -677,18 +719,20 @@ bool slot2_flash_gba_file(
                         info->write_buf_words >= 16U);
     uint32_t buf_words = use_amd_buf ? info->write_buf_words : 1U;
 
-    /* Step 1: Erase required NOR sectors (0% -> 15%) */
-    for (uint32_t s = 0; s < num_sectors; s++) {
-        uint32_t off = s * sec_size;
-        if (progress_cb) {
-            int pct = (int)((s * 15U) / num_sectors);
-            progress_cb(pct, "BORRANDO SECTORES NOR...", off, file_size);
-        }
-        if (!slot2_erase_sector(info, off)) {
-            fclose(fp);
-            nor_reset_read(info->kind);
-            snprintf(err_out, err_out_len, "Error borrando sector 0x%06lX.", (unsigned long)off);
-            return false;
+    /* Step 1: Erase required NOR sectors (0% -> 15%) unless caller already ran explicit pre-erase */
+    if (!skip_erase_step) {
+        for (uint32_t s = 0; s < num_sectors; s++) {
+            uint32_t off = s * sec_size;
+            if (progress_cb && ((s & 1U) == 0U || s + 1U == num_sectors)) {
+                int pct = (int)((s * 15U) / num_sectors);
+                progress_cb(pct, "BORRANDO SECTORES NOR...", off, file_size);
+            }
+            if (!slot2_erase_sector(info, off)) {
+                fclose(fp);
+                nor_reset_read(info->kind);
+                snprintf(err_out, err_out_len, "Error borrando sector 0x%06lX.", (unsigned long)off);
+                return false;
+            }
         }
     }
 
@@ -796,6 +840,17 @@ bool slot2_flash_gba_file(
         progress_cb(100, "GRABACION Y VERIFICACION OK!", file_size, file_size);
     }
     return true;
+}
+
+bool slot2_flash_gba_file(
+    const Slot2CartInfo *info,
+    const char *file_path,
+    uint32_t file_size,
+    Slot2ProgressFn progress_cb,
+    char *err_out,
+    int err_out_len
+) {
+    return slot2_flash_gba_file_ex(info, file_path, file_size, false, progress_cb, err_out, err_out_len);
 }
 
 uint32_t slot2_smart_backup_size(const Slot2CartInfo *info, uint32_t incoming_rom_size) {
@@ -1334,6 +1389,38 @@ bool slot2_backup_gba_flash(
     return true;
 }
 
+bool slot2_erase_gba_flash(
+    uint32_t flash_size,
+    Slot2ProgressFn progress_cb,
+    char *err_out,
+    int err_out_len
+) {
+    if (flash_size != 65536U && flash_size != 131072U) {
+        flash_size = 131072U;
+    }
+    slot2_init_bus();
+    slot2_apply_timing(0x000FU);
+    uint32_t total_sectors = flash_size >> 12;
+    for (uint32_t s = 0; s < total_sectors; s++) {
+        uint32_t abs_off = s << 12;
+        uint8_t bank = (uint8_t)(abs_off >> 16);
+        uint16_t bank_off = (uint16_t)(abs_off & 0xFFFFU);
+        slot2_apply_timing(0x000FU);
+        if (flash_size > 65536U) gba_flash_set_bank(bank);
+        if (!gba_flash_erase_4k(bank_off)) {
+            if (flash_size > 65536U) gba_flash_set_bank(0U);
+            snprintf(err_out, err_out_len, "Error borrando Flash @ 0x%05lX.", (unsigned long)abs_off);
+            return false;
+        }
+        if (progress_cb && (((s + 1U) & 3U) == 0U || s + 1U == total_sectors)) {
+            progress_cb((int)(((s + 1U) * 100U) / total_sectors),
+                        "BORRANDO SAVE GBA FLASH...", (s + 1U) << 12, flash_size);
+        }
+    }
+    if (flash_size > 65536U) gba_flash_set_bank(0U);
+    return true;
+}
+
 bool slot2_flash_gba_flash(
     uint32_t flash_size,
     const char *file_path,
@@ -1447,6 +1534,29 @@ bool slot2_backup_sram(const char *out_path, Slot2ProgressFn progress_cb, char *
         }
     }
     fclose(fp);
+    return true;
+}
+
+bool slot2_erase_sram(Slot2ProgressFn progress_cb, char *err_out, int err_out_len) {
+    slot2_init_bus();
+    slot2_reassert_bus(NULL);
+    volatile uint8_t *sram = GBA_SRAM_U8;
+    for (uint32_t off = 0; off < SRAM_SIZE_BYTES; off += 4096U) {
+        slot2_reassert_bus(NULL);
+        for (uint32_t i = 0; i < 4096U; i++) {
+            sram[off + i] = 0xFFU;
+        }
+        for (uint32_t i = 0; i < 4096U; i++) {
+            if (sram[off + i] != 0xFFU) {
+                snprintf(err_out, err_out_len, "Error borrando SRAM @ 0x%04lX.", (unsigned long)(off + i));
+                return false;
+            }
+        }
+        if (progress_cb && (((off + 4096U) & 0x3FFFU) == 0U)) {
+            progress_cb((int)(((off + 4096U) * 100U) / SRAM_SIZE_BYTES),
+                        "BORRANDO SAVE SRAM 64KB...", off + 4096U, SRAM_SIZE_BYTES);
+        }
+    }
     return true;
 }
 
@@ -1663,6 +1773,66 @@ bool slot1_nds_backup_save(
     return true;
 }
 
+bool slot1_nds_erase_save(
+    uint32_t save_size,
+    bool is_flash,
+    Slot2ProgressFn progress_cb,
+    char *err_out,
+    int err_out_len
+) {
+    if (save_size == 0U) {
+        snprintf(err_out, err_out_len, "Save NDS Slot-1 no detectado.");
+        return false;
+    }
+    bool addr24 = is_flash || (save_size > 65536U);
+    uint32_t page_sz = is_flash ? 256U : 32U;
+    uint8_t write_cmd = is_flash ? 0x0AU : 0x02U;
+    memset(s_io_buf, 0xFF, 4096U);
+
+    uint32_t done = 0;
+    while (done < save_size) {
+        uint32_t remain = save_size - done;
+        uint32_t chunk = remain > 4096U ? 4096U : remain;
+        nds_card_owner_arm9();
+        if (is_flash && (done & 0x0FFFU) == 0U) {
+            /* Fast 4 KB SPI Flash sector erase (0x20) first */
+            nds_spi_wren();
+            nds_spi_xfer(0x20U, true);
+            nds_spi_xfer((uint8_t)((done >> 16) & 0xFFU), true);
+            nds_spi_xfer((uint8_t)((done >> 8) & 0xFFU), true);
+            nds_spi_xfer((uint8_t)(done & 0xFFU), false);
+            nds_spi_deselect();
+            (void)nds_spi_wait_ready();
+        }
+        /* Ensure bytes are 0xFF across all SPI EEPROM & non-0x20 Flash chips */
+        for (uint32_t off = 0; off < chunk; off += page_sz) {
+            uint32_t plen = (chunk - off) > page_sz ? page_sz : (chunk - off);
+            uint32_t addr = done + off;
+            uint8_t check[32];
+            uint32_t clen = plen > 32U ? 32U : plen;
+            nds_spi_read_bytes(addr, check, clen, addr24);
+            bool already_ff = true;
+            for (uint32_t k = 0; k < clen; k++) {
+                if (check[k] != 0xFFU) {
+                    already_ff = false;
+                    break;
+                }
+            }
+            if (!already_ff) {
+                if (!nds_spi_write_page(addr, s_io_buf, plen, addr24, write_cmd)) {
+                    snprintf(err_out, err_out_len, "Timeout borrando SPI @ 0x%05lX.", (unsigned long)addr);
+                    return false;
+                }
+            }
+        }
+        done += chunk;
+        if (progress_cb && ((done & 0x3FFFU) == 0U || done >= save_size)) {
+            progress_cb((int)((done * 100U) / save_size), "BORRANDO SAVE NDS SLOT-1...", done, save_size);
+        }
+    }
+    return true;
+}
+
 bool slot1_nds_flash_save(
     uint32_t save_size,
     bool is_flash,
@@ -1741,6 +1911,144 @@ bool slot1_nds_flash_save(
     fclose(fp);
     if (progress_cb) {
         progress_cb(100, "SAVE NDS GRABADO Y VERIFICADO!", write_len, write_len);
+    }
+    return true;
+}
+
+#define NDS_ROMCTRL      (*(volatile uint32_t *)0x040001A4U)
+#define NDS_CARD_CMD     ((volatile uint8_t *)0x040001A8U)
+#define NDS_CARD_DATA_RD (*(volatile uint32_t *)0x04100010U)
+
+static void nds_rom_read_512(uint32_t addr, uint32_t flags, uint8_t cmd_byte, uint32_t *dst_words) {
+    nds_card_owner_arm9();
+    NDS_AUXSPICNT = 0x8000U;
+    NDS_CARD_CMD[0] = cmd_byte;
+    NDS_CARD_CMD[1] = (uint8_t)((addr >> 24) & 0xFFU);
+    NDS_CARD_CMD[2] = (uint8_t)((addr >> 16) & 0xFFU);
+    NDS_CARD_CMD[3] = (uint8_t)((addr >> 8) & 0xFFU);
+    NDS_CARD_CMD[4] = (uint8_t)(addr & 0xFFU);
+    NDS_CARD_CMD[5] = 0x00U;
+    NDS_CARD_CMD[6] = 0x00U;
+    NDS_CARD_CMD[7] = 0x00U;
+
+    /* 512-byte block transfer (page size = 1 << 24 = 0x01000000) */
+    uint32_t ctrl = (flags & 0x00FFFFFFU) | 0xA1000000U;
+    NDS_ROMCTRL = ctrl;
+    uint32_t wi = 0;
+    uint32_t timeout = 0x00200000U;
+    while ((NDS_ROMCTRL & 0x80000000U) && timeout > 0U) {
+        if (NDS_ROMCTRL & 0x00800000U) {
+            uint32_t w = NDS_CARD_DATA_RD;
+            if (wi < 128U) {
+                dst_words[wi++] = w;
+            }
+        }
+        timeout--;
+    }
+    while (wi < 128U) {
+        dst_words[wi++] = 0xFFFFFFFFU;
+    }
+}
+
+bool slot1_nds_dump_rom_to_file(
+    const char *out_path,
+    uint32_t dump_size,
+    Slot2ProgressFn progress_cb,
+    Slot2CancelFn cancel_cb,
+    bool *cancelled_out,
+    char *err_out,
+    int err_out_len
+) {
+    if (cancelled_out) *cancelled_out = false;
+    uint8_t hdr[512];
+    memset(hdr, 0, sizeof(hdr));
+    nds_card_owner_arm9();
+    cardReadHeader(hdr);
+
+    /* Extract normal read flags from NDS header offset 0x060 */
+    uint32_t rom_flags = (uint32_t)hdr[0x60] |
+                         ((uint32_t)hdr[0x61] << 8) |
+                         ((uint32_t)hdr[0x62] << 16) |
+                         ((uint32_t)hdr[0x63] << 24);
+    if (rom_flags == 0U || rom_flags == 0xFFFFFFFFU) {
+        rom_flags = 0x00586000U;
+    }
+
+    /* Use exact header used-ROM size (0x080) if valid, fallback to chip capacity */
+    uint32_t hdr_used = (uint32_t)hdr[0x80] |
+                        ((uint32_t)hdr[0x81] << 8) |
+                        ((uint32_t)hdr[0x82] << 16) |
+                        ((uint32_t)hdr[0x83] << 24);
+    if (dump_size == 0U) {
+        dump_size = (hdr_used >= 0x4000U && hdr_used <= 0x20000000U) ? hdr_used : (16U * 1024U * 1024U);
+    }
+
+    /* Probe page 0x8000 with 0xB7 to verify card is in unlocked main-data mode */
+    uint32_t probe_page[128];
+    nds_rom_read_512(0x8000U, rom_flags, 0xB7U, probe_page);
+    bool all_same = true;
+    for (int i = 1; i < 128; i++) {
+        if (probe_page[i] != probe_page[0]) {
+            all_same = false;
+            break;
+        }
+    }
+    if (all_same && (probe_page[0] == 0x00000000U || probe_page[0] == 0xFFFFFFFFU)) {
+        snprintf(err_out, err_out_len, "NDS cifrado KEY1: usa .SAV aqui o GM9i.");
+        return false;
+    }
+
+    FILE *fp = fopen(out_path, "wb");
+    if (!fp) {
+        snprintf(err_out, err_out_len, "No se pudo crear .nds en SD.");
+        return false;
+    }
+    setvbuf(fp, NULL, _IONBF, 0);
+
+    uint32_t done = 0;
+    if (progress_cb) {
+        progress_cb(0, "VOLCANDO ROM NDS SLOT-1...", 0, dump_size);
+    }
+
+    while (done < dump_size) {
+        if (cancel_cb && cancel_cb()) {
+            fclose(fp);
+            remove(out_path);
+            if (cancelled_out) *cancelled_out = true;
+            snprintf(err_out, err_out_len, "Cancelado por el usuario (B).");
+            return false;
+        }
+
+        uint32_t remain = dump_size - done;
+        uint32_t chunk = remain > sizeof(s_io_buf) ? sizeof(s_io_buf) : remain;
+        uint32_t aligned = (chunk + 511U) & ~511U;
+        if (aligned > sizeof(s_io_buf)) aligned = sizeof(s_io_buf);
+
+        for (uint32_t off = 0; off < aligned; off += 512U) {
+            uint32_t cur = done + off;
+            uint8_t cmd = (cur < 0x4000U) ? 0x00U : 0xB7U;
+            nds_rom_read_512(cur, rom_flags, cmd, (uint32_t *)(void *)(s_io_buf + off));
+        }
+        if (fwrite(s_io_buf, 1, chunk, fp) != chunk) {
+            fclose(fp);
+            remove(out_path);
+            snprintf(err_out, err_out_len, "Error escribiendo .nds en SD.");
+            return false;
+        }
+        done += chunk;
+        if ((done & 0xFFFFFU) == 0U) {
+            fflush(fp);
+        }
+        if (progress_cb && ((done & 0x3FFFFU) == 0U || done >= dump_size)) {
+            int pct = (int)(((uint64_t)done * 100U) / dump_size);
+            progress_cb(pct, "VOLCANDO ROM NDS SLOT-1...", done, dump_size);
+        }
+    }
+
+    fflush(fp);
+    fclose(fp);
+    if (progress_cb) {
+        progress_cb(100, "ROM NDS VOLCADA AL 100%!", dump_size, dump_size);
     }
     return true;
 }

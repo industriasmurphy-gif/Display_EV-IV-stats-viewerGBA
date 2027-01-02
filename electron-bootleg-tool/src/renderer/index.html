@@ -7,18 +7,18 @@
       content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:;"
     />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Murphy Games — GBA &amp; Bootleg Studio</title>
+    <title>Murphy Games — GBA &amp; Bootleg Studio v1.1.0</title>
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
     <div class="app-shell">
-      <!-- Barra lateral de navegacion (2 modulos principales) -->
+      <!-- Barra lateral de navegacion (3 modulos principales) -->
       <aside class="sidebar">
         <div class="brand">
           <div class="brand-badge">MG</div>
           <div class="brand-text">
             <h1>Murphy GBA Studio</h1>
-            <p>Original · Emulador · Bootleg</p>
+            <p>v1.1.0 BETA · Original · Bootleg</p>
           </div>
         </div>
 
@@ -38,12 +38,20 @@
               <small>Partidas 64 / 128 KB a NOR</small>
             </span>
           </button>
+
+          <button type="button" class="nav-item" data-tab="bios">
+            <span class="nav-num">03</span>
+            <span class="nav-copy">
+              <strong>Extractor BIOS GBA</strong>
+              <small>Genera gba_bios.bin (16 KB)</small>
+            </span>
+          </button>
         </nav>
 
         <div class="sidebar-footer">
           <div class="support-box">
-            <span class="support-title">10 ROMs Gen 3 soportadas</span>
-            <p>Rubi · Zafiro · Esmeralda · Rojo Fuego · Verde Hoja (ES / EN)</p>
+            <span class="support-title">Estado: Escritorio v1.1.0 (BETA)</span>
+            <p>Motores Gen 3 y Bootleg NOR v2.4 (Estables) · App PC y BIOS Extractor en pruebas.</p>
           </div>
           <div class="safety-note">
             Nunca sobrescribe tus archivos originales.
@@ -443,6 +451,83 @@
             <div id="m2-result-meta" class="result-meta"></div>
             <div id="m2-result-warnings" class="warnings-box hidden"></div>
             <pre id="m2-result-log" class="log-console"></pre>
+          </div>
+        </section>
+
+        <!-- ===============================================================
+             MODULO 3: EXTRACTOR DE BIOS GBA (gba_bios.bin — 16 KB)
+             =============================================================== -->
+        <section id="tab-bios" class="module-view">
+          <header class="module-header">
+            <div>
+              <h2>Modulo 3 · Extractor de BIOS GBA (gba_bios.bin) <span class="tag tag-cyan">BETA</span></h2>
+              <p>
+                Extrae y valida los 16 KB exactos (16,384 bytes) de tu BIOS GBA autentica desde el
+                volcado <code>.gba</code> (cartucho pirata sin pila) o <code>.sav</code> (SRAM / Flash)
+                generado por <code>gba-bios-dumper.gba v2.0</code> en tu Nintendo DS Lite o GBA.
+              </p>
+            </div>
+          </header>
+
+          <div class="card">
+            <div class="card-head">
+              <h3>1. Seleccionar volcado extraido de la consola (.gba o .sav)</h3>
+              <button type="button" id="btn-pick-bios-m3" class="btn btn-secondary">
+                Elegir archivo .gba / .sav
+              </button>
+            </div>
+
+            <div id="m3-source-path" class="path-bar empty">
+              Ningun archivo seleccionado todavia.
+            </div>
+
+            <div id="m3-diag-grid" class="diag-grid hidden">
+              <div class="diag-item">
+                <span class="diag-label">Origen detectado</span>
+                <strong id="m3-diag-source">—</strong>
+              </div>
+              <div class="diag-item">
+                <span class="diag-label">Consola identificada</span>
+                <strong id="m3-diag-console">—</strong>
+              </div>
+              <div class="diag-item">
+                <span class="diag-label">Estado de validacion</span>
+                <strong id="m3-diag-status">—</strong>
+              </div>
+              <div class="diag-item">
+                <span class="diag-label">CRC32 (16 KB)</span>
+                <strong id="m3-diag-crc">—</strong>
+              </div>
+              <div class="diag-item">
+                <span class="diag-label">Checksum SWI 0x0D</span>
+                <strong id="m3-diag-swi">—</strong>
+              </div>
+              <div class="diag-item">
+                <span class="diag-label">SHA-256</span>
+                <strong id="m3-diag-sha">—</strong>
+              </div>
+            </div>
+
+            <div id="m3-diag-alert" class="alert hidden"></div>
+          </div>
+
+          <div class="action-bar">
+            <button type="button" id="btn-extract-bios" class="btn btn-primary" disabled>
+              Extraer y Guardar gba_bios.bin (16 KB)...
+            </button>
+            <span id="m3-status-text" class="status-text">
+              Carga un volcado .gba (NOR sin pila) o .sav (SRAM/Flash) de gba-bios-dumper.
+            </span>
+          </div>
+
+          <div id="m3-result-card" class="card result-card hidden">
+            <div class="card-head">
+              <h3 id="m3-result-title">gba_bios.bin generado</h3>
+              <span id="m3-result-crc" class="tag tag-emerald">16,384 B</span>
+            </div>
+            <div id="m3-result-meta" class="result-meta"></div>
+            <div id="m3-result-warnings" class="warnings-box hidden"></div>
+            <pre id="m3-result-log" class="log-console"></pre>
           </div>
         </section>
       </main>

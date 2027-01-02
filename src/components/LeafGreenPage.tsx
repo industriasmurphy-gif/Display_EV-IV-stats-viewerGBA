@@ -162,7 +162,7 @@ const LG_COPY = {
     reusableRepelDesc:
       'Al terminarse cualquier repelente muestra un aviso corto para aplicar otro igual o el siguiente disponible en tu mochila.',
     reusableRepelMissing: 'No disponible en esta ROM (no se localizó UpdateRepelCounter).',
-    trainerCardSidLabel: 'Mostrar ID Secreto en la Ficha de Entrenador',
+    trainerCardSidLabel: 'Mostrar ID Secreto en la Ficha de Entrenador (Beta)',
     trainerCardSidDesc:
       'Muestra ID SECRETO/ XXXXX (ES) o SECRET ID/ XXXXX (EN) justo debajo del N.º ID. con la fuente y color nativo de la ficha.',
     trainerCardSidMissing: 'No disponible en esta ROM (no se localizó PrintAllOnCardFront / SaveBlock2Ptr).',
@@ -285,7 +285,7 @@ const LG_COPY = {
     reusableRepelDesc:
       'Shows a compact Yes/No warning when any Repel runs out to reuse the same kind or the next available in your Bag.',
     reusableRepelMissing: 'Unavailable in this ROM (UpdateRepelCounter was not found).',
-    trainerCardSidLabel: 'Show Secret ID (SID) on Trainer Card',
+    trainerCardSidLabel: 'Show Secret ID (SID) on Trainer Card (Beta)',
     trainerCardSidDesc:
       'Displays SECRET ID/ XXXXX (EN) or ID SECRETO/ XXXXX (ES) right below IDNo. using the card’s native font and colors.',
     trainerCardSidMissing: 'Unavailable in this ROM (PrintAllOnCardFront / SaveBlock2Ptr not found).',

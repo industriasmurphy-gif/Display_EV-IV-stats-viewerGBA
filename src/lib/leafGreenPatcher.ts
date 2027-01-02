@@ -2387,7 +2387,7 @@ export function buildLeafGreenPatch(
   a.label('StrVersionBadge');
   a.emitBytes(encodeGen3Str(isES ? 'VERSIÓN' : 'VERSION'));
   a.label('StrVersionStatus');
-  a.emitBytes(encodeGen3Str(isES ? 'ESTADO: BETA VER.: 2.3' : 'STATUS: BETA VER.: 2.3'));
+  a.emitBytes(encodeGen3Str(isES ? 'ESTADO: ESTABLE V2.4' : 'STATUS: STABLE V2.4'));
 
   a.label('StrColon');
   a.emitBytes(encodeGen3Str(':'));

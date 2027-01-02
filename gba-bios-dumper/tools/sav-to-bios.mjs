@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 /**
- * Conversor y validador PC: .sav (SRAM) o .gba (volcado Flash NOR sin pila) -> bios.bin (16 KB)
+ * Conversor y validador PC (v2.0):
+ *   .sav (SRAM / GBA Flash) o .gba (volcado Flash NOR sin pila) -> gba_bios.bin (16 KB exactos)
  *
  * Uso:
- *   node tools/sav-to-bios.mjs archivo.sav [salida_bios.bin]
- *   node tools/sav-to-bios.mjs volcado_cartucho.gba [salida_bios.bin]
+ *   node tools/sav-to-bios.mjs archivo.sav [gba_bios.bin]
+ *   node tools/sav-to-bios.mjs volcado_cartucho.gba [gba_bios.bin]
  */
 
 import fs from 'node:fs';
@@ -46,12 +47,12 @@ function fmtHex8(n) {
 function main() {
   const args = process.argv.slice(2);
   if (args.length < 1) {
-    console.error('Uso: node tools/sav-to-bios.mjs <archivo.sav | volcado.gba> [bios.bin]');
+    console.error('Uso: node tools/sav-to-bios.mjs <archivo.sav | volcado.gba> [gba_bios.bin]');
     process.exit(1);
   }
 
   const inputPath = path.resolve(args[0]);
-  const outputPath = path.resolve(args[1] || path.join(path.dirname(inputPath), 'bios.bin'));
+  const outputPath = path.resolve(args[1] || path.join(path.dirname(inputPath), 'gba_bios.bin'));
 
   if (!fs.existsSync(inputPath)) {
     console.error(`ERROR: No existe el archivo: ${inputPath}`);
@@ -67,7 +68,7 @@ function main() {
   let biosBuf = null;
   let sourceKind = '';
 
-  // 1. Detectar si es un volcado de cartucho Flash NOR sin pila (contiene cabecera "GBABIOSDUMP1")
+  // 1. Detectar cabecera firmada "GBABIOSDUMP1" (v1 o v2 — presente en volcados NOR .gba y en Flash/SRAM 64KB+)
   const magicOff = raw.indexOf(NOR_MAGIC);
   if (magicOff !== -1 && magicOff + 32 + BIOS_SIZE <= raw.length) {
     const version = raw.readUInt32LE(magicOff + 12);
@@ -75,33 +76,33 @@ function main() {
     const expectedCrc = raw.readUInt32LE(magicOff + 20);
     const expectedSum = raw.readUInt32LE(magicOff + 24);
 
-    if (version === 1 && size === BIOS_SIZE) {
+    if ((version === 1 || version === 2) && size === BIOS_SIZE) {
       const candidate = raw.subarray(magicOff + 32, magicOff + 32 + BIOS_SIZE);
       const actualCrc = computeCrc32(candidate);
       const actualSum = computeWordSum(candidate);
       if (actualCrc !== expectedCrc || actualSum !== expectedSum) {
         console.error(
-          `ERROR: Cabecera Flash NOR hallada en 0x${magicOff.toString(16).toUpperCase()}, ` +
+          `ERROR: Cabecera firmada GBABIOSDUMP1 v${version} hallada en 0x${magicOff.toString(16).toUpperCase()}, ` +
             `pero la integridad no coincide (CRC=${fmtHex8(actualCrc)} vs ${fmtHex8(expectedCrc)}).`
         );
         process.exit(1);
       }
       biosBuf = Buffer.from(candidate);
-      sourceKind = `Flash NOR sin pila (offset 0x${magicOff.toString(16).toUpperCase()})`;
+      sourceKind = `Bloque firmado GBABIOSDUMP1 v${version} (offset 0x${magicOff.toString(16).toUpperCase()})`;
     }
   }
 
-  // 2. Si no tiene cabecera NOR, tratar como archivo SRAM (.sav -> primeros 16,384 bytes)
+  // 2. Si no tiene cabecera firmada, tratar como archivo SRAM/Flash raw (.sav -> primeros 16,384 bytes)
   if (!biosBuf) {
     biosBuf = Buffer.from(raw.subarray(0, BIOS_SIZE));
-    sourceKind = 'SRAM (.sav, primeros 16,384 bytes)';
+    sourceKind = 'SRAM / Flash RAW (.sav, primeros 16,384 bytes)';
   }
 
   // Comprobar que no este vacio (todo 0x00 o todo 0xFF)
   const allZero = biosBuf.every((b) => b === 0x00);
   const allFF = biosBuf.every((b) => b === 0xff);
   if (allZero || allFF) {
-    console.error('ERROR: Los 16 KB extraidos estan vacios (todo 0x00 o 0xFF). La SRAM se borro o no se guardo.');
+    console.error('ERROR: Los 16 KB extraidos estan vacios (todo 0x00 o 0xFF). No se encontro ninguna BIOS guardada.');
     process.exit(1);
   }
 
@@ -113,7 +114,7 @@ function main() {
   fs.writeFileSync(outputPath, biosBuf);
 
   console.log('====================================================');
-  console.log('  GBA BIOS EXTRACTOR - RESULTADO');
+  console.log('  GBA BIOS EXTRACTOR v2.0 - RESULTADO');
   console.log('====================================================');
   console.log(`Origen  : ${sourceKind}`);
   console.log(`Salida  : ${outputPath} (${biosBuf.length} bytes)`);

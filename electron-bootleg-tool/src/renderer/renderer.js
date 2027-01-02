@@ -13,7 +13,7 @@
     return;
   }
 
-  // Estado local de ambos modulos
+  // Estado local de los 3 modulos
   const state = {
     m1RomPath: null,
     m1RomInfo: null,
@@ -21,6 +21,8 @@
     m2RomInfo: null,
     m2SavePath: null,
     m2SaveInfo: null,
+    m3SourcePath: null,
+    m3BiosInfo: null,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -32,6 +34,7 @@
   const views = {
     patcher: $('tab-patcher'),
     injector: $('tab-injector'),
+    bios: $('tab-bios'),
   };
 
   navItems.forEach((btn) => {
@@ -449,7 +452,121 @@
     $('m2-result-log').textContent = (s.logs || []).join('\n');
   });
 
+  /* ==========================================================================
+   * MODULO 3 — EXTRACTOR DE BIOS GBA (gba_bios.bin — 16 KB)
+   * ========================================================================== */
+  function updateM3ActionState() {
+    const btn = $('btn-extract-bios');
+    const status = $('m3-status-text');
+    if (!state.m3SourcePath || !state.m3BiosInfo) {
+      btn.disabled = true;
+      status.textContent =
+        'Carga un volcado .gba (NOR sin pila) o .sav (SRAM/Flash) de gba-bios-dumper.';
+      status.className = 'status-text';
+      return;
+    }
+    btn.disabled = false;
+    status.textContent = `BIOS lista para exportar como gba_bios.bin (${state.m3BiosInfo.crc32Hex}).`;
+    status.className = 'status-text ok';
+  }
+
+  $('btn-pick-bios-m3').addEventListener('click', async () => {
+    const picked = await api.openBiosSourceDialog();
+    if (!picked || picked.canceled || !picked.filePath) return;
+
+    $('m3-status-text').textContent = 'Analizando volcado de BIOS...';
+    $('m3-status-text').className = 'status-text';
+
+    const res = await api.analyzeBiosSource(picked.filePath);
+    if (!res.ok) {
+      $('m3-diag-alert').textContent = `Error: ${res.error}`;
+      $('m3-diag-alert').className = 'alert error';
+      $('m3-diag-grid').classList.add('hidden');
+      $('m3-result-card').classList.add('hidden');
+      state.m3SourcePath = null;
+      state.m3BiosInfo = null;
+      updateM3ActionState();
+      return;
+    }
+
+    const info = res.data;
+    state.m3SourcePath = info.filePath;
+    state.m3BiosInfo = info;
+
+    $('m3-source-path').textContent = info.filePath;
+    $('m3-source-path').classList.remove('empty');
+    $('m3-diag-grid').classList.remove('hidden');
+
+    $('m3-diag-source').textContent = info.sourceKind;
+    $('m3-diag-console').textContent = info.consoleDetected;
+    $('m3-diag-status').textContent = info.statusLabel;
+    $('m3-diag-crc').textContent = info.crc32Hex;
+    $('m3-diag-swi').textContent = info.wordSumHex;
+    $('m3-diag-sha').textContent = info.sha256;
+
+    const alertEl = $('m3-diag-alert');
+    if (info.warnings && info.warnings.length > 0) {
+      alertEl.textContent = info.warnings.join(' ');
+      alertEl.className = 'alert warn';
+    } else {
+      alertEl.className = 'alert hidden';
+    }
+
+    $('m3-result-card').classList.add('hidden');
+    updateM3ActionState();
+  });
+
+  $('btn-extract-bios').addEventListener('click', async () => {
+    if (!state.m3SourcePath) return;
+
+    const btn = $('btn-extract-bios');
+    const status = $('m3-status-text');
+    btn.disabled = true;
+    status.textContent = 'Extrayendo gba_bios.bin (16,384 bytes)...';
+    status.className = 'status-text';
+
+    const res = await api.extractAndSaveBios(state.m3SourcePath);
+    btn.disabled = false;
+
+    if (!res.ok) {
+      status.textContent = `Error: ${res.error}`;
+      status.className = 'status-text error';
+      return;
+    }
+
+    if (res.canceled) {
+      status.textContent = 'Guardado cancelado por el usuario.';
+      status.className = 'status-text';
+      return;
+    }
+
+    const s = res.summary;
+    status.textContent = 'gba_bios.bin (16 KB) guardado y verificado correctamente.';
+    status.className = 'status-text ok';
+
+    $('m3-result-card').classList.remove('hidden');
+    $('m3-result-title').textContent = `gba_bios.bin verificado · ${s.consoleDetected}`;
+    $('m3-result-crc').textContent = `CRC ${s.crc32Hex} · 16,384 B`;
+    $('m3-result-meta').textContent = `Guardado en: ${res.outputPath} | SWI 0x0D: ${s.wordSumHex}`;
+
+    const warnBox = $('m3-result-warnings');
+    if (s.warnings && s.warnings.length > 0) {
+      warnBox.innerHTML = '';
+      s.warnings.forEach((w) => {
+        const div = document.createElement('div');
+        div.textContent = `• ${w}`;
+        warnBox.appendChild(div);
+      });
+      warnBox.classList.remove('hidden');
+    } else {
+      warnBox.classList.add('hidden');
+    }
+
+    $('m3-result-log').textContent = (s.logs || []).join('\n');
+  });
+
   // Inicializar estado UI
   syncModeUi();
   updateM2ActionState();
+  updateM3ActionState();
 })();

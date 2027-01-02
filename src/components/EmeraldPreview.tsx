@@ -571,7 +571,7 @@ export const EmeraldPreview: React.FC<EmeraldPreviewProps> = ({
     // --- SECTION 3: BOTTOM TOTALS CARD (TOTALES / TOTALS) ---
     drawGoldTab(ctx, rx + 11, ry + 113, 51, 9);
     drawText(ctx, isES ? 'TOTALES' : 'TOTALS', rx + 16, ry + 114, '#FFFFFF', '#636163', 7);
-    drawText(ctx, 'BETA VER. 2.3', rx + 97, ry + 114, '#FFFFFF', '#636163', 6.5);
+    drawText(ctx, isES ? 'ESTABLE V2.4' : 'STABLE V2.4', rx + 97, ry + 114, '#FFFFFF', '#636163', 6.5);
 
     drawRoundedBox(ctx, rx + 6, ry + 122, 150, 21, '#CEDB7B');
     ctx.fillStyle = '#F7FBEF';

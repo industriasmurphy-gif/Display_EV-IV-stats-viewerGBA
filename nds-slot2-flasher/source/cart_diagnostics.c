@@ -738,15 +738,20 @@ void cart_diag_run(CartDiagReport *rep, DiagSlotPref pref, const Slot2CartInfo *
     } else if (pref == DIAG_SLOT_PREF_SLOT1) {
         run_slot1_nds_diag(rep);
     } else {
-        /* AUTO priority: Slot-2 GBA first, fallback to Slot-1 NDS */
-        run_slot2_gba_diag(rep, existing_s2);
-        if (!rep->cart_present) {
+        /* AUTO priority by console hardware:
+         * - DSi / DSi XL (no Slot-2): target Slot-1 NDS directly.
+         * - DS / DS Lite: target Slot-2 GBA ONLY (never detect R4 flashcart in Slot-1). */
+        if (isDSiMode()) {
             run_slot1_nds_diag(rep);
+        } else {
+            run_slot2_gba_diag(rep, existing_s2);
         }
     }
 
     if (!rep->cart_present) {
-        add_alert(rep, "SIN CARTUCHO: Inserta un cartucho GBA en Slot-2 o revisa contactos.");
+        add_alert(rep, isDSiMode()
+                           ? "SIN CARTUCHO: Inserta un cartucho Nintendo DS en Slot-1."
+                           : "SIN CARTUCHO: Inserta un cartucho GBA en Slot-2 (Slot-1 R4 ignorado).");
         snprintf(rep->advice_line1, sizeof(rep->advice_line1),
                  "Limpia los contactos del cartucho y re-escanea desde la pestana DIAG.");
         snprintf(rep->advice_line2, sizeof(rep->advice_line2),

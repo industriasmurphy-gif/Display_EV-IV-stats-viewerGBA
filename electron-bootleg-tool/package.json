@@ -1,7 +1,7 @@
 {
   "name": "murphy-gba-bootleg-studio",
-  "version": "1.0.0",
-  "description": "Murphy Games GBA Studio — Parcheador Gen 3 (Original/Emulador y Cartuchos Piratas Bootleg sin pila/RTC) e Inyector de partidas .sav/.dsv",
+  "version": "1.1.0",
+  "description": "Murphy Games GBA Studio v1.1 — Parcheador Gen 3 (Original/Emulador y Bootleg), Inyector .sav/.dsv y Extractor de BIOS GBA (gba_bios.bin)",
   "main": "main.js",
   "author": "Murphy Games",
   "license": "MIT",

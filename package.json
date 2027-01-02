@@ -2,7 +2,7 @@
   "name": "ruby-ev-workbench",
   "description": "Parcheador local EV-IV nativo para ROMs de Pokémon Ruby (AXVS / AXVE).",
   "private": true,
-  "version": "1.0.0",
+  "version": "2.4.0",
   "type": "module",
   "engines": {
     "node": ">=20.0.0"

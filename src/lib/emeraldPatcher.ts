@@ -2358,7 +2358,7 @@ export function patchEmeraldRom(
   a.label('StrTotEv');     a.emitBytes(encodeGen3Str('TOTAL EV:'));
   a.label('StrExitWord');      a.emitBytes(encodeGen3Str(isSpanish ? 'SALIR' : 'EXIT'));
   a.label('StrQmark');         a.emitBytes(encodeGen3Str('?'));
-  a.label('StrVersionStatus'); a.emitBytes(encodeGen3Str('BETA VER. 2.3'));
+  a.label('StrVersionStatus'); a.emitBytes(encodeGen3Str(isSpanish ? 'ESTABLE V2.4' : 'STABLE V2.4'));
 
   const evIvPayload = a.finalize();
   const promptSyncThumb = (a.getLabelAddr('PromptSyncHook') | 1) >>> 0;

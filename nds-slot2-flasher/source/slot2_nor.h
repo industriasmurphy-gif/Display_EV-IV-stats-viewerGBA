@@ -56,7 +56,25 @@ uint32_t slot2_smart_backup_size(const Slot2CartInfo *info, uint32_t incoming_ro
 /* Erase a single NOR sector at byte offset `byte_off` (must be sector-aligned) */
 bool slot2_erase_sector(const Slot2CartInfo *info, uint32_t byte_off);
 
+/* Erase internal NOR ROM sectors from 0x000000 up to `erase_bytes` (aligned to sector_size) */
+bool slot2_erase_rom_sectors(
+    const Slot2CartInfo *info,
+    uint32_t erase_bytes,
+    Slot2ProgressFn progress_cb,
+    char *err_out,
+    int err_out_len
+);
+
 /* Flash an entire .gba file from SD card onto Slot-2 NOR Flash with sector-by-sector verify */
+bool slot2_flash_gba_file_ex(
+    const Slot2CartInfo *info,
+    const char *file_path,
+    uint32_t file_size,
+    bool skip_erase_step,
+    Slot2ProgressFn progress_cb,
+    char *err_out,
+    int err_out_len
+);
 bool slot2_flash_gba_file(
     const Slot2CartInfo *info,
     const char *file_path,
@@ -120,10 +138,16 @@ bool slot2_flash_batteryless_save(
     int err_out_len
 );
 
-/* Backup / Inject dedicated GBA Flash 512K / 1M save chip (0x0A000000) */
+/* Backup / Erase / Inject dedicated GBA Flash 512K / 1M save chip (0x0A000000) */
 bool slot2_backup_gba_flash(
     uint32_t flash_size,
     const char *out_path,
+    Slot2ProgressFn progress_cb,
+    char *err_out,
+    int err_out_len
+);
+bool slot2_erase_gba_flash(
+    uint32_t flash_size,
     Slot2ProgressFn progress_cb,
     char *err_out,
     int err_out_len
@@ -137,8 +161,9 @@ bool slot2_flash_gba_flash(
     int err_out_len
 );
 
-/* Backup / Restore 64 KB Slot-2 SRAM (0x0A000000 on Nintendo DS) */
+/* Backup / Erase / Restore 64 KB Slot-2 SRAM (0x0A000000 on Nintendo DS) */
 bool slot2_backup_sram(const char *out_path, Slot2ProgressFn progress_cb, char *err_out, int err_out_len);
+bool slot2_erase_sram(Slot2ProgressFn progress_cb, char *err_out, int err_out_len);
 bool slot2_restore_sram(const char *in_path, Slot2ProgressFn progress_cb, char *err_out, int err_out_len);
 bool slot2_flash_sram_file(
     const char *in_path,
@@ -148,12 +173,19 @@ bool slot2_flash_sram_file(
     int err_out_len
 );
 
-/* Nintendo DS Slot-1 SPI Flash / EEPROM save detect, backup, and inject */
+/* Nintendo DS Slot-1 SPI Flash / EEPROM save detect, backup, erase, and inject + ROM dump */
 uint32_t slot1_nds_detect_save_size(bool *is_flash_out);
 bool slot1_nds_backup_save(
     uint32_t save_size,
     bool is_flash,
     const char *out_path,
+    Slot2ProgressFn progress_cb,
+    char *err_out,
+    int err_out_len
+);
+bool slot1_nds_erase_save(
+    uint32_t save_size,
+    bool is_flash,
     Slot2ProgressFn progress_cb,
     char *err_out,
     int err_out_len
@@ -164,6 +196,15 @@ bool slot1_nds_flash_save(
     const char *file_path,
     uint32_t payload_size,
     Slot2ProgressFn progress_cb,
+    char *err_out,
+    int err_out_len
+);
+bool slot1_nds_dump_rom_to_file(
+    const char *out_path,
+    uint32_t dump_size,
+    Slot2ProgressFn progress_cb,
+    Slot2CancelFn cancel_cb,
+    bool *cancelled_out,
     char *err_out,
     int err_out_len
 );

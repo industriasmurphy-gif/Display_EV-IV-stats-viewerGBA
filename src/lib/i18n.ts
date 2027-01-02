@@ -181,7 +181,7 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
     accordionOpenHint: 'Abierto',
     stepsBar: ['01. Subir ROM', '02. Parchear', '03. Descargar'],
     footerNote:
-      '100 % local en tu navegador · Regiones Hoenn y Kanto (GBA) · Usa siempre una ROM base limpia sin modificación',
+      'v2.4 Estable · 100 % local en tu navegador · Regiones Hoenn y Kanto (GBA) · Usa siempre una ROM base limpia sin modificación',
     scanningRom: (label) => `Analizando ROM ${label}...`,
     dropzoneTitle: (code) => `Coloca aquí tu ROM base limpia ${code} (.gba)`,
     dropzoneHint: (code) =>
@@ -203,7 +203,7 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
     autoRtcClockDesc:
       'Al abrir el reloj inicial ya muestra la hora y minutos exactos del emulador o consola (solo pulsas A para confirmar; si no hay RTC activo cae a las 10:00 AM).',
     autoRtcClockMissing: 'No disponible en esta ROM (no se localizó CB2_StartWallClock/RTC).',
-    trainerCardSidLabel: 'Mostrar ID Secreto en la Ficha de Entrenador',
+    trainerCardSidLabel: 'Mostrar ID Secreto en la Ficha de Entrenador (Beta)',
     trainerCardSidDesc:
       'Muestra ID SECRETO/ XXXXX (ES) o SECRET ID/ XXXXX (EN) justo debajo del N.º ID. con la misma fuente y color nativo de la ficha.',
     trainerCardSidMissing: 'No disponible en esta ROM (no se localizó la rutina de Ficha de Entrenador).',
@@ -341,65 +341,61 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
       },
     },
     guideModal: {
-      title: 'Guía paso a paso',
+      title: 'Guía paso a paso · v2.4',
       subtitle:
-        'Cómo parchear tu ROM base limpia sin modificación por región (Hoenn y Kanto) y usar la pantalla EV-IV, el ID Secreto (SID) en la Ficha, Repelentes reutilizables y el Reloj RTC en tu emulador.',
+        'Cómo parchear tu ROM base limpia (Hoenn y Kanto) para emulador, cartucho original o cartucho pirata sin pila (Batteryless NOR), además del estado Estable y Beta de cada módulo.',
       stepsHeading: 'Pasos para parchear',
       steps: [
         {
           num: '01',
           title: 'Elige tu región (Hoenn o Kanto), edición e idioma',
-          body: 'En Hoenn encontrarás Rubí (AXVS/AXVE), Zafiro (AXPS/AXPE) y Esmeralda (BPES/BPEE). En Kanto encontrarás Verde Hoja (BPGS/BPGE) y Rojo Fuego (BPRS/BPRE). Las 5 ediciones (10 ROMs) tienen parcheador nativo activo. Abre el acordeón de tu idioma: Español o Inglés.',
+          body: 'En Hoenn encontrarás Rubí (AXVS/AXVE), Zafiro (AXPS/AXPE) y Esmeralda (BPES/BPEE). En Kanto encontrarás Verde Hoja (BPGS/BPGE) y Rojo Fuego (BPRS/BPRE). Las 10 ROMs están en estado Estable (v2.4).',
         },
         {
           num: '02',
           title: 'Sube tu ROM base limpia sin modificación (.gba)',
-          body: 'Arrastra o selecciona una ROM base limpia sin modificación (16 MB). La herramienta comprueba automáticamente el código de juego y el CRC32 para evitar mezclar versiones.',
+          body: 'Arrastra o selecciona una ROM base limpia de 16 MB. La herramienta comprueba automáticamente el código de juego y el CRC32 para evitar mezclar versiones.',
         },
         {
           num: '03',
-          title: 'Verifica los símbolos, elige tus módulos y parchea',
-          body: 'Confirma que el escaneo marque LISTO (Rubí/Zafiro, Esmeralda o Kanto). Cada módulo es independiente: puedes activar o desactivar la pantalla EV-IV (con signos + en rojo y - en azul por Naturaleza), la censura de Huevos, los repelentes reutilizables Sí/No, el Reloj Auto-RTC (Hoenn completo) y el ID Secreto (SID) en la Ficha de Entrenador (todas las ROMs).',
+          title: 'Elige tus módulos (Estable vs Beta) y parchea',
+          body: 'Estables (verificados en hardware real/emulador): Pantalla EV-IV + Naturalezas rojo/azul, Censura de Huevos, Repelentes reutilizables Sí/No, Reloj Auto-RTC (Hoenn) y parcheo Batteryless NOR para cartuchos piratas. En Beta: ID Secreto (SID) en Ficha de Entrenador.',
         },
         {
           num: '04',
-          title: 'Descarga y juega en tu emulador',
-          body: 'Descarga la ROM parcheada (.gba) o el parche (.ips) y ábrela en My Boy!, mGBA, Pizza Boy, RetroArch o VBA-M. Conserva siempre una copia de tu ROM base limpia sin modificación.',
+          title: 'Descarga para Emulador / Original o Cartucho Pirata sin pila',
+          body: 'Usa el botón verde (.gba / .ips) para emuladores o cartuchos originales. Para cartuchos pirata sin pila (227E SWP, M29EW, Macronix, Intel 28F), usa el botón ámbar "Opción 2" y copia el .gba a /murphysync/ROM/ en tu R4 para grabarlo con murphy-gba-flasher.nds v2.4.',
         },
       ],
-      controlsHeading: 'Controles y funciones dentro del juego',
+      controlsHeading: 'Controles, funciones y ecosistema',
       controls: [
         {
           keyLabel: 'Página 2 + Botón A',
-          desc: 'En HABIL. POKÉMON (ES) o POKéMON SKILLS (EN) —con botón nativo [A] EV-IV junto a +PÁG. en Kanto o círculo rojo (A) EV-IV en Hoenn— pulsa A para ver EVs, IVs, Totales, signos + rojo (+10 %) / - azul (-10 %) por Naturaleza y Poder Oculto.',
+          desc: 'En HABIL. POKÉMON (ES) o POKéMON SKILLS (EN) pulsa A para ver EVs, IVs, Totales, signos + rojo (+10 %) / - azul (-10 %) por Naturaleza y Poder Oculto. (Estable v2.4)',
         },
         {
           keyLabel: 'Huevo + A',
-          desc: 'Pulsa A sobre cualquier Huevo en el resumen para ver cuántos pasos o ciclos exactos faltan para que eclosione.',
+          desc: 'Pulsa A sobre cualquier Huevo en el resumen para ver cuántos pasos o ciclos exactos faltan para que eclosione. (Estable v2.4)',
         },
         {
-          keyLabel: 'Arriba / Abajo',
-          desc: 'Dentro de la pantalla EV-IV (en Hoenn y Kanto), cambia al Pokémon o Huevo anterior/siguiente de tu equipo o PC sin salir del visor.',
+          keyLabel: 'Arriba / Abajo · A / B',
+          desc: 'Dentro de la pantalla EV-IV cambia al Pokémon o Huevo anterior/siguiente (Hoenn y Kanto) y pulsa A o B para volver al resumen normal en 1 frame. (Estable v2.4)',
         },
         {
-          keyLabel: 'Botón A o B',
-          desc: 'Cierra la pantalla EV-IV al instante y vuelve al resumen normal conservando todos los sprites, colores y bordes.',
+          keyLabel: 'Repelentes y Reloj RTC',
+          desc: 'Repelentes reutilizables Sí/No en las 10 ROMs y Reloj del cuarto Auto-RTC en Hoenn (con caída segura a 10:00 AM si no hay pila). (Estable v2.4)',
         },
         {
-          keyLabel: 'Ficha de Entrenador (SID)',
-          desc: 'Módulo opcional para las 5 ediciones (Hoenn y Kanto): muestra ID SECRETO/ XXXXX (ES) o SECRET ID/ XXXXX (EN) justo debajo del Nº ID usando la tipografía y colores nativos de la Ficha.',
+          keyLabel: 'Cartucho Pirata (NOR)',
+          desc: 'Opción 2: guardado Batteryless 128 KB en NOR (0x08FC0000 + respaldo atómico 0x08FA0000), No-RTC y soporte Spansion 227E SWP / M29EW / Macronix / Intel 28F. (Estable v2.4)',
         },
         {
-          keyLabel: 'Repelentes (opcional)',
-          desc: 'Si activaste la casilla al parchar, cuando se acabe un Repelente, Superrepel o Maxirrepel saldrá un aviso [!] con ventana Sí/No para aplicar otro igual o el siguiente disponible en la mochila.',
-        },
-        {
-          keyLabel: 'Reloj RTC (Hoenn)',
-          desc: 'Opción independiente en Rubí, Zafiro y Esmeralda: al iniciar partida y abrir el reloj del cuarto en Villa Raíz, las manecillas y AM/PM ya muestran la hora exacta del emulador o consola lista para confirmar con A (si el RTC está desactivado o sin pila, cae con seguridad a las 10:00 AM).',
+          keyLabel: 'Ficha SID · BIOS · App PC',
+          desc: 'En fase Beta: ID Secreto (SID) en Ficha de Entrenador, gba-bios-dumper.gba v2.0 (extracción de BIOS GBA 16 KB en DS Lite), Murphy GBA Studio v1.1.0 (PC) y soporte Slot-1 en DSi/DSi XL.',
         },
       ],
       privacyNote:
-        'Todo el proceso corre 100 % en tu navegador (PC o celular). Tu archivo .gba nunca se sube a ningún servidor. Puedes usar el botón Vista previa en la barra superior para ver cómo quedará cada juego antes de parchear.',
+        'Todo el proceso corre 100 % en tu navegador (PC o celular). Tu archivo .gba nunca se sube a ningún servidor. Conserva siempre una copia de tu ROM base limpia.',
       closeBtn: 'Entendido',
     },
     previewModal: {
@@ -435,7 +431,7 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
     accordionOpenHint: 'Open',
     stepsBar: ['01. Upload ROM', '02. Patch', '03. Download'],
     footerNote:
-      '100% local in your browser · Hoenn & Kanto Regions (GBA) · Always use a clean unmodified base ROM',
+      'v2.4 Stable · 100% local in your browser · Hoenn & Kanto Regions (GBA) · Always use a clean unmodified base ROM',
     scanningRom: (label) => `Analyzing ${label} ROM...`,
     dropzoneTitle: (code) => `Drop your clean unmodified base ${code} ROM here (.gba)`,
     dropzoneHint: (code) =>
@@ -457,7 +453,7 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
     autoRtcClockDesc:
       'Opens the starting wall clock pre-set to your emulator or console RTC hour & minutes (just press A to confirm; safely falls back to 10:00 AM if RTC is disabled).',
     autoRtcClockMissing: 'Unavailable in this ROM (CB2_StartWallClock/RTC was not found).',
-    trainerCardSidLabel: 'Show Secret ID (SID) on Trainer Card',
+    trainerCardSidLabel: 'Show Secret ID (SID) on Trainer Card (Beta)',
     trainerCardSidDesc:
       'Displays SECRET ID/ XXXXX (EN) or ID SECRETO/ XXXXX (ES) right below the Trainer ID using the card’s native font and colors.',
     trainerCardSidMissing: 'Unavailable in this ROM (Trainer Card print routine was not found).',
@@ -595,65 +591,61 @@ export const UI_COPY: Record<UiLang, UiCopy> = {
       },
     },
     guideModal: {
-      title: 'Step-by-Step Guide',
+      title: 'Step-by-Step Guide · v2.4',
       subtitle:
-        'How to patch your clean unmodified base ROM by region (Hoenn & Kanto) and use the EV-IV screen, Trainer Card Secret ID (SID), Reusable Repels, and Auto-RTC Wall Clock in your emulator.',
+        'How to patch your clean unmodified base ROM (Hoenn & Kanto) for emulators, original carts, or batteryless repro carts (NOR Flash), plus Stable vs Beta module status.',
       stepsHeading: 'How to patch',
       steps: [
         {
           num: '01',
           title: 'Choose your region (Hoenn or Kanto), edition & language',
-          body: 'Under Hoenn you have Ruby (AXVS/AXVE), Sapphire (AXPS/AXPE), and Emerald (BPES/BPEE). Under Kanto you have LeafGreen (BPGS/BPGE) and FireRed (BPRS/BPRE). All 5 editions (10 ROMs) have active native patchers. Open your language accordion: Spanish or English.',
+          body: 'Under Hoenn you have Ruby (AXVS/AXVE), Sapphire (AXPS/AXPE), and Emerald (BPES/BPEE). Under Kanto you have LeafGreen (BPGS/BPGE) and FireRed (BPRS/BPRE). All 10 ROMs are Stable (v2.4).',
         },
         {
           num: '02',
           title: 'Upload your clean unmodified base .gba ROM',
-          body: 'Drop or select a clean unmodified base ROM (16 MB). The app checks the internal Game Code and CRC32 automatically so versions never mix.',
+          body: 'Drop or select a clean unmodified 16 MB base ROM. The app checks the internal Game Code and CRC32 automatically so versions never mix.',
         },
         {
           num: '03',
-          title: 'Verify symbols, choose modules & patch',
-          body: 'Confirm the scan shows READY (Ruby/Sapphire, Emerald, or Kanto). Every module is independent: toggle the native EV-IV screen (with red + / blue - Nature indicators), Egg censoring, Reusable Yes/No Repels, Auto-RTC Wall Clock (all Hoenn games), and Trainer Card Secret ID (SID across all ROMs).',
+          title: 'Select modules (Stable vs Beta) & patch',
+          body: 'Stable (verified on real hardware/emulator): EV-IV screen + Nature colors, Egg censoring, Reusable Yes/No Repels, Auto-RTC Wall Clock (Hoenn), and Batteryless NOR repro patching. Beta: Trainer Card Secret ID (SID).',
         },
         {
           num: '04',
-          title: 'Download & play',
-          body: 'Download the patched .gba ROM or .ips patch and open it in My Boy!, mGBA, Pizza Boy, RetroArch, or VBA-M. Always keep a backup of your clean unmodified base ROM.',
+          title: 'Download for Emulator / Original or Batteryless Repro Cart',
+          body: 'Use the green button (.gba / .ips) for emulators or original carts. For batteryless bootleg carts (227E SWP, M29EW, Macronix, Intel 28F), use the amber "Option 2" button and copy the .gba into /murphysync/ROM/ on your R4 to flash with murphy-gba-flasher.nds v2.4.',
         },
       ],
-      controlsHeading: 'In-game controls & features',
+      controlsHeading: 'Controls, features & ecosystem',
       controls: [
         {
           keyLabel: 'Page 2 + A Button',
-          desc: 'On POKéMON SKILLS (EN) or HABIL. POKÉMON (ES) —with the native [A] EV-IV button next to +PAGE on Kanto or the red circle (A) EV-IV on Hoenn— press A for EVs, IVs, Totals, red + (+10%) / blue - (-10%) Nature signs, and Hidden Power.',
+          desc: 'On POKéMON SKILLS (EN) or HABIL. POKÉMON (ES) press A for EVs, IVs, Totals, red + (+10%) / blue - (-10%) Nature signs, and Hidden Power. (Stable v2.4)',
         },
         {
           keyLabel: 'Egg + A',
-          desc: 'Press A on any Egg in the Summary Screen to view its exact remaining Hatch Steps or Egg Cycles.',
+          desc: 'Press A on any Egg in the Summary Screen to view its exact remaining Hatch Steps or Egg Cycles. (Stable v2.4)',
         },
         {
-          keyLabel: 'D-Pad Up / Down',
-          desc: 'Inside the EV-IV screen (across Hoenn and Kanto), switch directly to the previous or next Pokémon or Egg in your party or PC without leaving.',
+          keyLabel: 'Up / Down · A / B',
+          desc: 'Switch directly to the previous or next Pokémon/Egg inside EV-IV (Hoenn & Kanto) and press A or B to return to the Summary Screen in 1 frame. (Stable v2.4)',
         },
         {
-          keyLabel: 'A or B Button',
-          desc: 'Instantly closes the EV-IV screen and returns to the standard Summary Screen with every sprite, color, and border intact.',
+          keyLabel: 'Repels & Auto-RTC Clock',
+          desc: 'Reusable Yes/No Repels across all 10 ROMs and Auto-RTC Wall Clock on Hoenn (safely falls back to 10:00 AM if RTC is dry/disabled). (Stable v2.4)',
         },
         {
-          keyLabel: 'Trainer Card (SID)',
-          desc: 'Optional module for all 5 editions (Hoenn & Kanto): displays SECRET ID/ XXXXX (EN) or ID SECRETO/ XXXXX (ES) right below Trainer ID using the card’s native font and colors.',
+          keyLabel: 'Batteryless Repro (NOR)',
+          desc: 'Option 2: 128 KB NOR Flash save (0x08FC0000 + atomic backup 0x08FA0000), No-RTC patch, and Spansion 227E SWP / M29EW / Macronix / Intel 28F support. (Stable v2.4)',
         },
         {
-          keyLabel: 'Repels (optional)',
-          desc: 'When enabled at patch time, any worn-off Repel, Super Repel, or Max Repel opens a compact [!] Yes/No prompt to immediately apply the same type or the next available in your Bag.',
-        },
-        {
-          keyLabel: 'Auto-RTC Clock (Hoenn)',
-          desc: 'Optional toggle for Ruby, Sapphire, and Emerald: when opening the starting bedroom wall clock in Littleroot Town, hands and AM/PM are pre-set to your emulator/console real time ready to confirm with A (safely falls back to 10:00 AM if RTC is disabled or the battery is dry).',
+          keyLabel: 'Card SID · BIOS · PC App',
+          desc: 'In Beta: Trainer Card Secret ID (SID), gba-bios-dumper.gba v2.0 (16 KB GBA BIOS dumper on DS Lite), Murphy GBA Studio v1.1.0 (desktop), and DSi/DSi XL Slot-1 support.',
         },
       ],
       privacyNote:
-        'Everything runs 100% locally in your browser (PC or mobile). Your .gba file is never uploaded to any server. Use the Preview button in the top bar anytime to see how each patched ROM looks beforehand.',
+        'Everything runs 100% locally in your browser (PC or mobile). Your .gba file is never uploaded to any server. Always keep a backup of your clean unmodified base ROM.',
       closeBtn: 'Got it',
     },
     previewModal: {

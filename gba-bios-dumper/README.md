@@ -1,93 +1,74 @@
-# GBA BIOS Dumper (`gba-bios-dumper.gba`) — Guía Completa Paso a Paso
+# GBA BIOS Dumper v2.0 (`gba-bios-dumper.gba`) — Guía Completa Paso a Paso
 
-Herramienta homebrew independiente en C + ensamblador ARM7TDMI para extraer los **16 KB exactos (`16,384 bytes`) de la BIOS auténtica de Game Boy Advance** desde una **GBA real** o una **Nintendo DS / DS Lite** (en modo GBA), compatible tanto con flashcarts como con **cartuchos pirata sin pila (*batteryless*)** como la placa **`AGB-E05-01` (`JS28F128M29EWL` / M29EW)**.
+> **Estado:** 🧪 **BETA (`v2.0`)** — Funcional con verificación `SWI 0x0D` + `CRC32` y soporte universal de guardado; pendiente de validación adicional en todos los modelos de cartuchos físicos.
 
----
-
-## ¿Qué hace `gba-bios-dumper.gba` en pantalla?
-
-1. **Selector de modo (`L` / `R` o Cruceta `IZQ` / `DER`):**
-   - **`SRAM 0x0E000000 (.sav)`**: para flashcarts GBA (EZ-Flash, SuperCard, EverDrive) o cartuchos con **FRAM / pila interna**.
-   - **`FLASH NOR (SIN PILA)`**: para **cartuchos pirata sin pila** (como `JS28F128M29EWL` / `M29EW`, Spansion, Macronix, SST o Intel `28F`). Borra y graba la BIOS directamente en el sector `0x08020000` de la propia memoria Flash NOR del cartucho ejecutándose desde **IWRAM**, de modo que **la BIOS NO se borra al apagar la consola**.
-2. **Pulsar `A` para iniciar:**
-   - **0% → 50%:** Extrae los `16,384 bytes` de la BIOS protegida mediante **`SWI 0x1F` (`MidiKey2Freq`)**.
-   - **Validación:** Compara la suma de 32 bits contra **`SWI 0x0D` (`BiosChecksum`)** (`0xBAAE187F` en GBA / `0xBAAE1880` en DS y DS Lite). Si no coincide, detiene el proceso y avisa en rojo.
-   - **50% → 100%:** Guarda en SRAM o Flash NOR y **verifica byte a byte** leyendo de vuelta, mostrando **`EXITO! GUARDADO AL 100%`** (verde) o el error exacto (rojo).
+Herramienta homebrew independiente en C + ensamblador ARM7TDMI para extraer los **16 KB exactos (`16,384 bytes`) de la BIOS auténtica de Game Boy Advance** desde una **Nintendo DS / DS Lite (en modo GBA nativo desde Slot-2)** o desde una **Game Boy Advance / SP / Micro**.
 
 ---
 
-## Proceso completo para sacar `bios.bin` en DS Lite + R4 + Cartucho Pirata sin pila
+## ¿Qué incluye la versión `v2.0`?
 
-> **Nota de hardware:** Al encender un juego en modo GBA desde el Slot-2, la Nintendo DS Lite desactiva físicamente el Slot-1 (R4). Por eso el proceso usa **`murphy-gba-flasher.nds`** (desde la R4) y **`gba-bios-dumper.gba`** (desde el Slot-2) en 6 pasos simples:
+1. **Interfaz clásica estilo Pokémon (Cruceta `Arriba/Abajo` + botón `A` / `B`):**
+   - **`GUARDAR BIOS`**: ejecuta el flujo completo mostrando estados claros en pantalla:
+     - `Leyendo BIOS (16 KB)...` (extracción segura mediante `SWI 0x1F MidiKey2Freq` y validación bit a bit contra `SWI 0x0D BiosChecksum`).
+     - `Detectando tipo guardado..` (auto-detección sin configuración manual).
+     - `Guardando BIOS en cartucho` (escritura y verificación byte a byte).
+     - **`!BIOS guardada con exito!`** + **`CRC32`**, consola detectada (`DS Lite` `0xBAAE1880` o `GBA` `0xBAAE187F`) y tipo de memoria utilizada.
+   - **`INFO / CHECKSUM`**: inspecciona sin escribir la BIOS y el hardware del cartucho, mostrando consola, `CRC32`, checksum `SWI 0x0D` y chip/protocolo detectado.
+2. **Detección automática de guardado (compatible con originales, flashcarts y piratas):**
+   - **Cartuchos originales / con chip GBA Flash (`512K` / `1M` en `0x0E000000`)**: Macronix, Sanyo, SST, Panasonic y Atmel (graba los 16 KB RAW en `0x0000` + copia firmada `GBABIOSDUMP1 v2` en `0x4000`).
+   - **Cartuchos pirata / repro sin pila (*Batteryless NOR Flash* en `0x08020000`)**: soporta **6 protocolos** incluyendo **Spansion S29GL / 227E D0/D1-swapped (`0xA9/0x56`)**, **`JS28F128M29EWL` / `M29EW` (`0x0AAA/0x0555` y `0x0AAA/0x0554`)**, AMD `0x0555/0x02AA`, SST `0x5555/0x2AAA` e Intel/Sharp `28F`, ejecutándose desde **IWRAM** con firma `GBABIOSDUMP1 v2` (si además hay SRAM presente, crea espejo automático).
+   - **Flashcarts / FRAM / SRAM (`0x0E000000`)**: grabación directa 8-bit verificada byte a byte.
 
-### Paso 1 — Descargar los 2 archivos desde GitHub Actions
+---
+
+## Flujo completo: obtener `gba_bios.bin` desde Nintendo DS Lite + R4 + Cartucho GBA
+
+> **Contexto de hardware:** Al arrancar un cartucho GBA en el Slot-2 de una Nintendo DS Lite, la consola desactiva físicamente el Slot-1 (R4) y entra en modo GBA nativo. Por eso `gba-bios-dumper.gba` guarda la BIOS dentro del propio cartucho GBA y luego la extraes con `murphy-gba-flasher.nds v2.4`.
+
+### Paso 1 — Descargar los binarios desde GitHub Actions
 1. Entra a tu repositorio en GitHub → pestaña **Actions**.
-2. Ejecuta/abre **`Build GBA BIOS Dumper (.gba)`** y descarga el artefacto **`gba-bios-dumper-rom`** (`gba-bios-dumper.gba`, exactamente `256 KB`).
-3. Ejecuta/abre **`Build Murphy Games Slot-2 GBA Flasher (.nds)`** y descarga el artefacto **`murphy-gba-flasher-nds`** (`murphy-gba-flasher.nds`).
-4. Copia **ambos archivos** (`murphy-gba-flasher.nds` y `gba-bios-dumper.gba`) a la microSD de tu **R4**.
+2. Descarga **`gba-bios-dumper.gba`** (`v2.0`, `256 KB`) desde **`Build GBA BIOS Dumper (.gba)`**.
+3. Descarga **`murphy-gba-flasher.nds`** (`v2.4`) desde **`Build Murphy Games Slot-2 GBA Flasher (.nds)`**.
+4. Copia `murphy-gba-flasher.nds` a tu R4 y `gba-bios-dumper.gba` dentro de **`/murphysync/ROM/`** en la microSD.
 
-### Paso 2 — Grabar `gba-bios-dumper.gba` en tu cartucho pirata Slot-2
-1. Inserta la **R4** en el Slot-1 y tu **cartucho pirata GBA** (`JS28F128M29EWL` / `AGB-E05-01` u otro NOR) en el Slot-2 de la **DS Lite**.
-2. Enciende la DS Lite, abre la R4 y ejecuta **`murphy-gba-flasher.nds`**.
-3. En la pantalla superior confirma que diga **`DETECTADO (GRABABLE)`** y muestre tu chip (`JS28F128M29EWL / M29EW`).
-4. En la pestaña **`GRABAR`**, selecciona **`gba-bios-dumper.gba`**, pulsa **`A`** y confirma con **`A`**. Tardará solo unos segundos porque pesa 256 KB.
-5. Cuando muestre **`EXITO! ROM GRABADA AL 100%`**, apaga la DS Lite.
+### Paso 2 — Grabar `gba-bios-dumper.gba` en tu cartucho Slot-2
+1. Inserta tu R4 (Slot-1) y tu cartucho pirata GBA (Slot-2) en la **DS Lite**.
+2. Abre **`murphy-gba-flasher.nds v2.4`** y en **Grabar** selecciona `/murphysync/ROM/gba-bios-dumper.gba`.
+3. Al llegar al 100%, reinicia o apaga la consola.
 
-### Paso 3 — Extraer la BIOS en modo GBA (sin perderla al apagar)
-1. Saca temporalmente la R4 (o entra al menú principal de la DS Lite y elige **Iniciar juego de Game Boy Advance**).
-2. Se abrirá la pantalla de **`GBA BIOS DUMPER`**.
-3. Pulsa **`L` / `R`** o **Cruceta `IZQ` / `DER`** hasta seleccionar **`FLASH NOR (SIN PILA)`**.
-   *(Solo deja `SRAM 0x0E000000 (.sav)` si tu cartucho tiene pila real o es una flashcart).*
-4. Pulsa **`A`** y espera a que muestre **`EXITO! GUARDADO AL 100%`** y **`SUM:BAAE1880 (DS/LITE)`** (o `BAAE187F` en GBA).
-5. Apaga la consola. La BIOS ya quedó grabada de forma permanente dentro del sector `0x08020000` del cartucho.
+### Paso 3 — Volcar la BIOS en modo GBA nativo
+1. Enciende la **DS Lite** en modo **Juego de Game Boy Advance (Slot-2)**.
+2. En la ventana estilo Pokémon de **`GBA BIOS DUMPER v2.0`**, selecciona **`GUARDAR BIOS`** y pulsa **`A`**.
+3. Espera los mensajes en pantalla hasta ver **`!BIOS guardada con exito!`** junto con tu **`CRC32`** y `(DS Lite)` o `(GBA)`.
+4. Apaga la consola. La BIOS queda guardada de forma segura en tu cartucho.
 
-### Paso 4 — Volcar el archivo a la microSD de tu R4
-1. Vuelve a insertar la **R4** en el Slot-1 (dejando el cartucho GBA en el Slot-2) y abre **`murphy-gba-flasher.nds`**.
-2. Cambia a la pestaña **`VOLCAR`** (con **`R`** o tocando la pestaña).
-3. Elige **`Volcar ROM 256 KB (BIOS Dumper)`** y pulsa **`A`**.
-   *(Si usaste modo SRAM en vez de Flash NOR, ve a la pestaña **`SAVES`** → **`Respaldar SRAM -> sd:/GBA_SAVES/`**).*
-4. Al llegar al **100%**, se habrá creado **`sd:/GBA_DUMPS/BIOS_DUMP_256K.gba`** en tu microSD.
+### Paso 4 — Extraer el volcado a la microSD de tu R4
+1. Vuelve a arrancar **`murphy-gba-flasher.nds v2.4`** desde la R4 (con el cartucho GBA en el Slot-2).
+2. Entra al módulo **Extraer**:
+   - Si tu cartucho es **pirata sin pila (NOR)**, extrae la **ROM `.gba`** a `/murphysync/DUMPS/`.
+   - Si usaste **SRAM / FRAM / GBA Flash**, extrae el **Save `.sav`** a `/murphysync/SAVES/`.
 
-### Paso 5 — Convertir el volcado a `bios.bin` en tu PC
-1. Conecta la microSD de tu R4 a tu PC.
-2. Ejecuta el conversor incluido (no requiere instalar paquetes de npm, solo Node.js):
-```bash
-node gba-bios-dumper/tools/sav-to-bios.mjs ruta/a/BIOS_DUMP_256K.gba bios.bin
-# (Si usaste modo SRAM .sav, pasa el .sav en su lugar — el script lo detecta automáticamente)
-```
-3. El script verificará automáticamente la cabecera `"GBABIOSDUMP1"`, el **CRC32**, el **checksum `0xBAAE1880` / `0xBAAE187F`** y el **SHA-256 oficial de Nintendo**, generando el archivo **`bios.bin`** exacto de **`16,384 bytes`**.
+### Paso 5 — Generar `gba_bios.bin` (16 KB) en tu PC
+Tienes dos formas oficiales de extraer y verificar `gba_bios.bin`:
 
-### Paso 6 — Instalar `bios.bin` en la R4 (TWiLight Menu++ / GBARunner2)
-1. Copia **`bios.bin`** en `/_gba/bios.bin` (o en la raíz `/bios.bin`) de la microSD de tu R4.
-2. Ya puedes volver a grabar tu ROM de Pokémon parcheada (*Opción 2: Cartucho pirata sin pila*) en ese mismo cartucho Slot-2 usando **`murphy-gba-flasher.nds`**!
+- **Opción A — Con interfaz gráfica (Murphy GBA Studio `v1.1.0`):**
+  Abre `electron-bootleg-tool` → **Módulo 03 · Extractor BIOS GBA**, selecciona tu `.gba` o `.sav` y pulsa **Extraer y Guardar `gba_bios.bin` (16 KB)**.
+- **Opción B — Desde consola (solo Node.js, sin instalar nada):**
+  ```bash
+  node gba-bios-dumper/tools/sav-to-bios.mjs ruta/al/volcado.gba gba_bios.bin
+  # También acepta directamente un archivo .sav
+  ```
+
+Ambas herramientas validan automáticamente la cabecera **`GBABIOSDUMP1`**, el **`CRC32`**, el checksum **`SWI 0x0D` (`0xBAAE1880` / `0xBAAE187F`)** y el **SHA-256 oficial de Nintendo**, generando el archivo exacto **`gba_bios.bin`** de **`16,384 bytes`**.
 
 ---
 
-## Compilar `gba-bios-dumper.gba` manualmente en PC (opcional)
+## Compilar `gba-bios-dumper.gba` localmente (opcional)
 
-Solo necesitas **`arm-none-eabi-gcc`** y **Python 3**:
+Requiere `arm-none-eabi-gcc` y `python3`:
 
-### Linux (Ubuntu / Debian)
 ```bash
-sudo apt update && sudo apt install -y gcc-arm-none-eabi binutils-arm-none-eabi make python3
 cd gba-bios-dumper
-make
-```
-
-### macOS (Homebrew)
-```bash
-brew install --cask gcc-arm-embedded
-cd gba-bios-dumper
-make
-```
-
-### Windows (PowerShell / MSYS2 con Arm GNU Toolchain y Python 3 en `PATH`)
-```powershell
-cd gba-bios-dumper
-arm-none-eabi-as -mcpu=arm7tdmi -mthumb-interwork src/crt0.s -o build_crt0.o
-arm-none-eabi-gcc -mcpu=arm7tdmi -mthumb -mthumb-interwork -O2 -Wall -Wextra -Werror -ffreestanding -fno-builtin -c src/main.c -o build_main.o
-arm-none-eabi-gcc -mcpu=arm7tdmi -marm -mthumb-interwork -O2 -Wall -Wextra -Werror -ffreestanding -fno-builtin -mlong-calls -c src/nor_flash.c -o build_nor.o
-arm-none-eabi-gcc -mcpu=arm7tdmi -mthumb-interwork -nostartfiles -T gba.ld -Wl,--gc-sections build_crt0.o build_main.o build_nor.o -lgcc -o gba-bios-dumper.elf
-arm-none-eabi-objcopy -O binary gba-bios-dumper.elf gba-bios-dumper.gba
-python tools/fix_gba_header.py gba-bios-dumper.gba
+make clean && make
 ```

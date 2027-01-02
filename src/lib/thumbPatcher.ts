@@ -2606,7 +2606,10 @@ function buildPatchedRubyBinary(
   asm.addData('str_TOT_IV', encodeGen3(profile.totalIvLabel));
   asm.addData('str_EXIT_WORD', encodeGen3(profile.exitWord));
   asm.addData('str_QMARK', encodeGen3('?'));
-  asm.addData('str_VERSION_STATUS', encodeGen3('BETA VER. 2.3'));
+  asm.addData(
+    'str_VERSION_STATUS',
+    encodeGen3(profile.exitWord === 'SALIR' ? 'ESTABLE V2.4' : 'STABLE V2.4')
+  );
 
   profile.statLabels.forEach((lbl, idx) => {
     asm.addData(`str_stat_${idx}`, encodeGen3(lbl));
