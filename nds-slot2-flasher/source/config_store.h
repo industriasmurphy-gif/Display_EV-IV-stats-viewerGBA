@@ -13,7 +13,7 @@ typedef enum {
 } AppLang;
 
 /*
- * Configuration stored strictly inside <root>murphiesync/config.txt using
+ * Configuration stored strictly inside <root>murphysync/config.txt using
  * dedicated GF_* keys so Save Sync keys (SERVER_IP, SERVER_PORT, PIN,
  * WIFI_SSID, WIFI_WEP, DEST_DIR, SINGLE_SCREEN_MODE, COLORBLIND, LANG)
  * are preserved verbatim and NEVER overwritten.

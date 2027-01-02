@@ -48,43 +48,25 @@ def rgb_to_nds15(r: int, g: int, b: int) -> int:
     return 0x8000 | ((r >> 3) & 0x1F) | (((g >> 3) & 0x1F) << 5) | (((b >> 3) & 0x1F) << 10)
 
 
-def extract_rounded_emblem_rgba(emblem_path: str) -> tuple[int, int, bytearray]:
+def extract_classic_gamepad_gf_rgba(sheet_rgb: bytes, sw: int) -> tuple[int, int, bytearray]:
     """
-    Extracts the dark obsidian rounded-square Murphy Games emblem from its white
-    background with ZERO white halo or outer drop-shadow bleed.
-    Automatically detects the outer dark bezel bounds and applies an exact
-    signed-distance rounded-rectangle alpha mask inset by 6 px.
+    Extracts the classic Murphy Games dark rounded-square glowing-green gamepad icon
+    from the official 2304x1728 asset sheet and replaces the 'MG' letters under the
+    controller with crisp neon-green outlined 'GF' (GBA Flasher) matching the exact
+    pixel style and color ramp.
     """
-    w, h, rgb = load_image_rgb(emblem_path)
+    # Centered bounding box of the rounded-square NDS icon tile on the 2304x1728 sheet
+    x0, y0, x1, y1 = 1913, 476, 2093, 656
+    rw, rh = x1 - x0, y1 - y0
+    rgba = bytearray(rw * rh * 4)
 
-    def luma(x: int, y: int) -> float:
-        o = (y * w + x) * 3
-        return 0.299 * rgb[o] + 0.587 * rgb[o + 1] + 0.114 * rgb[o + 2]
-
-    left = next(x for x in range(w) if luma(x, h // 2) < 55)
-    right = next(x for x in range(w - 1, -1, -1) if luma(x, h // 2) < 55)
-    top = next(y for y in range(h) if luma(w // 2, y) < 55)
-    bot = next(y for y in range(h - 1, -1, -1) if luma(w // 2, y) < 55)
-
-    diag_hit = next(d for d in range(min(w, h) // 3) if luma(left + d, top + d) < 55)
-    raw_radius = diag_hit / (1.0 - 0.70710678)
-
-    # Inset slightly inside the outer black rim so 0% white background/shadow remains
-    inset = max(4, int(round(min(right - left, bot - top) * 0.004)))
-    x0 = left + inset
-    y0 = top + inset
-    x1 = right - inset
-    y1 = bot - inset
-    rw = x1 - x0 + 1
-    rh = y1 - y0 + 1
-    radius = max(16.0, raw_radius - inset)
-
+    # Rounded-rectangle signed-distance mask matching the dark tile border (zero outer bg)
+    radius = 26.0
     cx = (rw - 1) * 0.5
     cy = (rh - 1) * 0.5
-    hx = rw * 0.5 - radius
-    hy = rh * 0.5 - radius
+    hx = rw * 0.5 - radius - 2.0
+    hy = rh * 0.5 - radius - 2.0
 
-    rgba = bytearray(rw * rh * 4)
     for ly in range(rh):
         sy = y0 + ly
         dy = abs(ly - cy) - hy
@@ -95,22 +77,127 @@ def extract_rounded_emblem_rgba(emblem_path: str) -> tuple[int, int, bytearray]:
             dx_pos = dx if dx > 0.0 else 0.0
             sd = math.hypot(dx_pos, dy_pos) + min(max(dx, dy), 0.0) - radius
 
-            sp = (sy * w + sx) * 3
+            sp = (sy * sw + sx) * 3
             dp = (ly * rw + lx) * 4
-            r, g, b = rgb[sp], rgb[sp + 1], rgb[sp + 2]
+            r, g, b = sheet_rgb[sp], sheet_rgb[sp + 1], sheet_rgb[sp + 2]
 
             if sd > 0.5:
                 alpha = 0
             elif sd < -1.5:
                 alpha = 255
             else:
-                alpha = int(round(255.0 * (0.5 - sd) / 2.0))
-                alpha = max(0, min(255, alpha))
+                alpha = max(0, min(255, int(round(255.0 * (0.5 - sd) / 2.0))))
 
             rgba[dp + 0] = r
             rgba[dp + 1] = g
             rgba[dp + 2] = b
             rgba[dp + 3] = alpha
+
+    # Cleanly erase ONLY the original 'MG' letters under the controller (y=114..164, x=48..134)
+    # using the exact dark tile interior color sampled from the lower background (~16, 20, 32)
+    for ly in range(114, 165):
+        for lx in range(44, 138):
+            dp = (ly * rw + lx) * 4
+            if rgba[dp + 3] == 0:
+                continue
+            r, g, b = rgba[dp + 0], rgba[dp + 1], rgba[dp + 2]
+            # Erase bright green MG text + dark outline + inner MG halo while leaving controller grips intact
+            if ly >= 122 or (g > r + 15 and g > 65) or (lx >= 52 and lx <= 128 and ly >= 114):
+                rgba[dp + 0] = 17
+                rgba[dp + 1] = 21
+                rgba[dp + 2] = 33
+
+    # Draw crisp bold pixel-art 'GF' (2 glyphs, 7x9 grid each, scale=5 -> 35x45 per glyph)
+    # Centered cleanly under the gamepad at y=118..163
+    glyph_g = [
+        ".#####.",
+        "#######",
+        "##...##",
+        "##.....",
+        "##..###",
+        "##..###",
+        "##...##",
+        "#######",
+        ".#####.",
+    ]
+    glyph_f = [
+        "#######",
+        "#######",
+        "##.....",
+        "######.",
+        "######.",
+        "##.....",
+        "##.....",
+        "##.....",
+        "##.....",
+    ]
+    scale = 5
+    gw = 7 * scale
+    gh = 9 * scale
+    gap = 10
+    total_w = gw * 2 + gap
+    start_x = (rw - total_w) // 2
+    start_y = 117
+
+    fg = bytearray(rw * rh)
+    for gi, glyph in enumerate((glyph_g, glyph_f)):
+        gx0 = start_x + gi * (gw + gap)
+        for row_i, row_str in enumerate(glyph):
+            for col_i, ch in enumerate(row_str):
+                if ch != "#":
+                    continue
+                for dy in range(scale):
+                    for dx in range(scale):
+                        px = gx0 + col_i * scale + dx
+                        py = start_y + row_i * scale + dy
+                        if 0 <= px < rw and 0 <= py < rh:
+                            fg[py * rw + px] = 1
+
+    # Soft outer neon-green glow + crisp black outline + bright neon-green gradient fill
+    for ly in range(start_y - 6, start_y + gh + 6):
+        if ly < 0 or ly >= rh:
+            continue
+        for lx in range(start_x - 6, start_x + total_w + 6):
+            if lx < 0 or lx >= rw:
+                continue
+            dp = (ly * rw + lx) * 4
+            if rgba[dp + 3] == 0:
+                continue
+            if fg[ly * rw + lx]:
+                gy = (ly - start_y) / max(1, gh - 1)
+                if gy < 0.28:
+                    r, g, b = 152, 255, 118
+                elif gy < 0.68:
+                    r, g, b = 56, 232, 92
+                else:
+                    r, g, b = 28, 178, 72
+                rgba[dp + 0] = r
+                rgba[dp + 1] = g
+                rgba[dp + 2] = b
+                continue
+
+            min_d2 = 999
+            for oy in range(-6, 7):
+                ny = ly + oy
+                if ny < 0 or ny >= rh:
+                    continue
+                row_off = ny * rw
+                for ox in range(-6, 7):
+                    nx = lx + ox
+                    if nx < 0 or nx >= rw:
+                        continue
+                    if fg[row_off + nx]:
+                        d2 = ox * ox + oy * oy
+                        if d2 < min_d2:
+                            min_d2 = d2
+            if min_d2 <= 13:  # ~3.6px crisp black outline
+                rgba[dp + 0] = 8
+                rgba[dp + 1] = 13
+                rgba[dp + 2] = 19
+            elif min_d2 <= 32:  # subtle neon green halo
+                rgba[dp + 0] = min(255, rgba[dp + 0] + 10)
+                rgba[dp + 1] = min(255, rgba[dp + 1] + 50)
+                rgba[dp + 2] = min(255, rgba[dp + 2] + 16)
 
     return rw, rh, rgba
 
@@ -610,18 +697,29 @@ def generate_obsidian_tab_icons() -> list[tuple[str, int, int, list[int]]]:
 
 
 def main() -> None:
-    if len(sys.argv) < 5:
-        print(f"Usage: {sys.argv[0]} <emblem.jpg> <asset_sheet.jpg> <out_mg_assets.h> <out_icon.bmp> [out_icon_png]")
-        sys.exit(1)
-
-    emblem_path, sheet_path, out_hdr, out_bmp = sys.argv[1:5]
-    out_png = sys.argv[5] if len(sys.argv) >= 6 else None
+    repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+    if len(sys.argv) >= 5:
+        sheet_path = sys.argv[2]
+        out_hdr, out_bmp = sys.argv[3:5]
+        out_png = sys.argv[5] if len(sys.argv) >= 6 else None
+    elif len(sys.argv) >= 4:
+        sheet_path, out_hdr, out_bmp = sys.argv[1:4]
+        out_png = sys.argv[4] if len(sys.argv) >= 5 else None
+    else:
+        sheet_path = os.path.join(repo_root, "public", "assets", "aistudio", "1798694834772_be9a99df.jpg")
+        out_hdr = os.path.join(repo_root, "nds-slot2-flasher", "source", "mg_assets.h")
+        out_bmp = os.path.join(repo_root, "nds-slot2-flasher", "icon.bmp")
+        out_png = os.path.join(repo_root, "nds-slot2-flasher", "icon_transparent.png")
 
     os.makedirs(os.path.dirname(out_hdr), exist_ok=True)
     os.makedirs(os.path.dirname(out_bmp), exist_ok=True)
 
-    # 1. Process brand-new Murphy Games hybrid-controller emblem (ZERO white background!)
-    emb_w, emb_h, emb_rgba = extract_rounded_emblem_rgba(emblem_path)
+    # 1. Load official 2304x1728 Murphy Games UI Asset Sheet
+    sw, sh, sheet_rgb = load_image_rgb(sheet_path)
+    assert sw == 2304 and sh == 1728, f"Expected 2304x1728 sheet, got {sw}x{sh}"
+
+    # 2. Classic glowing-green gamepad icon with crisp neon-green 'GF' (GBA Flasher) badge
+    emb_w, emb_h, emb_rgba = extract_classic_gamepad_gf_rgba(sheet_rgb, sw)
     icon32_rgba = resize_rgba_preserve_aspect(emb_rgba, emb_w, emb_h, 32, 32, stretch=False)
     write_nds_icon_bmp(icon32_rgba, out_bmp)
 
@@ -631,10 +729,6 @@ def main() -> None:
 
     app_icon24_rgba = resize_rgba_preserve_aspect(emb_rgba, emb_w, emb_h, 24, 24, stretch=False)
     app_icon24_px = rgba_to_nds_sprite(app_icon24_rgba, 24, 24, alpha_cut=135)
-
-    # 2. Extract physical DS buttons, standalone clean MURPHY GAMES banner, & mini UI icons from official sheet
-    sw, sh, sheet_rgb = load_image_rgb(sheet_path)
-    assert sw == 2304 and sh == 1728, f"Expected 2304x1728 sheet, got {sw}x{sh}"
 
     logo_w, logo_h, logo_rgba = extract_region_rgba(
         sheet_rgb, sw, 756, 434, 1716, 600, (40, 41, 71), 30, keep_interior=False, circle_mask=None, trim_to_fg=True
@@ -680,7 +774,7 @@ def main() -> None:
         "",
         "#include <stdint.h>",
         "",
-        "/* Auto-generated Murphy Games v2.1b NDS ARGB1555 sprites (0x0000 = transparent) */",
+        "/* Auto-generated Murphy Games GBA Flasher v2.2 NDS ARGB1555 sprites (0x0000 = transparent) */",
         "",
     ]
 

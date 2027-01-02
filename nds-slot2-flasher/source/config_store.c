@@ -7,7 +7,7 @@
 #define MAX_CFG_LINES    128
 #define MAX_CFG_LINE_LEN 300
 
-/* Exclusive keys inside <root>murphiesync/config.txt */
+/* Exclusive keys inside <root>murphysync/config.txt */
 #define KEY_GF_SAVE_DIR    "GF_SAVE_DIR="
 #define KEY_GF_DUMP_DIR    "GF_DUMP_DIR="
 #define KEY_GF_ROM_DIR     "GF_ROM_DIR="
@@ -147,7 +147,7 @@ bool cfg_save_shared_config(const FlasherConfig *cfg, const char *sd_root) {
         fclose(in);
     }
 
-    /* Enforce /murphiesync/ on all paths before writing */
+    /* Enforce /murphysync/ on all paths before writing */
     char save_dir[CFG_PATH_MAX], dump_dir[CFG_PATH_MAX], rom_dir[CFG_PATH_MAX], diag_dir[CFG_PATH_MAX];
     snprintf(save_dir, sizeof(save_dir), "%s", cfg->save_dir);
     snprintf(dump_dir, sizeof(dump_dir), "%s", cfg->dump_dir);

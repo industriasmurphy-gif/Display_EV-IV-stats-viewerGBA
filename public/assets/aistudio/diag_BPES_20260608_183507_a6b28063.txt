@@ -1,0 +1,55 @@
+============================================================
+  MURPHY GAMES - Save Sync v2.1b | REPORTE DE DIAGNOSTICO
+============================================================
+Fecha y hora      : 2026-06-08 18:35:07
+Ranura detectada  : Slot-2 (Game Boy Advance)
+Cartucho presente : SI
+Archivo guardado  : /murphiesync/diag/diag_BPES_20260608_183507.txt
+
+[1] CABECERA DEL CARTUCHO
+------------------------------------------------------------
+Titulo interno    : POKEMON EMER
+Game ID / Codigo  : BPES
+Codigo fabricante : 01
+Version / Rev     : v1.0
+Logo Nintendo     : INVALIDO / ALTERADO
+Byte fijo 0xB2    : 0x96 (OK)
+Checksum cabecera : Guardado=0x64 | Calculado=0x64 (VALIDO)
+
+[2] MEMORIA ROM Y HARDWARE DE FLASH
+------------------------------------------------------------
+Tipo de ROM       : NOR Regrabable (Spansion S29GL 227E S)
+Tamano estimado   : 16 MB (16777216 bytes)
+Slot-2 grabable   : SI (NOR Flash Repro)
+Chip NOR detectado: Spansion S29GL 227E SWP
+JEDEC ID NOR      : 0002:227D (Ext 2222/2202) CFI=NO
+Capacidad NOR/Sec : 32 MB | Sector 128 KB | EXMEM=0xE800
+
+[3] MEMORIA DE GUARDADO (CHIP DEDICADO VS. GUARDADO EN ROM)
+------------------------------------------------------------
+Firma SDK en ROM  : FLASH1M_V103
+Chip detectado    : SRAM / FRAM 64KB (Chip)
+Retencion SRAM    : SI (0x0A000000 responde)
+Datos en cola NOR : SI (0xFA0000-0xFEFFFF con datos) (Firma Pkmn Gen3: DETECTADA (0x08012025))
+MODO DE GUARDADO  : DENTRO DE LA ROM (.GBA) - Cartucho Repro Batteryless (Sin chip dedicado)
+
+[4] RELOJ EN TIEMPO REAL (RTC - INDEPENDIENTE DEL GUARDADO)
+------------------------------------------------------------
+Juego requiere RTC: SI (Rubi/Zafiro/Esmeralda/Boktai)
+Estado del RTC    : AUSENTE (Sin hardware GPIO/RTC en la placa PCB)
+Registro status   : 0xFF
+Hora leida (BCD)  : --
+
+[5] ALERTAS Y ANOMALIAS DETECTADAS (4)
+------------------------------------------------------------
+- ALERTA: Logo Nintendo GBA alterado o no valido.
+- REPRO DETECTADO: Memoria NOR Flash regrabable en Slot-2.
+- GUARDADO EN ROM (.GBA): Sin chip Flash/SRAM; guarda en sectores NOR.
+- SIN RTC EN PLACA: Juego requiere RTC (Rubi/Zafiro/Esmeralda) pero falta
+
+[6] RECOMENDACION PARA GRABAR / PARCHEAR Y RESUMEN
+------------------------------------------------------------
+Resumen           : Cartucho GBA Repro NOR (Guardado en ROM / RTC Ausente)
+Guia 1            : Grabar .gba: Aplica parche Batteryless (Save-in-ROM) compatible con NOR.
+Guia 2            : RTC ausente: Incluye parche No-RTC para evitar aviso de pila interna.
+============================================================

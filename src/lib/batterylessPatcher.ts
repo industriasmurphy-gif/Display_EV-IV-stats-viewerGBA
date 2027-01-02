@@ -20,11 +20,14 @@
  *     from unused top EWRAM (`0x0203F400`) with conservative 8-cycle WS0 waitstates (`0x000F`).
  *   - Enforces Micron M29EW 65nm 64-bit ECC compliance (never double-programming a halfword
  *     or 8-byte ECC page without an intervening block erase, including `ProgramFlashByte`).
- *   - Auto-detects all 4 NOR Flash protocols:
- *       1) AMD / Micron M29EW / Spansion S29GL standard x16 (`0x0AAA / 0x0554`)
- *       2) AMD / Micron M29EW / S29GL shifted x16 (`0x1554 / 0x0AAA`, AGB-E05-01 PCB)
- *       3) Intel / Sharp 28F StrataFlash (`0x90`, `0x60/0xD0` + unlock wait, `0x20/0xD0`, `0x40`)
- *       4) SST / legacy AMD (`0xAAAA / 0x5554`)
+ *   - Auto-detects all 7 NOR Flash protocols at runtime:
+ *       1) AMD / Micron M29EW / Spansion S29GL standard x16 (`0x0AAA / 0x0554`, `0xAA/0x55`)
+ *       2) Spansion / Micron S29GL 227E SWP D0/D1-swapped (`0x0AAA / 0x0554`, `0xA9/0x56` — e.g. `0002:227D` / `008A:227D` 32 MB repro carts)
+ *       3) AMD / Micron M29EW / S29GL shifted x16 (`0x1554 / 0x0AAA`, AGB-E05-01 PCB)
+ *       4) AMD / Spansion shifted + D0/D1-swapped (`0x1554 / 0x0AAA`, `0xA9/0x56`)
+ *       5) AMD / Spansion shifted-A0 alt (`0x1554 / 0x0AA8`)
+ *       6) Intel / Sharp 28F StrataFlash (`0x90`, `0x60/0xD0` + unlock wait, `0x20/0xD0`, `0x40`)
+ *       7) SST / legacy AMD (`0xAAAA / 0x5554`)
  *     plus CFI erase block geometry (128 KB vs 64 KB) at runtime.
  */
 
@@ -857,7 +860,7 @@ function buildIwramNorWorker(): Uint8Array {
   //   [sp+4]  = src / offset
   //   [sp+8]  = SAVE_BASE
   //   [sp+12] = BACKUP_BASE
-  //   [sp+16] = kindFlags (low byte: 1=AMD_555, 2=Intel_28F, 3=SST_5555, 4=AMD_AAA_1554; bit8: two64k)
+  //   [sp+16] = kindFlags (low byte: 1=AMD_555, 2=Intel_28F, 3=SST_5555, 4=AMD_AAA_1554, 5=AMD_AA8, 6=AMD_555_SWAP, 7=AMD_AAA_SWAP; bit8: two64k)
   //   [sp+20] = skipStart | (skipEnd << 8)
   a.label('worker_entry');
   a.push(0xf0, true); // push {r4-r7, lr}
@@ -1245,10 +1248,13 @@ function buildIwramNorWorker(): Uint8Array {
   a.flushPool();
 
   // Helper: nor_detect() -> r0 = kind | (two64k << 8)
-  //   1 = AMD / Micron M29EW / Spansion S29GL standard x16 (0x0AAA / 0x0554)
-  //   4 = AMD / Micron M29EW / S29GL shifted x16 (0x1554 / 0x0AAA — AGB-E05-01 PCB!)
+  //   1 = AMD / Micron M29EW / Spansion S29GL standard x16 (0x0AAA / 0x0554, unlock 0xAA/0x55)
+  //   6 = Spansion / Micron S29GL 227E SWP D0/D1-swapped x16 (0x0AAA / 0x0554, unlock 0xA9/0x56 — 0002:227D & 008A:227D!)
+  //   4 = AMD / Micron M29EW / S29GL shifted x16 (0x1554 / 0x0AAA, unlock 0xAA/0x55 — AGB-E05-01 PCB)
+  //   7 = AMD / Spansion shifted + D0/D1-swapped x16 (0x1554 / 0x0AAA, unlock 0xA9/0x56)
+  //   5 = AMD / Spansion shifted-A0 alt (0x1554 / 0x0AA8, unlock 0xAA/0x55)
   //   2 = Intel / Sharp 28F StrataFlash (0x90 / 0x60+0xD0 / 0x20+0xD0 / 0x40 / 0xFF)
-  //   3 = SST / legacy AMD (0xAAAA / 0x5554)
+  //   3 = SST / legacy AMD (0xAAAA / 0x5554, unlock 0xAA/0x55)
   //   0 = Not detected (read-only ROM / emulator)
   a.label('nor_detect');
   a.push(0xf0, true); // push {r4-r7, lr}
@@ -1265,7 +1271,7 @@ function buildIwramNorWorker(): Uint8Array {
   a.ldrhImm(0, 4, 4); // orig2
   a.strSp(0, 0);
 
-  // 1) Probe AMD/M29EW standard x16 (0x0AAA / 0x0554)
+  // 1) Probe AMD/M29EW/S29GL standard x16 (0x0AAA / 0x0554, 0xAA/0x55)
   a.ldrLit(2, 0x00000aaa);
   a.ldrLit(3, 0x00000554);
   a.movImm(0, 0xaa);
@@ -1282,9 +1288,35 @@ function buildIwramNorWorker(): Uint8Array {
 
   a.bl('nor_id_changed');
   a.cmpImm(0, 0);
-  a.beq('det_try_amd_aaa');
+  a.beq('det_try_amd_555_swap');
   a.movImm(7, 1); // FLASH_AMD_555
   a.b('det_check_cfi');
+
+  // 1b) Probe Spansion/Micron S29GL 227E SWP D0/D1-swapped x16 (0x0AAA / 0x0554, unlock 0xA9/0x56)
+  //     Matches real hardware JEDEC IDs 0002:227D (BPES repro) & 008A:227D (AXPE repro), 32 MB, 128 KB sectors
+  a.label('det_try_amd_555_swap');
+  a.movImm(0, 0xf0);
+  a.strhImm(0, 4, 0);
+  a.ldrLit(2, 0x00000aaa);
+  a.ldrLit(3, 0x00000554);
+  a.movImm(0, 0xa9);
+  a.strhReg(0, 4, 2);
+  a.movImm(0, 0x56);
+  a.strhReg(0, 4, 3);
+  a.movImm(0, 0x90);
+  a.strhReg(0, 4, 2);
+  a.nop();
+  a.nop();
+  a.ldrhImm(0, 4, 0); // id0 (e.g. 0x0002 or 0x008A)
+  a.ldrhImm(1, 4, 2); // id1 (e.g. 0x227D)
+  a.movImm(7, 0xf0);
+  a.strhImm(7, 4, 0);
+
+  a.bl('nor_id_changed');
+  a.cmpImm(0, 0);
+  a.beq('det_try_amd_aaa');
+  a.movImm(7, 6); // FLASH_AMD_555_SWAP (128 KB uniform blocks)
+  a.b('det_done');
 
   // 2) Probe AMD/M29EW shifted x16 (0x1554 / 0x0AAA — AGB-E05-01 PCB wiring!)
   a.label('det_try_amd_aaa');
@@ -1318,10 +1350,46 @@ function buildIwramNorWorker(): Uint8Array {
   a.movReg(1, 3); // test alt id1 @ +0x02 vs orig1
   a.bl('nor_id_changed');
   a.cmpImm(0, 0);
-  a.beq('det_try_amd_aa8');
+  a.beq('det_try_amd_aaa_swap');
   a.label('det_hit_amd_aaa');
   a.movImm(7, 4); // FLASH_AMD_AAA_1554
   a.b('det_check_cfi');
+
+  // 2a) Probe shifted-A0 + D0/D1-swapped x16 (0x1554 / 0x0AAA, unlock 0xA9/0x56)
+  a.label('det_try_amd_aaa_swap');
+  a.movImm(0, 0xf0);
+  a.strhImm(0, 4, 0);
+  a.ldrLit(2, 0x00001554);
+  a.ldrLit(3, 0x00000aaa);
+  a.movImm(0, 0xa9);
+  a.strhReg(0, 4, 2);
+  a.movImm(0, 0x56);
+  a.strhReg(0, 4, 3);
+  a.movImm(0, 0x90);
+  a.strhReg(0, 4, 2);
+  a.nop();
+  a.nop();
+  a.ldrhImm(0, 4, 0);
+  a.ldrhImm(1, 4, 4);
+  a.ldrhImm(3, 4, 2);
+  a.movImm(7, 0xf0);
+  a.strhImm(7, 4, 0);
+
+  a.strSp(0, 4);
+  a.movReg(7, 6);
+  a.ldrSp(6, 0);
+  a.bl('nor_id_changed');
+  a.movReg(6, 7);
+  a.cmpImm(0, 0);
+  a.bne('det_hit_amd_aaa_swap');
+  a.ldrSp(0, 4);
+  a.movReg(1, 3);
+  a.bl('nor_id_changed');
+  a.cmpImm(0, 0);
+  a.beq('det_try_amd_aa8');
+  a.label('det_hit_amd_aaa_swap');
+  a.movImm(7, 7); // FLASH_AMD_AAA_SWAP (128 KB uniform blocks)
+  a.b('det_done');
 
   // 2b) Probe AMD/Spansion shifted-A0 x16 (0x1554 / 0x0AA8)
   a.label('det_try_amd_aa8');
@@ -1480,11 +1548,15 @@ function buildIwramNorWorker(): Uint8Array {
 
   a.flushPool();
 
-  // Helper: nor_amd_unlock_addrs(r0=kind) -> r2=addr1, r3=addr2 (preserves r4-r7)
+  // Helper: nor_amd_unlock_addrs(r0=kind) -> r2=addr1, r3=addr2 (preserves r0, r1, r4-r7)
   a.label('nor_amd_unlock_addrs');
   a.cmpImm(0, 1);
   a.beq('ua_555');
+  a.cmpImm(0, 6);
+  a.beq('ua_555');
   a.cmpImm(0, 4);
+  a.beq('ua_1554');
+  a.cmpImm(0, 7);
   a.beq('ua_1554');
   a.cmpImm(0, 5);
   a.beq('ua_1554_aa8');
@@ -1502,6 +1574,19 @@ function buildIwramNorWorker(): Uint8Array {
   a.label('ua_1554_aa8');
   a.ldrLit(2, 0x00001554);
   a.ldrLit(3, 0x00000aa8);
+  a.bx(14);
+
+  // Helper: nor_amd_unlock_bytes(r0=kind) -> r0=unlock1 (0xAA|0xA9), r1=unlock2 (0x55|0x56)
+  // Preserves r2-r7!
+  a.label('nor_amd_unlock_bytes');
+  a.cmpImm(0, 6);
+  a.bcs('ub_swap');
+  a.movImm(0, 0xaa);
+  a.movImm(1, 0x55);
+  a.bx(14);
+  a.label('ub_swap');
+  a.movImm(0, 0xa9);
+  a.movImm(1, 0x56);
   a.bx(14);
 
   // Helper: nor_erase_block(r0=blockAddr, r1=kindFlags) -> r0 (0=ok, 1=err)
@@ -1535,18 +1620,17 @@ function buildIwramNorWorker(): Uint8Array {
   a.push(0xf0, true);
   a.movReg(4, 0); // addr
   a.movImm(5, 0xff);
-  a.andReg(5, 1); // kind = 1, 2, 3, or 4
+  a.andReg(5, 1); // kind = 1..7
   a.ldrLit(6, GBA_ROM_BASE);
 
   a.cmpImm(5, 2);
   a.beq('es_intel');
 
-  // AMD / M29EW / S29GL / SST sector erase
+  // AMD / M29EW / S29GL / S29GL-SWP / SST sector erase
   a.movReg(0, 5);
   a.bl('nor_amd_unlock_addrs');
-  a.movImm(0, 0xaa);
+  a.bl('nor_amd_unlock_bytes'); // r0=0xAA|0xA9, r1=0x55|0x56 (preserves r2-r7)
   a.strhReg(0, 6, 2);
-  a.movImm(1, 0x55);
   a.strhReg(1, 6, 3);
   a.movImm(7, 0x80);
   a.strhReg(7, 6, 2);
@@ -1605,12 +1689,11 @@ function buildIwramNorWorker(): Uint8Array {
   a.cmpImm(7, 2);
   a.beq('np_intel');
 
-  // AMD / M29EW / S29GL / SST word program
+  // AMD / M29EW / S29GL / S29GL-SWP / SST word program
   a.movReg(0, 7);
   a.bl('nor_amd_unlock_addrs');
-  a.movImm(0, 0xaa);
+  a.bl('nor_amd_unlock_bytes'); // r0=0xAA|0xA9, r1=0x55|0x56 (preserves r2-r7)
   a.strhReg(0, 6, 2);
-  a.movImm(1, 0x55);
   a.strhReg(1, 6, 3);
   a.movImm(0, 0xa0);
   a.strhReg(0, 6, 2);
@@ -1838,48 +1921,71 @@ function scanAndPatchHoennNoRtc(rom: Uint8Array, log: string[]): NoRtcPatchInfo 
     }
   }
 
-  if (rtcCalcOff === null) {
-    log.push('No-RTC: RtcCalcLocalTime no localizado (aviso de pila no parcheado).');
-    return {
-      applicable: true,
-      patched: false,
-      rtcCalcLocalTimeAddr: null,
-      rtcGetErrorStatusAddr: null,
-      rtcInitAddr: null,
-      sErrorStatusAddr: null,
-      note: 'No se localizó RtcCalcLocalTime en rtc.o',
-    };
+  // Fallback anchor: if RtcCalcLocalTime wasn't matched directly (e.g. alternate Ruby/Sapphire rev),
+  // locate rtc.o directly via any function making >=2 BL calls into siirtc.o (SiiRtcUnprotect/GetStatus/Probe).
+  let winStart = 0;
+  let winEnd = 0;
+  if (rtcCalcOff !== null) {
+    winStart = Math.max(0, rtcCalcOff - 0x500);
+    winEnd = Math.min(rom.length - 0x20, rtcCalcOff + 0x300);
+  } else {
+    const scanEnd = Math.min(rom.length - 0x40, 0x200000);
+    for (let p = 0x001000; p < scanEnd; p += 2) {
+      if ((readU16(rom, p) & 0xff00) !== 0xb500) continue;
+      let siiCalls = 0;
+      for (let q = p; q < Math.min(rom.length - 4, p + 0xe0); q += 2) {
+        if (q > p + 4 && (readU16(rom, q) & 0xff00) === 0xb500) break;
+        const tgt = decodeBlTarget(rom, q);
+        if (tgt !== null && tgt >= siiMin && tgt <= siiMax) {
+          siiCalls++;
+          q += 2;
+        }
+      }
+      if (siiCalls >= 2) {
+        winStart = Math.max(0, p - 0x500);
+        winEnd = Math.min(rom.length - 0x20, p + 0x500);
+        break;
+      }
+    }
+    if (winEnd === 0) {
+      log.push('No-RTC: rtc.o no localizado (aviso de pila no parcheado).');
+      return {
+        applicable: true,
+        patched: false,
+        rtcCalcLocalTimeAddr: null,
+        rtcGetErrorStatusAddr: null,
+        rtcInitAddr: null,
+        sErrorStatusAddr: null,
+        note: 'No se localizó rtc.o',
+      };
+    }
   }
-
-  // 2. Inside rtc.o around RtcCalcLocalTime, locate RtcGetErrorStatus() and RtcInit()
-  const winStart = Math.max(0, rtcCalcOff - 0x500);
-  const winEnd = Math.min(rom.length - 0x20, rtcCalcOff + 0x300);
 
   let rtcGetErrorStatusOff: number | null = null;
   let sErrorStatusAddr: number | null = null;
   let rtcInitOff: number | null = null;
 
-  // Candidate RtcGetErrorStatus(): `ldr r0, =sErrorStatus (IWRAM); ldrh r0, [r0, #0]; bx lr`
-  const errStatusCandidates: Array<{ off: number; iwram: number }> = [];
+  // Candidate RtcGetErrorStatus(): `ldr r0, =sErrorStatus (IWRAM/EWRAM); ldrh r0, [r0, #0]; bx lr`
+  const errStatusCandidates: Array<{ off: number; ram: number }> = [];
   for (let p = winStart; p < winEnd; p += 2) {
     const ins0 = readU16(rom, p);
     const ins1 = readU16(rom, p + 2);
     const ins2 = readU16(rom, p + 4);
     if ((ins0 & 0xff00) === 0x4800 && ins1 === 0x8800 && ins2 === 0x4770) {
       const val = readLdrPcVal(p);
-      if (val !== null && isIwramAddr(val)) {
-        errStatusCandidates.push({ off: p, iwram: val });
+      if (val !== null && (isIwramAddr(val) || (val >= 0x02000000 && val < 0x02040000))) {
+        errStatusCandidates.push({ off: p, ram: val });
       }
     }
   }
 
-  // Match the candidate whose IWRAM `sErrorStatus` is written by RtcInit() (which calls into siirtc.o)
+  // Match the candidate whose RAM `sErrorStatus` is written by RtcInit() (which calls into siirtc.o)
   for (const cand of errStatusCandidates) {
     let matchedInit: number | null = null;
     for (let p = winStart; p < winEnd; p += 2) {
       if ((readU16(rom, p) & 0xff00) !== 0xb500) continue; // push {..., lr}
       const poolVals = Array.from(collectFunctionLiteralPool(rom, p, 0x160).values());
-      if (!poolVals.includes(cand.iwram)) continue;
+      if (!poolVals.includes(cand.ram)) continue;
 
       // Verify this function calls into siirtc.o (SiiRtcUnprotect / SiiRtcProbe / SiiRtcGetStatus)
       let siiCalls = 0;
@@ -1898,7 +2004,7 @@ function scanAndPatchHoennNoRtc(rom: Uint8Array, log: string[]): NoRtcPatchInfo 
     }
     if (matchedInit !== null) {
       rtcGetErrorStatusOff = cand.off;
-      sErrorStatusAddr = cand.iwram;
+      sErrorStatusAddr = cand.ram;
       rtcInitOff = matchedInit;
       break;
     }
@@ -1907,7 +2013,7 @@ function scanAndPatchHoennNoRtc(rom: Uint8Array, log: string[]): NoRtcPatchInfo 
   // Fallback: if RtcGetErrorStatus was uniquely found even without siiCalls>=2, still patch it
   if (rtcGetErrorStatusOff === null && errStatusCandidates.length === 1) {
     rtcGetErrorStatusOff = errStatusCandidates[0].off;
-    sErrorStatusAddr = errStatusCandidates[0].iwram;
+    sErrorStatusAddr = errStatusCandidates[0].ram;
   }
 
   let patchedAny = false;
@@ -1948,7 +2054,7 @@ function scanAndPatchHoennNoRtc(rom: Uint8Array, log: string[]): NoRtcPatchInfo 
   return {
     applicable: true,
     patched: patchedAny,
-    rtcCalcLocalTimeAddr: (GBA_ROM_BASE + rtcCalcOff) >>> 0,
+    rtcCalcLocalTimeAddr: rtcCalcOff !== null ? (GBA_ROM_BASE + rtcCalcOff) >>> 0 : null,
     rtcGetErrorStatusAddr: rtcGetErrorStatusOff !== null ? (GBA_ROM_BASE + rtcGetErrorStatusOff) >>> 0 : null,
     rtcInitAddr: rtcInitOff !== null ? (GBA_ROM_BASE + rtcInitOff) >>> 0 : null,
     sErrorStatusAddr,

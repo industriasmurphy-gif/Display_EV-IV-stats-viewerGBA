@@ -54,13 +54,13 @@ export function BatterylessDownloadBox({
         <div className="space-y-0.5">
           <div className="text-xs font-semibold text-[#FDE68A]">
             {isEs
-              ? 'Opción 2 · Cartucho pirata / repro sin pila (guardado en NOR Flash)'
-              : 'Option 2 · Batteryless repro / bootleg cart (NOR Flash save)'}
+              ? 'Opción 2 · Cartucho pirata / repro sin pila (guardado en NOR Flash + No-RTC)'
+              : 'Option 2 · Batteryless repro / bootleg cart (NOR Flash save + No-RTC)'}
           </div>
           <p className="text-[11px] text-[#B8D8CA] leading-relaxed">
             {isEs
-              ? 'Usa SIEMPRE este botón para tu cartucho pirata sin pila (no uses el botón verde de emulador): guarda los 128 KB directo en la Flash NOR (JS28F128M29EWL / Spansion 227E / Macronix / Intel 28F) y elimina el aviso de pila agotada / reloj interno.'
-              : 'Always use this button for batteryless repro carts (not the emulator button): stores the 128 KB save directly in NOR Flash (JS28F128M29EWL / Spansion 227E / Macronix / Intel 28F) and suppresses the dry-battery RTC warning.'}
+              ? 'Usa SIEMPRE este botón para grabar en tus cartuchos repro (copia el .gba a /murphysync/ROM/ en tu R4): compatible con Spansion S29GL 227E SWP (0002:227D y 008A:227D, D0/D1-swapped), M29EW, Macronix e Intel 28F, guarda 128 KB directo en NOR y elimina el aviso de pila agotada en las 10 versiones Gen 3 (Rubí, Zafiro, Esmeralda, Rojo Fuego y Verde Hoja ES/EN).'
+              : 'Always use this button for repro carts (copy the .gba into /murphysync/ROM/ on your R4): supports Spansion S29GL 227E SWP (0002:227D & 008A:227D, D0/D1-swapped), M29EW, Macronix & Intel 28F, saves 128 KB directly to NOR Flash, and suppresses the dry-battery warning across all 10 Gen 3 ROMs.'}
           </p>
         </div>
       </div>
@@ -73,8 +73,8 @@ export function BatterylessDownloadBox({
         <Download className="w-4 h-4 shrink-0" />
         <span>
           {isEs
-            ? 'Descargar ROM lista para cartucho pirata sin pila (.gba)'
-            : 'Download ROM ready for batteryless repro cart (.gba)'}
+            ? 'Descargar ROM lista para cartucho repro (227E SWP / Sin Pila .gba)'
+            : 'Download ROM ready for repro cart (227E SWP / Batteryless .gba)'}
         </span>
       </button>
 
@@ -82,7 +82,7 @@ export function BatterylessDownloadBox({
         <div className="flex items-start gap-2 bg-[#081913] border border-[#1E5942] rounded-lg px-3 py-2 text-[11px] text-[#A7F3D0]">
           <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#34D399]" />
           <span className="font-mono leading-relaxed">
-            {isEs ? 'Lista para grabar en Slot-2' : 'Ready to flash to Slot-2'} · CRC{' '}
+            {isEs ? 'Lista para /murphysync/ROM/' : 'Ready for /murphysync/ROM/'} · 227E SWP + 7-NOR · CRC{' '}
             {result.patchedCrc32} · Save {formatHex(result.saveBlockAddr)} · Backup{' '}
             {formatHex(result.backupBlockAddr)}
             {result.noRtc.applicable

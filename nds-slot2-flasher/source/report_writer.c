@@ -70,7 +70,7 @@ bool report_writer_save_txt(
         return false;
     }
 
-    /* Strictly enforce /murphiesync/ storage directory */
+    /* Strictly enforce /murphysync/ storage directory */
     char dir[SD_PATH_MAX];
     if (diag_dir_pref && diag_dir_pref[0] != '\0') {
         snprintf(dir, sizeof(dir), "%.*s", (int)(sizeof(dir) - 2), diag_dir_pref);
@@ -98,7 +98,7 @@ bool report_writer_save_txt(
 
     snprintf(out_path, out_path_len, "%sdiag_%s_%s.txt", dir, clean_id, date_file);
     if (!sd_path_is_inside_root(sd_root, out_path)) {
-        if (err_out && err_out_len > 0) snprintf(err_out, err_out_len, "Ruta fuera de /murphiesync/.");
+        if (err_out && err_out_len > 0) snprintf(err_out, err_out_len, "Ruta fuera de /murphysync/.");
         return false;
     }
 
@@ -109,7 +109,7 @@ bool report_writer_save_txt(
     }
 
     fprintf(fp, "============================================================\n");
-    fprintf(fp, "  MURPHY GAMES - Save Sync v2.1b | REPORTE DE DIAGNOSTICO\n");
+    fprintf(fp, "  MURPHY GAMES - GBA Flasher v2.2 | REPORTE DE DIAGNOSTICO\n");
     fprintf(fp, "============================================================\n");
     fprintf(fp, "Fecha y hora      : %s\n", date_human);
     fprintf(fp, "Ranura detectada  : %s\n", slot_name(rep->detected_slot));

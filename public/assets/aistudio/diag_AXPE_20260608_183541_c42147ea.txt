@@ -1,0 +1,55 @@
+============================================================
+  MURPHY GAMES - Save Sync v2.1b | REPORTE DE DIAGNOSTICO
+============================================================
+Fecha y hora      : 2026-06-08 18:35:41
+Ranura detectada  : Slot-2 (Game Boy Advance)
+Cartucho presente : SI
+Archivo guardado  : /murphiesync/diag/diag_AXPE_20260608_183541.txt
+
+[1] CABECERA DEL CARTUCHO
+------------------------------------------------------------
+Titulo interno    : POKEMON SAPP
+Game ID / Codigo  : AXPE
+Codigo fabricante : 01
+Version / Rev     : v1.2
+Logo Nintendo     : INVALIDO / ALTERADO
+Byte fijo 0xB2    : 0x96 (OK)
+Checksum cabecera : Guardado=0x53 | Calculado=0x53 (VALIDO)
+
+[2] MEMORIA ROM Y HARDWARE DE FLASH
+------------------------------------------------------------
+Tipo de ROM       : NOR Regrabable (Spansion S29GL 227E S)
+Tamano estimado   : 8 MB (8388608 bytes)
+Slot-2 grabable   : SI (NOR Flash Repro)
+Chip NOR detectado: Spansion S29GL 227E SWP
+JEDEC ID NOR      : 008A:227D (Ext 2222/2202) CFI=NO
+Capacidad NOR/Sec : 32 MB | Sector 128 KB | EXMEM=0xE800
+
+[3] MEMORIA DE GUARDADO (CHIP DEDICADO VS. GUARDADO EN ROM)
+------------------------------------------------------------
+Firma SDK en ROM  : FLASH1M_V103
+Chip detectado    : SRAM / FRAM 64KB (Chip)
+Retencion SRAM    : SI (0x0A000000 responde)
+Datos en cola NOR : NO (sectores limpios) (Firma Pkmn Gen3: NO)
+MODO DE GUARDADO  : CHIP SRAM DEDICADO (Repro parcheado con pila en lugar de Flash original)
+
+[4] RELOJ EN TIEMPO REAL (RTC - INDEPENDIENTE DEL GUARDADO)
+------------------------------------------------------------
+Juego requiere RTC: SI (Rubi/Zafiro/Esmeralda/Boktai)
+Estado del RTC    : AUSENTE (Sin hardware GPIO/RTC en la placa PCB)
+Registro status   : 0xFF
+Hora leida (BCD)  : --
+
+[5] ALERTAS Y ANOMALIAS DETECTADAS (4)
+------------------------------------------------------------
+- ALERTA: Logo Nintendo GBA alterado o no valido.
+- REPRO DETECTADO: Memoria NOR Flash regrabable en Slot-2.
+- GUARDADO INCONSISTENTE: ROM espera Flash 1M pero placa usa SRAM (pila).
+- SIN RTC EN PLACA: Juego requiere RTC (Rubi/Zafiro/Esmeralda) pero falta
+
+[6] RECOMENDACION PARA GRABAR / PARCHEAR Y RESUMEN
+------------------------------------------------------------
+Resumen           : Cartucho GBA Repro con SRAM (Spansion S29GL 227E SWP)
+Guia 1            : Grabar .gba: Requiere parche SRAM 64KB o verificar pila soldada.
+Guia 2            : Respaldo de partida: Usa pestana SAVES (.sav 64KB en /murphiesync/saves/).
+============================================================

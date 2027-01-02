@@ -19,9 +19,19 @@
 #define GBA_GPIO_DIR  (*(volatile uint16_t *)0x080000C6U)
 #define GBA_GPIO_CNT  (*(volatile uint16_t *)0x080000C8U)
 
-/* Official GBA compressed Nintendo logo prefix (0x04..0x0B) and suffix (0x9C..0x9F) */
-static const uint8_t GBA_LOGO_HEAD[8] = { 0x24, 0xFF, 0xAE, 0x51, 0x69, 0x9A, 0xA2, 0x21 };
-static const uint8_t GBA_LOGO_TAIL[4] = { 0x21, 0x07, 0x84, 0x6F };
+/* Official 156-byte GBA compressed Nintendo boot logo (0x04..0x9F) */
+static const uint8_t GBA_NINTENDO_LOGO[156] = {
+    0x24, 0xFF, 0xAE, 0x51, 0x69, 0x9A, 0xA2, 0x21, 0x3D, 0x84, 0x82, 0x0A, 0x84, 0xE4, 0x09, 0xAD,
+    0x11, 0x24, 0x8B, 0x98, 0xC0, 0x81, 0x7F, 0x21, 0xA3, 0x52, 0xBE, 0x19, 0x93, 0x09, 0xCE, 0x20,
+    0x10, 0x46, 0x4A, 0x4A, 0xF8, 0x27, 0x31, 0xEC, 0x58, 0xC7, 0xE8, 0x33, 0x82, 0xE3, 0xCE, 0xBF,
+    0x85, 0xF4, 0xDF, 0x94, 0xCE, 0x4B, 0x09, 0xC1, 0x94, 0x56, 0x8A, 0xC0, 0x13, 0x72, 0xA7, 0xFC,
+    0x9F, 0x84, 0x4D, 0x73, 0xA3, 0xCA, 0x9A, 0x61, 0x58, 0x97, 0xA3, 0x27, 0xFC, 0x03, 0x98, 0x76,
+    0x23, 0x1D, 0xC7, 0x61, 0x03, 0x04, 0xAE, 0x56, 0xBF, 0x38, 0x84, 0x00, 0x40, 0xA7, 0x0E, 0xFD,
+    0xFF, 0x52, 0xFE, 0x03, 0x6F, 0x95, 0x30, 0xF1, 0x97, 0xFB, 0xC0, 0x85, 0x60, 0xD6, 0x80, 0x25,
+    0xA9, 0x63, 0xBE, 0x03, 0x01, 0x4E, 0x38, 0xE2, 0xF9, 0xA2, 0x34, 0xFF, 0xBB, 0x3E, 0x03, 0x44,
+    0x78, 0x00, 0x90, 0xCB, 0x88, 0x11, 0x3A, 0x94, 0x65, 0xC0, 0x7C, 0x63, 0x87, 0xF0, 0x3C, 0xAF,
+    0xD6, 0x25, 0xE4, 0x8B, 0x38, 0x0A, 0xAC, 0x72, 0x21, 0xD4, 0xF8, 0x07
+};
 
 static inline void diag_delay(int cycles) {
     for (volatile int i = 0; i < cycles; i++) {
@@ -89,13 +99,30 @@ static uint32_t detect_gba_rom_mirror_size(const Slot2CartInfo *s2) {
     for (int p = 0; p < 3; p++) {
         uint32_t off = probes[p];
         bool same_as_zero = true;
-        bool all_ff = true;
         for (int i = 0; i < 32; i++) {
-            uint8_t b = rom[off + 0xA0 + i];
-            if (b != base_sig[i]) same_as_zero = false;
-            if (b != 0xFFU) all_ff = false;
+            if (rom[off + 0xA0 + i] != base_sig[i]) {
+                same_as_zero = false;
+                break;
+            }
         }
-        if (same_as_zero || all_ff) {
+        if (same_as_zero) {
+            return off;
+        }
+
+        /* Only treat boundary as empty ROM if 4 spread probes across the upper region are all 0xFF */
+        bool region_all_ff = true;
+        uint32_t step = off >> 2;
+        for (int s = 0; s < 4 && region_all_ff; s++) {
+            uint32_t base = off + (uint32_t)s * step + 0xA0U;
+            if (base + 32U >= 32U * 1024U * 1024U) break;
+            for (int i = 0; i < 32; i++) {
+                if (rom[base + i] != 0xFFU) {
+                    region_all_ff = false;
+                    break;
+                }
+            }
+        }
+        if (region_all_ff) {
             return off;
         }
     }
@@ -148,29 +175,38 @@ static void scan_gba_sdk_save_string(uint32_t scan_limit, char *out_str, size_t 
     }
 }
 
-/* Check tail NOR sectors (0xFA0000..0xFEFFFF) for batteryless save-in-ROM data */
+/* Check tail NOR sectors (16MB tail 0xFA0000..0xFEFFFF and 32MB tail if applicable) */
 static void inspect_nor_tail_save_sectors(CartDiagReport *rep, uint32_t chip_size) {
     rep->nor_tail_has_save_data = false;
     rep->nor_tail_has_pkmn_magic = false;
     if (chip_size < 0x00100000U) return;
 
     volatile uint8_t *rom = GBA_ROM_U8;
-    uint32_t tail_bases[3] = {
-        chip_size - 0x60000U, /* 0xFA0000 on 16MB */
-        chip_size - 0x40000U, /* 0xFC0000 on 16MB */
-        chip_size - 0x20000U  /* 0xFE0000 on 16MB */
-    };
+    uint32_t tail_bases[6];
+    int tail_count = 0;
 
-    for (int t = 0; t < 3; t++) {
+    if (chip_size >= 16U * 1024U * 1024U) {
+        tail_bases[tail_count++] = 0x0FA0000U;
+        tail_bases[tail_count++] = 0x0FC0000U;
+        tail_bases[tail_count++] = 0x0FE0000U;
+    }
+    if (chip_size >= 32U * 1024U * 1024U) {
+        tail_bases[tail_count++] = 0x1FA0000U;
+        tail_bases[tail_count++] = 0x1FC0000U;
+        tail_bases[tail_count++] = 0x1FE0000U;
+    } else if (tail_count == 0) {
+        tail_bases[tail_count++] = chip_size - 0x40000U;
+        tail_bases[tail_count++] = chip_size - 0x20000U;
+    }
+
+    for (int t = 0; t < tail_count; t++) {
         uint32_t base = tail_bases[t];
         int non_ff = 0;
         for (uint32_t off = 0; off < 0x20000U; off += 0x1000U) {
-            /* Check first 16 bytes of each 4KB block */
             for (int k = 0; k < 16; k++) {
                 uint8_t b = rom[base + off + k];
                 if (b != 0xFFU && b != 0x00U) non_ff++;
             }
-            /* Check Gen 3 Pokemon save section footer signature (0x08012025 at +0xFF8) */
             uint32_t sig = (uint32_t)rom[base + off + 0xFF8U] |
                            ((uint32_t)rom[base + off + 0xFF9U] << 8) |
                            ((uint32_t)rom[base + off + 0xFFAU] << 16) |
@@ -445,13 +481,13 @@ static void run_slot2_gba_diag(CartDiagReport *rep, const Slot2CartInfo *existin
     rep->gba_chk_calc = chk;
     rep->checksum_ok = (rep->gba_fixed_96 == 0x96U && rep->gba_chk_calc == rep->gba_chk_stored);
 
-    /* Verify official Nintendo compressed logo head & tail */
+    /* Verify full 156-byte official Nintendo compressed logo (0x04..0x9F) */
     bool logo_ok = true;
-    for (int i = 0; i < 8; i++) {
-        if (rom[0x04 + i] != GBA_LOGO_HEAD[i]) logo_ok = false;
-    }
-    for (int i = 0; i < 4; i++) {
-        if (rom[0x9C + i] != GBA_LOGO_TAIL[i]) logo_ok = false;
+    for (int i = 0; i < 156; i++) {
+        if (rom[0x04 + i] != GBA_NINTENDO_LOGO[i]) {
+            logo_ok = false;
+            break;
+        }
     }
     rep->nintendo_logo_ok = logo_ok;
     rep->rom_header_valid = (rep->checksum_ok && rep->nintendo_logo_ok);
@@ -549,9 +585,9 @@ static void run_slot2_gba_diag(CartDiagReport *rep, const Slot2CartInfo *existin
                  rep->rtc_status == DIAG_RTC_PRESENT_OK ? "OK" : "Ausente");
     } else if (rep->storage_mode == DIAG_STORAGE_SRAM_PATCHED) {
         snprintf(rep->advice_line1, sizeof(rep->advice_line1),
-                 "Grabar .gba: Requiere parche SRAM 64KB o verificar pila soldada.");
+                 "Grabar .gba: Si PCB tiene pila usa parche SRAM 64KB; sin pila usa Batteryless.");
         snprintf(rep->advice_line2, sizeof(rep->advice_line2),
-                 "Respaldo de partida: Usa pestana SAVES (.sav 64KB en /murphiesync/saves/).");
+                 "Respaldo de partida: Usa pestana SAVES (.sav 64KB en /murphysync/saves/).");
         snprintf(rep->summary, sizeof(rep->summary),
                  "Cartucho GBA Repro con SRAM (%s)", rep->s2_info.chip_name);
     } else if (rep->storage_mode == DIAG_STORAGE_DEDICATED && !rep->s2_info.writable) {
@@ -560,7 +596,7 @@ static void run_slot2_gba_diag(CartDiagReport *rep, const Slot2CartInfo *existin
         snprintf(rep->advice_line2, sizeof(rep->advice_line2),
                  rep->rtc_status == DIAG_RTC_BATTERY_DEAD
                      ? "Cambia la pila CR1616 si deseas restaurar eventos del reloj RTC."
-                     : "Hardware oficial saludable. Puedes volcar ROM en /murphiesync/volcados/.");
+                     : "Hardware oficial saludable. Puedes volcar ROM en /murphysync/volcados/.");
         snprintf(rep->summary, sizeof(rep->summary),
                  "Cartucho GBA Original / Dedicado (%s)", rep->save_hw_label);
     } else {
@@ -577,9 +613,10 @@ static void run_slot1_nds_diag(CartDiagReport *rep) {
     uint8_t hdr[512];
     memset(hdr, 0, sizeof(hdr));
 
-#ifndef USE_CALICO_NTRCARD
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
     sysSetCardOwner(BUS_OWNER_ARM9);
-#endif
+#pragma GCC diagnostic pop
     diag_delay(64);
     cardReadHeader(hdr);
 
@@ -677,7 +714,7 @@ static void run_slot1_nds_diag(CartDiagReport *rep) {
                  ? "Flashcard detectada en Slot-1. Inserta cartucho GBA en Slot-2 para diag."
                  : "Cartucho Nintendo DS valido en Slot-1 (Header CRC16 verificado).");
     snprintf(rep->advice_line2, sizeof(rep->advice_line2),
-             "Todos los reportes se guardan en /murphiesync/diag/.");
+             "Todos los reportes se guardan en /murphysync/diag/.");
     snprintf(rep->summary, sizeof(rep->summary),
              rep->is_flashcard_s1 ? "Flashcard Slot-1 (%s)" : "Cartucho Nintendo DS (%s)",
              rep->game_id);

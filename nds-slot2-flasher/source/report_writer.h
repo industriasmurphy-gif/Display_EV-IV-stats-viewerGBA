@@ -7,7 +7,7 @@
 
 /*
  * Writes a complete, human-readable diagnostic report (.TXT) strictly inside
- * <sd_root>murphiesync/diag/diag_<GAMEID>_<YYYYMMDD_HHMMSS>.txt.
+ * <sd_root>murphysync/diag/diag_<GAMEID>_<YYYYMMDD_HHMMSS>.txt.
  *
  * Returns true on success and fills `out_path` with the exact saved path.
  * On failure, returns false and fills `err_out`.

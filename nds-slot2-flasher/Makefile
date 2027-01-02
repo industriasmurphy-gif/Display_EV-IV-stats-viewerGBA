@@ -21,7 +21,7 @@ INCLUDES	:=	include
 ICON		:=	icon.bmp
 
 GAME_TITLE		:=	MURPHY GAMES
-GAME_SUBTITLE1	:=	Save Sync v2.1b
+GAME_SUBTITLE1	:=	GBA Flasher v2.2
 GAME_SUBTITLE2	:=	Murphy Games
 GAME_ICON		:=	$(TOPDIR)/$(ICON)
 
