@@ -74,6 +74,8 @@ const UiPalette *ui_pal(void);
 #define COL_BLUE_BDR    (ui_pal()->btn_b_bdr)
 
 void ui_init_video(void);
+void ui_reveal_screens(void);
+void ui_fade_to_black(void);
 void ui_set_colorblind(bool enabled);
 bool ui_get_colorblind(void);
 void ui_set_screen_mode(UiScreenMode mode);
@@ -92,6 +94,8 @@ void ui_fill_vgrad(uint16_t *fb, int x, int y, int w, int h, uint16_t top_col, u
 void ui_draw_rect(uint16_t *fb, int x, int y, int w, int h, uint16_t col);
 void ui_draw_panel(uint16_t *fb, int x, int y, int w, int h, uint16_t bg_col, uint16_t bdr_col);
 void ui_draw_sprite(uint16_t *fb, int x, int y, int w, int h, const uint16_t *data);
+void ui_draw_mini_logo(uint16_t *fb, int x, int y, const uint16_t *src24);
+void ui_draw_battery_icon(uint16_t *fb, int x, int y, uint32_t bat_raw);
 void ui_draw_char(uint16_t *fb, int x, int y, char c, uint16_t col);
 void ui_draw_text(uint16_t *fb, int x, int y, const char *s, uint16_t col);
 void ui_draw_text_clip(uint16_t *fb, int x, int y, const char *s, int max_chars, uint16_t col);

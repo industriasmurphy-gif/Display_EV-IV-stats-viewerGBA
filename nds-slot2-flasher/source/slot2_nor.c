@@ -842,6 +842,85 @@ bool slot2_dump_rom_to_file(
     return true;
 }
 
+static bool nor_region_has_gen3_magic(uint32_t base_off) {
+    volatile uint32_t *rom32 = (volatile uint32_t *)0x08000000U;
+    for (uint32_t sec = 0; sec < 32U; sec++) {
+        uint32_t idx = (base_off + sec * 0x1000U + 0x0FF8U) >> 2;
+        if (rom32[idx] == 0x08012025U) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool nor_driver_has_literal(uint32_t drv_off, uint32_t target_addr) {
+    volatile uint32_t *rom32 = (volatile uint32_t *)0x08000000U;
+    uint32_t start = drv_off >> 2;
+    uint32_t end = (drv_off + 0x1000U) >> 2;
+    for (uint32_t i = start; i < end; i++) {
+        if (rom32[i] == target_addr) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool slot2_detect_batteryless_save_offset(
+    const Slot2CartInfo *info,
+    uint32_t *save_off_out,
+    uint32_t *backup_off_out
+) {
+    uint32_t save_off = 0x00FC0000U;
+    uint32_t backup_off = 0x00FA0000U;
+    bool confirmed = false;
+
+    if (info && info->cart_present) {
+        slot2_init_bus();
+        slot2_reassert_bus(info);
+        uint32_t chip_sz = info->total_size > 0 ? info->total_size : (16U * 1024U * 1024U);
+
+        /* 1. Inspect standard 16 MB ROM tail (works on both 16 MB and 32 MB repro chips!) */
+        if (chip_sz >= 0x01000000U) {
+            if (nor_driver_has_literal(0x00F9F000U, 0x08FC0000U)) {
+                save_off = 0x00FC0000U;
+                backup_off = 0x00FA0000U;
+                confirmed = true;
+            } else if (nor_driver_has_literal(0x00F9F000U, 0x08FE0000U)) {
+                save_off = 0x00FE0000U;
+                backup_off = 0x00FC0000U;
+                confirmed = true;
+            } else if (nor_region_has_gen3_magic(0x00FC0000U)) {
+                save_off = 0x00FC0000U;
+                backup_off = 0x00FA0000U;
+                confirmed = true;
+            } else if (nor_region_has_gen3_magic(0x00FE0000U)) {
+                save_off = 0x00FE0000U;
+                backup_off = 0x00FC0000U;
+                confirmed = true;
+            }
+        }
+
+        /* 2. Inspect 32 MB ROM tail if chip is 32 MB and 16 MB tail had no batteryless signature */
+        if (!confirmed && chip_sz >= 0x02000000U) {
+            if (nor_driver_has_literal(0x01F9F000U, 0x09FC0000U) ||
+                nor_region_has_gen3_magic(0x01FC0000U)) {
+                save_off = 0x01FC0000U;
+                backup_off = 0x01FA0000U;
+                confirmed = true;
+            } else if (nor_driver_has_literal(0x01F9F000U, 0x09FE0000U) ||
+                       nor_region_has_gen3_magic(0x01FE0000U)) {
+                save_off = 0x01FE0000U;
+                backup_off = 0x01FC0000U;
+                confirmed = true;
+            }
+        }
+    }
+
+    if (save_off_out) *save_off_out = save_off;
+    if (backup_off_out) *backup_off_out = backup_off;
+    return confirmed;
+}
+
 bool slot2_erase_batteryless_save(
     const Slot2CartInfo *info,
     Slot2ProgressFn progress_cb,
@@ -854,16 +933,23 @@ bool slot2_erase_batteryless_save(
     }
     slot2_init_bus();
     slot2_reassert_bus(info);
+    uint32_t save_off = 0x00FC0000U;
+    uint32_t backup_off = 0x00FA0000U;
+    (void)slot2_detect_batteryless_save_offset(info, &save_off, &backup_off);
+
     uint32_t sec_size = info->sector_size > 0 ? info->sector_size : (128U * 1024U);
-    uint32_t safe_start = info->total_size - 0x60000U;
+    uint32_t safe_start = backup_off;
     uint32_t safe_len = 0x40000U;
+    if (safe_start + safe_len > info->total_size) {
+        safe_start = info->total_size - 0x40000U;
+    }
     uint32_t safe_count = safe_len / sec_size;
     if (safe_count == 0) safe_count = 1;
 
     for (uint32_t i = 0; i < safe_count; i++) {
         uint32_t off = safe_start + i * sec_size;
         if (progress_cb) {
-            progress_cb((int)((i * 80U) / safe_count), "BORRANDO SAVE NOR (0xFA-0xFD)...", i * sec_size, safe_len);
+            progress_cb((int)((i * 80U) / safe_count), "BORRANDO SAVE NOR...", i * sec_size, safe_len);
         }
         if (!slot2_erase_sector(info, off)) {
             nor_reset_read(info->kind);
@@ -872,17 +958,397 @@ bool slot2_erase_batteryless_save(
         }
     }
 
-    uint32_t top_off = info->total_size - sec_size;
-    if (top_off >= safe_start + safe_len) {
+    uint32_t tail_off = safe_start + safe_len;
+    if (tail_off + sec_size <= info->total_size && tail_off <= 0x00FE0000U) {
         if (progress_cb) {
             progress_cb(90, "LIMPIANDO SECTOR FINAL...", safe_len, safe_len);
         }
-        (void)slot2_erase_sector(info, top_off);
+        (void)slot2_erase_sector(info, tail_off);
     }
 
     nor_reset_read(info->kind);
     if (progress_cb) {
         progress_cb(100, "PARTIDA NOR BORRADA OK!", safe_len, safe_len);
+    }
+    return true;
+}
+
+bool slot2_backup_batteryless_save(
+    const Slot2CartInfo *info,
+    uint32_t save_off,
+    uint32_t save_len,
+    const char *out_path,
+    Slot2ProgressFn progress_cb,
+    char *err_out,
+    int err_out_len
+) {
+    slot2_init_bus();
+    slot2_reassert_bus(info);
+    if (save_len == 0 || save_len > 0x20000U) {
+        save_len = 0x20000U;
+    }
+    FILE *fp = fopen(out_path, "wb");
+    if (!fp) {
+        snprintf(err_out, err_out_len, "No se pudo crear backup .sav.");
+        return false;
+    }
+
+    volatile uint16_t *rom16 = GBA_ROM_U16;
+    uint32_t done = 0;
+    while (done < save_len) {
+        slot2_reassert_bus(info);
+        uint32_t remain = save_len - done;
+        uint32_t chunk = remain > sizeof(s_io_buf) ? sizeof(s_io_buf) : remain;
+        DC_InvalidateRange((void *)(uintptr_t)(rom16 + ((save_off + done) >> 1)), chunk);
+        uint16_t *dst = (uint16_t *)s_io_buf;
+        uint32_t words = chunk >> 1;
+        for (uint32_t i = 0; i < words; i++) {
+            dst[i] = rom16[((save_off + done) >> 1) + i];
+        }
+        if (fwrite(s_io_buf, 1, chunk, fp) != chunk) {
+            fclose(fp);
+            snprintf(err_out, err_out_len, "Error escribiendo backup .sav.");
+            return false;
+        }
+        done += chunk;
+        if (progress_cb) {
+            progress_cb((int)((done * 100U) / save_len), "BACKUP SAVE NOR...", done, save_len);
+        }
+    }
+    fclose(fp);
+    return true;
+}
+
+bool slot2_flash_batteryless_save(
+    const Slot2CartInfo *info,
+    uint32_t save_off,
+    uint32_t backup_off,
+    const char *file_path,
+    uint32_t payload_size,
+    Slot2ProgressFn progress_cb,
+    char *err_out,
+    int err_out_len
+) {
+    if (!info || !info->writable) {
+        snprintf(err_out, err_out_len, "Cartucho Slot-2 no escribible.");
+        return false;
+    }
+    if (payload_size == 0U) {
+        snprintf(err_out, err_out_len, "Archivo .sav vacio.");
+        return false;
+    }
+    uint32_t write_len = payload_size > 0x20000U ? 0x20000U : payload_size;
+    if (save_off + 0x20000U > info->total_size) {
+        snprintf(err_out, err_out_len, "Offset NOR 0x%06lX fuera de rango.", (unsigned long)save_off);
+        return false;
+    }
+
+    FILE *fp = fopen(file_path, "rb");
+    if (!fp) {
+        snprintf(err_out, err_out_len, "No se pudo abrir .sav en SD.");
+        return false;
+    }
+
+    slot2_init_bus();
+    slot2_reassert_bus(info);
+    uint32_t sec_size = info->sector_size > 0 ? info->sector_size : (128U * 1024U);
+    bool use_amd_buf = (is_amd_family(info->kind) &&
+                        info->kind != S2_FLASH_AMD_5555 &&
+                        info->kind != S2_FLASH_AMD_555_SWAP &&
+                        info->write_buf_words >= 16U);
+    uint32_t buf_words = use_amd_buf ? info->write_buf_words : 1U;
+
+    /* Step 1: Erase backup sector (so stale backup is not restored) + save sector (0% -> 25%) */
+    if (backup_off != save_off && backup_off + 0x20000U <= info->total_size) {
+        for (uint32_t off = backup_off; off < backup_off + 0x20000U; off += sec_size) {
+            if (progress_cb) {
+                progress_cb(5, "LIMPIANDO BACKUP NOR...", 0, write_len);
+            }
+            if (!slot2_erase_sector(info, off)) {
+                fclose(fp);
+                nor_reset_read(info->kind);
+                snprintf(err_out, err_out_len, "Error borrando backup 0x%06lX.", (unsigned long)off);
+                return false;
+            }
+        }
+    }
+
+    for (uint32_t off = save_off; off < save_off + 0x20000U; off += sec_size) {
+        if (progress_cb) {
+            progress_cb(15, "BORRANDO SECTOR SAVE NOR...", 0, write_len);
+        }
+        if (!slot2_erase_sector(info, off)) {
+            fclose(fp);
+            nor_reset_read(info->kind);
+            snprintf(err_out, err_out_len, "Error borrando save 0x%06lX.", (unsigned long)off);
+            return false;
+        }
+    }
+
+    /* Step 2: Program .sav words into save_off (25% -> 80%) */
+    uint32_t written = 0;
+    while (written < write_len) {
+        uint32_t remain = write_len - written;
+        uint32_t chunk = remain > sizeof(s_io_buf) ? sizeof(s_io_buf) : remain;
+        if (fread(s_io_buf, 1, chunk, fp) != chunk) {
+            fclose(fp);
+            nor_reset_read(info->kind);
+            snprintf(err_out, err_out_len, "Error leyendo .sav en SD.");
+            return false;
+        }
+        slot2_reassert_bus(info);
+        if ((chunk & 1U) != 0U) {
+            s_io_buf[chunk++] = 0xFFU;
+        }
+        uint32_t words_in_chunk = chunk >> 1;
+        const uint16_t *wptr = (const uint16_t *)s_io_buf;
+        uint32_t wi = 0;
+
+        while (wi < words_in_chunk) {
+            uint32_t cur_byte_off = save_off + written + (wi << 1);
+            if (use_amd_buf) {
+                uint32_t page_mask = (buf_words << 1) - 1U;
+                uint32_t words_to_page_end = ((buf_words << 1) - (cur_byte_off & page_mask)) >> 1;
+                uint32_t cnt = words_in_chunk - wi;
+                if (cnt > words_to_page_end) cnt = words_to_page_end;
+                if (cnt > buf_words) cnt = buf_words;
+                if (!amd_program_buffer(info, cur_byte_off, &wptr[wi], cnt)) {
+                    use_amd_buf = false;
+                    for (uint32_t k = 0; k < cnt; k++) {
+                        if (!nor_program_word(info, cur_byte_off + (k << 1), wptr[wi + k])) {
+                            fclose(fp);
+                            nor_reset_read(info->kind);
+                            snprintf(err_out, err_out_len, "Error grabando save @ 0x%06lX.",
+                                     (unsigned long)(cur_byte_off + (k << 1)));
+                            return false;
+                        }
+                    }
+                }
+                wi += cnt;
+            } else {
+                if (!nor_program_word(info, cur_byte_off, wptr[wi])) {
+                    fclose(fp);
+                    nor_reset_read(info->kind);
+                    snprintf(err_out, err_out_len, "Error grabando save @ 0x%06lX.",
+                             (unsigned long)cur_byte_off);
+                    return false;
+                }
+                wi++;
+            }
+        }
+        written += chunk;
+        if (progress_cb) {
+            int pct = 25 + (int)(((uint64_t)written * 55U) / write_len);
+            if (pct > 80) pct = 80;
+            progress_cb(pct, "GRABANDO SAVE EN NOR...", written, write_len);
+        }
+    }
+
+    nor_reset_read(info->kind);
+
+    /* Step 3: Verify byte-for-byte (80% -> 100%) */
+    fseek(fp, 0, SEEK_SET);
+    uint32_t verified = 0;
+    volatile uint16_t *rom16 = GBA_ROM_U16;
+    while (verified < write_len) {
+        uint32_t remain = write_len - verified;
+        uint32_t chunk = remain > sizeof(s_io_buf) ? sizeof(s_io_buf) : remain;
+        if (fread(s_io_buf, 1, chunk, fp) != chunk) {
+            fclose(fp);
+            snprintf(err_out, err_out_len, "Error leyendo SD al verificar save.");
+            return false;
+        }
+        slot2_reassert_bus(info);
+        DC_InvalidateRange((void *)(uintptr_t)(rom16 + ((save_off + verified) >> 1)), chunk);
+        uint32_t words = chunk >> 1;
+        const uint16_t *exp = (const uint16_t *)s_io_buf;
+        for (uint32_t i = 0; i < words; i++) {
+            uint16_t got = rom16[((save_off + verified) >> 1) + i];
+            if (got != exp[i]) {
+                fclose(fp);
+                snprintf(err_out, err_out_len, "Verif save fallo @ 0x%06lX.",
+                         (unsigned long)(save_off + verified + (i << 1)));
+                return false;
+            }
+        }
+        verified += chunk;
+        if (progress_cb) {
+            int pct = 80 + (int)(((uint64_t)verified * 20U) / write_len);
+            if (pct > 100) pct = 100;
+            progress_cb(pct, "VERIFICANDO SAVE NOR...", verified, write_len);
+        }
+    }
+
+    fclose(fp);
+    if (progress_cb) {
+        progress_cb(100, "SAVE NOR GRABADO Y VERIFICADO!", write_len, write_len);
+    }
+    return true;
+}
+
+/* ============================================================================
+ * Dedicated GBA Flash 512K / 1M Save Chip Engine (0x0A000000)
+ * ============================================================================ */
+
+static void gba_flash_set_bank(uint8_t bank) {
+    volatile uint8_t *sram = GBA_SRAM_U8;
+    sram[0x5555U] = 0xAAU;
+    sram[0x2AAAU] = 0x55U;
+    sram[0x5555U] = 0xB0U;
+    sram[0x0000U] = (uint8_t)(bank & 1U);
+    bus_delay(32);
+}
+
+static bool gba_flash_wait_byte(volatile uint8_t *addr, uint8_t expected) {
+    for (uint32_t t = 0; t < 0x00400000U; t++) {
+        if (*addr == expected) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool gba_flash_erase_4k(uint16_t off) {
+    volatile uint8_t *sram = GBA_SRAM_U8;
+    sram[0x5555U] = 0xAAU;
+    sram[0x2AAAU] = 0x55U;
+    sram[0x5555U] = 0x80U;
+    sram[0x5555U] = 0xAAU;
+    sram[0x2AAAU] = 0x55U;
+    sram[off]     = 0x30U;
+    return gba_flash_wait_byte(&sram[off], 0xFFU);
+}
+
+bool slot2_backup_gba_flash(
+    uint32_t flash_size,
+    const char *out_path,
+    Slot2ProgressFn progress_cb,
+    char *err_out,
+    int err_out_len
+) {
+    if (flash_size != 65536U && flash_size != 131072U) {
+        flash_size = 131072U;
+    }
+    slot2_init_bus();
+    slot2_apply_timing(0x000FU);
+    FILE *fp = fopen(out_path, "wb");
+    if (!fp) {
+        snprintf(err_out, err_out_len, "No se pudo crear backup Flash.");
+        return false;
+    }
+    volatile uint8_t *sram = GBA_SRAM_U8;
+    uint32_t banks = (flash_size > 65536U) ? 2U : 1U;
+    uint32_t done = 0;
+    for (uint32_t b = 0; b < banks; b++) {
+        slot2_apply_timing(0x000FU);
+        if (banks > 1U) gba_flash_set_bank((uint8_t)b);
+        for (uint32_t off = 0; off < 65536U; off += sizeof(s_io_buf)) {
+            slot2_apply_timing(0x000FU);
+            if (banks > 1U) gba_flash_set_bank((uint8_t)b);
+            for (uint32_t i = 0; i < sizeof(s_io_buf); i++) {
+                s_io_buf[i] = sram[off + i];
+            }
+            if (fwrite(s_io_buf, 1, sizeof(s_io_buf), fp) != sizeof(s_io_buf)) {
+                fclose(fp);
+                snprintf(err_out, err_out_len, "Error escribiendo backup Flash.");
+                return false;
+            }
+            done += sizeof(s_io_buf);
+            if (progress_cb) {
+                progress_cb((int)((done * 100U) / flash_size), "BACKUP GBA FLASH...", done, flash_size);
+            }
+        }
+    }
+    if (banks > 1U) gba_flash_set_bank(0U);
+    fclose(fp);
+    return true;
+}
+
+bool slot2_flash_gba_flash(
+    uint32_t flash_size,
+    const char *file_path,
+    uint32_t payload_size,
+    Slot2ProgressFn progress_cb,
+    char *err_out,
+    int err_out_len
+) {
+    if (flash_size != 65536U && flash_size != 131072U) {
+        flash_size = 131072U;
+    }
+    uint32_t write_len = payload_size > flash_size ? flash_size : payload_size;
+    if (write_len == 0U) {
+        snprintf(err_out, err_out_len, "Archivo .sav vacio.");
+        return false;
+    }
+
+    FILE *fp = fopen(file_path, "rb");
+    if (!fp) {
+        snprintf(err_out, err_out_len, "No se pudo abrir .sav en SD.");
+        return false;
+    }
+
+    slot2_init_bus();
+    slot2_apply_timing(0x000FU);
+    volatile uint8_t *sram = GBA_SRAM_U8;
+    uint32_t total_sectors = (write_len + 4095U) / 4096U;
+    uint32_t done = 0;
+
+    for (uint32_t sec = 0; sec < total_sectors; sec++) {
+        uint32_t abs_off = sec * 4096U;
+        uint8_t bank = (uint8_t)(abs_off >> 16);
+        uint16_t bank_off = (uint16_t)(abs_off & 0xFFFFU);
+        uint32_t remain = write_len - abs_off;
+        uint32_t chunk = remain > 4096U ? 4096U : remain;
+
+        if (fread(s_io_buf, 1, chunk, fp) != chunk) {
+            fclose(fp);
+            snprintf(err_out, err_out_len, "Error leyendo .sav en SD.");
+            return false;
+        }
+        slot2_apply_timing(0x000FU);
+        if (flash_size > 65536U) gba_flash_set_bank(bank);
+
+        if (!gba_flash_erase_4k(bank_off)) {
+            fclose(fp);
+            snprintf(err_out, err_out_len, "Error borrando sector Flash %lu.", (unsigned long)sec);
+            return false;
+        }
+
+        for (uint32_t i = 0; i < chunk; i++) {
+            uint8_t val = s_io_buf[i];
+            if (val == 0xFFU) continue;
+            sram[0x5555U] = 0xAAU;
+            sram[0x2AAAU] = 0x55U;
+            sram[0x5555U] = 0xA0U;
+            sram[bank_off + i] = val;
+            if (!gba_flash_wait_byte(&sram[bank_off + i], val)) {
+                fclose(fp);
+                snprintf(err_out, err_out_len, "Error grabando Flash @ 0x%05lX.",
+                         (unsigned long)(abs_off + i));
+                return false;
+            }
+        }
+
+        /* Verify sector immediately */
+        for (uint32_t i = 0; i < chunk; i++) {
+            if (sram[bank_off + i] != s_io_buf[i]) {
+                fclose(fp);
+                snprintf(err_out, err_out_len, "Verif Flash fallo @ 0x%05lX.",
+                         (unsigned long)(abs_off + i));
+                return false;
+            }
+        }
+
+        done += chunk;
+        if (progress_cb) {
+            progress_cb((int)((done * 100U) / write_len), "GRABANDO GBA FLASH...", done, write_len);
+        }
+    }
+
+    if (flash_size > 65536U) gba_flash_set_bank(0U);
+    fclose(fp);
+    if (progress_cb) {
+        progress_cb(100, "GBA FLASH GRABADA OK!", write_len, write_len);
     }
     return true;
 }
@@ -914,28 +1380,321 @@ bool slot2_backup_sram(const char *out_path, Slot2ProgressFn progress_cb, char *
     return true;
 }
 
-bool slot2_restore_sram(const char *in_path, Slot2ProgressFn progress_cb, char *err_out, int err_out_len) {
+bool slot2_flash_sram_file(
+    const char *in_path,
+    uint32_t payload_size,
+    Slot2ProgressFn progress_cb,
+    char *err_out,
+    int err_out_len
+) {
     slot2_init_bus();
     FILE *fp = fopen(in_path, "rb");
     if (!fp) {
         snprintf(err_out, err_out_len, "No se pudo abrir .sav en SD.");
         return false;
     }
+    uint32_t write_len = (payload_size > 0U && payload_size < SRAM_SIZE_BYTES)
+                             ? payload_size
+                             : SRAM_SIZE_BYTES;
     volatile uint8_t *sram = GBA_SRAM_U8;
     uint32_t done = 0;
-    while (done < SRAM_SIZE_BYTES) {
-        size_t rd = fread(s_io_buf, 1, sizeof(s_io_buf), fp);
+    while (done < write_len) {
+        uint32_t remain = write_len - done;
+        uint32_t chunk = remain > sizeof(s_io_buf) ? sizeof(s_io_buf) : remain;
+        size_t rd = fread(s_io_buf, 1, chunk, fp);
         if (rd == 0) break;
         slot2_reassert_bus(NULL);
         for (size_t i = 0; i < rd; i++) {
             sram[done + i] = s_io_buf[i];
         }
+        for (size_t i = 0; i < rd; i++) {
+            if (sram[done + i] != s_io_buf[i]) {
+                fclose(fp);
+                snprintf(err_out, err_out_len, "Verif SRAM fallo @ 0x%04lX.",
+                         (unsigned long)(done + i));
+                return false;
+            }
+        }
         done += (uint32_t)rd;
         if (progress_cb) {
-            progress_cb((int)((done * 100U) / SRAM_SIZE_BYTES),
-                        "RESTAURANDO SRAM EN SLOT-2...", done, SRAM_SIZE_BYTES);
+            progress_cb((int)((done * 100U) / write_len),
+                        "GRABANDO SRAM EN SLOT-2...", done, write_len);
         }
     }
     fclose(fp);
-    return done > 0;
+    if (done == 0U) {
+        snprintf(err_out, err_out_len, "Archivo .sav vacio.");
+        return false;
+    }
+    return true;
+}
+
+bool slot2_restore_sram(const char *in_path, Slot2ProgressFn progress_cb, char *err_out, int err_out_len) {
+    return slot2_flash_sram_file(in_path, SRAM_SIZE_BYTES, progress_cb, err_out, err_out_len);
+}
+
+/* ============================================================================
+ * Nintendo DS Slot-1 SPI Save Engine (AUXSPICNT 0x040001A0 / AUXSPIDATA 0x040001A2)
+ * ============================================================================ */
+
+#define NDS_AUXSPICNT  (*(volatile uint16_t *)0x040001A0U)
+#define NDS_AUXSPIDATA (*(volatile uint8_t  *)0x040001A2U)
+
+static void nds_card_owner_arm9(void) {
+#if defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
+    sysSetCardOwner(BUS_OWNER_ARM9);
+#if defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
+}
+
+static inline void nds_spi_wait(void) {
+    for (uint32_t t = 0; t < 0x100000U; t++) {
+        if ((NDS_AUXSPICNT & 0x0080U) == 0U) {
+            return;
+        }
+    }
+}
+
+static uint8_t nds_spi_xfer(uint8_t val, bool hold_cs) {
+    NDS_AUXSPICNT = (uint16_t)(0xA000U | (hold_cs ? 0x0040U : 0x0000U));
+    NDS_AUXSPIDATA = val;
+    nds_spi_wait();
+    return NDS_AUXSPIDATA;
+}
+
+static void nds_spi_deselect(void) {
+    NDS_AUXSPICNT = 0x0000U;
+    bus_delay(48);
+}
+
+static uint8_t nds_spi_rdsr(void) {
+    nds_spi_xfer(0x05U, true);
+    uint8_t sr = nds_spi_xfer(0x00U, false);
+    nds_spi_deselect();
+    return sr;
+}
+
+static bool nds_spi_wait_ready(void) {
+    for (uint32_t t = 0; t < 200000U; t++) {
+        uint8_t sr = nds_spi_rdsr();
+        if ((sr & 0x01U) == 0U) {
+            return true;
+        }
+        bus_delay(64);
+    }
+    return false;
+}
+
+static void nds_spi_wren(void) {
+    nds_spi_xfer(0x06U, false);
+    nds_spi_deselect();
+}
+
+static void nds_spi_read_bytes(uint32_t addr, uint8_t *dst, uint32_t len, bool addr24) {
+    nds_spi_xfer(0x03U, true);
+    if (addr24) {
+        nds_spi_xfer((uint8_t)((addr >> 16) & 0xFFU), true);
+    }
+    nds_spi_xfer((uint8_t)((addr >> 8) & 0xFFU), true);
+    nds_spi_xfer((uint8_t)(addr & 0xFFU), true);
+    for (uint32_t i = 0; i < len; i++) {
+        dst[i] = nds_spi_xfer(0x00U, (i + 1U) < len);
+    }
+    nds_spi_deselect();
+}
+
+static bool nds_spi_write_page(uint32_t addr, const uint8_t *src, uint32_t len, bool addr24, uint8_t cmd) {
+    nds_spi_wren();
+    nds_spi_xfer(cmd, true);
+    if (addr24) {
+        nds_spi_xfer((uint8_t)((addr >> 16) & 0xFFU), true);
+    }
+    nds_spi_xfer((uint8_t)((addr >> 8) & 0xFFU), true);
+    nds_spi_xfer((uint8_t)(addr & 0xFFU), true);
+    for (uint32_t i = 0; i < len; i++) {
+        nds_spi_xfer(src[i], (i + 1U) < len);
+    }
+    nds_spi_deselect();
+    return nds_spi_wait_ready();
+}
+
+uint32_t slot1_nds_detect_save_size(bool *is_flash_out) {
+    if (is_flash_out) *is_flash_out = false;
+    nds_card_owner_arm9();
+    nds_spi_deselect();
+
+    /* 1. JEDEC RDID (0x9F) for SPI Flash (Pokemon D/P/Pt/HG/SS/B/W/B2/W2 = 512 KB, others 256 KB..1 MB) */
+    nds_spi_xfer(0x9FU, true);
+    uint8_t id0 = nds_spi_xfer(0x00U, true);
+    uint8_t id1 = nds_spi_xfer(0x00U, true);
+    uint8_t id2 = nds_spi_xfer(0x00U, false);
+    nds_spi_deselect();
+    (void)id1;
+
+    if (id0 != 0x00U && id0 != 0xFFU && id2 >= 0x11U && id2 <= 0x15U) {
+        if (is_flash_out) *is_flash_out = true;
+        return 1U << id2;
+    }
+
+    /* 2. Probe RDSR for standard 16-bit NDS SPI EEPROM (64 KB / 8 KB) */
+    uint8_t sr = nds_spi_rdsr();
+    if (sr != 0xFFU && (sr & 0xF0U) == 0x00U) {
+        uint8_t b0[16], b8k[16];
+        nds_spi_read_bytes(0x0000U, b0, 16U, false);
+        nds_spi_read_bytes(0x2000U, b8k, 16U, false);
+        bool mirrored_8k = (memcmp(b0, b8k, 16U) == 0);
+        if (is_flash_out) *is_flash_out = false;
+        return mirrored_8k ? 8192U : 65536U;
+    }
+
+    return 0U;
+}
+
+bool slot1_nds_backup_save(
+    uint32_t save_size,
+    bool is_flash,
+    const char *out_path,
+    Slot2ProgressFn progress_cb,
+    char *err_out,
+    int err_out_len
+) {
+    if (save_size == 0U) {
+        snprintf(err_out, err_out_len, "Save NDS Slot-1 no detectado.");
+        return false;
+    }
+    FILE *fp = fopen(out_path, "wb");
+    if (!fp) {
+        snprintf(err_out, err_out_len, "No se pudo crear backup NDS.");
+        return false;
+    }
+
+    bool addr24 = is_flash || (save_size > 65536U);
+    uint32_t done = 0;
+    while (done < save_size) {
+        uint32_t remain = save_size - done;
+        uint32_t chunk = remain > 4096U ? 4096U : remain;
+        nds_card_owner_arm9();
+        nds_spi_read_bytes(done, s_io_buf, chunk, addr24);
+        if (fwrite(s_io_buf, 1, chunk, fp) != chunk) {
+            fclose(fp);
+            snprintf(err_out, err_out_len, "Error escribiendo backup NDS.");
+            return false;
+        }
+        done += chunk;
+        if (progress_cb) {
+            progress_cb((int)((done * 100U) / save_size), "BACKUP SAVE NDS SLOT-1...", done, save_size);
+        }
+    }
+    fclose(fp);
+    return true;
+}
+
+bool slot1_nds_flash_save(
+    uint32_t save_size,
+    bool is_flash,
+    const char *file_path,
+    uint32_t payload_size,
+    Slot2ProgressFn progress_cb,
+    char *err_out,
+    int err_out_len
+) {
+    if (save_size == 0U || payload_size == 0U) {
+        snprintf(err_out, err_out_len, "Save NDS invalido.");
+        return false;
+    }
+    uint32_t write_len = payload_size > save_size ? save_size : payload_size;
+    FILE *fp = fopen(file_path, "rb");
+    if (!fp) {
+        snprintf(err_out, err_out_len, "No se pudo abrir save en SD.");
+        return false;
+    }
+
+    bool addr24 = is_flash || (save_size > 65536U);
+    uint32_t page_sz = is_flash ? 256U : 32U;
+    uint8_t write_cmd = is_flash ? 0x0AU : 0x02U; /* 0x0A = NDS Flash Page Write (auto-erase) */
+    uint8_t vbuf[256];
+    uint32_t done = 0;
+
+    while (done < write_len) {
+        uint32_t remain = write_len - done;
+        uint32_t chunk = remain > 4096U ? 4096U : remain;
+        if (fread(s_io_buf, 1, chunk, fp) != chunk) {
+            fclose(fp);
+            snprintf(err_out, err_out_len, "Error leyendo save en SD.");
+            return false;
+        }
+
+        nds_card_owner_arm9();
+        for (uint32_t off = 0; off < chunk; off += page_sz) {
+            uint32_t plen = (chunk - off) > page_sz ? page_sz : (chunk - off);
+            uint32_t addr = done + off;
+            if (!nds_spi_write_page(addr, &s_io_buf[off], plen, addr24, write_cmd)) {
+                fclose(fp);
+                snprintf(err_out, err_out_len, "Timeout SPI NDS @ 0x%05lX.", (unsigned long)addr);
+                return false;
+            }
+            nds_spi_read_bytes(addr, vbuf, plen, addr24);
+            if (memcmp(vbuf, &s_io_buf[off], plen) != 0) {
+                /* Fallback for SPI Flash chips that require explicit 4KB erase (0x20) + Page Program (0x02) */
+                if (is_flash && write_cmd == 0x0AU && (addr & 0x0FFFU) == 0U) {
+                    nds_spi_wren();
+                    nds_spi_xfer(0x20U, true);
+                    nds_spi_xfer((uint8_t)((addr >> 16) & 0xFFU), true);
+                    nds_spi_xfer((uint8_t)((addr >> 8) & 0xFFU), true);
+                    nds_spi_xfer((uint8_t)(addr & 0xFFU), false);
+                    nds_spi_deselect();
+                    if (nds_spi_wait_ready() &&
+                        nds_spi_write_page(addr, &s_io_buf[off], plen, addr24, 0x02U)) {
+                        nds_spi_read_bytes(addr, vbuf, plen, addr24);
+                        if (memcmp(vbuf, &s_io_buf[off], plen) == 0) {
+                            write_cmd = 0x02U;
+                            continue;
+                        }
+                    }
+                }
+                fclose(fp);
+                snprintf(err_out, err_out_len, "Verif NDS SPI fallo @ 0x%05lX.", (unsigned long)addr);
+                return false;
+            }
+        }
+
+        done += chunk;
+        if (progress_cb) {
+            progress_cb((int)((done * 100U) / write_len), "GRABANDO SAVE NDS SLOT-1...", done, write_len);
+        }
+    }
+
+    fclose(fp);
+    if (progress_cb) {
+        progress_cb(100, "SAVE NDS GRABADO Y VERIFICADO!", write_len, write_len);
+    }
+    return true;
+}
+
+uint32_t save_file_effective_size(const char *file_path, uint32_t raw_size, bool *is_dsv_out) {
+    if (is_dsv_out) *is_dsv_out = false;
+    if (!file_path || raw_size <= 122U) {
+        return raw_size;
+    }
+    FILE *fp = fopen(file_path, "rb");
+    if (!fp) {
+        return raw_size;
+    }
+    char sig[16];
+    bool matched = false;
+    if (fseek(fp, (long)(raw_size - 16U), SEEK_SET) == 0 && fread(sig, 1, 16, fp) == 16) {
+        if (memcmp(sig, "|-DESMUME SAVE-|", 16) == 0) {
+            matched = true;
+        }
+    }
+    fclose(fp);
+    if (matched) {
+        if (is_dsv_out) *is_dsv_out = true;
+        return raw_size - 122U;
+    }
+    return raw_size;
 }

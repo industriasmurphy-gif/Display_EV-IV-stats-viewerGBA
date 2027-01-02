@@ -860,7 +860,7 @@ function buildIwramNorWorker(): Uint8Array {
   //   [sp+4]  = src / offset
   //   [sp+8]  = SAVE_BASE
   //   [sp+12] = BACKUP_BASE
-  //   [sp+16] = kindFlags (low byte: 1=AMD_555, 2=Intel_28F, 3=SST_5555, 4=AMD_AAA_1554, 5=AMD_AA8, 6=AMD_555_SWAP, 7=AMD_AAA_SWAP; bit8: two64k)
+  //   [sp+16] = kindFlags (low byte: 1=AMD_555, 2=Intel_28F, 3=SST_5555, 4=AMD_AAA_1554, 5=AMD_AA8, 6=AMD_555_SWAP, 7=AMD_AAA_SWAP; bit8: two64k; bit9: eccStrict)
   //   [sp+20] = skipStart | (skipEnd << 8)
   a.label('worker_entry');
   a.push(0xf0, true); // push {r4-r7, lr}
@@ -1096,11 +1096,24 @@ function buildIwramNorWorker(): Uint8Array {
   a.bl('nor_erase_block');
   a.b('worker_exit');
 
+  a.label('worker_fail');
+  a.movImm(0, 1);
+
+  a.label('worker_exit');
+  // Return NOR cleanly to Read Array mode (both Intel 0xFF and AMD 0xF0)
+  a.ldrLit(4, GBA_ROM_BASE);
+  a.movImm(5, 0xff);
+  a.strhImm(5, 4, 0);
+  a.movImm(5, 0xf0);
+  a.strhImm(5, 4, 0);
+  a.addSp(24);
+  a.pop(0xf0, false); // pop {r4-r7}
+  a.pop(0x02, false); // pop {r1} = lr
+  a.bx(1);
+
   // === ProgramFlashByte(0x8000|sectorNum, offset, data, SAVE_BASE) ===
-  // 100% M29EW 64-bit ECC-safe: copies the 4 KB sector to EWRAM_SECTOR_BUF, patches the
-  // single byte, and runs an atomic single-sector erase-and-program so an 8-byte ECC page
-  // (e.g. Emerald's signature 0xFF8..0xFFB adjacent to counter 0xFFC..0xFFF) is NEVER
-  // double-programmed without an erase!
+  // Uses instant 1-word direct write on non-ECC NOR (Spansion S29GL, etc.) or blank 8-byte
+  // ECC lines on Micron M29EW, falling back to atomic single-sector erase-and-program when needed.
   a.label('worker_prog_byte');
   a.movImm(4, 0x1f);
   a.andReg(0, 4); // r0 = sectorNum 0..31
@@ -1117,8 +1130,60 @@ function buildIwramNorWorker(): Uint8Array {
   // Early exit if byte already equals data
   a.ldrbReg(2, 4, 6);
   a.cmpReg(2, 7);
-  a.bne('pb_copy_sector');
+  a.bne('pb_try_fast');
   a.movImm(0, 0);
+  a.b('worker_exit');
+
+  // Fast 1-word ProgramFlashByte path (15 us vs 1.5 s!):
+  // Allowed ONLY if (oldByte & data) == data (pure 1->0 bit transitions) AND EITHER:
+  //   - Chip is non-ECC (bit 9 = 0, e.g. Spansion S29GL 0001/0002, Macronix, SST), OR
+  //   - Entire 8-byte aligned ECC line [addr & ~7 .. +7] is blank 0xFFFFFFFFFFFFFFFF (100% M29EW-safe!).
+  a.label('pb_try_fast');
+  a.movReg(0, 2);
+  a.andReg(0, 7);
+  a.cmpReg(0, 7);
+  a.bne('pb_copy_sector'); // needs 0->1 bit transition -> must erase
+
+  a.ldrSp(0, 16); // kindFlags
+  a.movImm(1, 2);
+  a.lslImm(1, 1, 8); // 0x0200 = FLAG_ECC_STRICT
+  a.tstReg(0, 1);
+  a.beq('pb_fast_write'); // non-ECC NOR (Spansion S29GL, etc.): direct 1-word program!
+
+  // Strict ECC (Micron M29EW): check if all 8 bytes of aligned ECC line are 0xFF
+  a.addReg(0, 4, 6);
+  a.movImm(1, 7);
+  a.bicReg(0, 1); // addr & ~7
+  a.ldrImm(1, 0, 0);
+  a.ldrImm(2, 0, 4);
+  a.andReg(1, 2);
+  a.ldrLit(3, 0xffffffff);
+  a.cmpReg(1, 3);
+  a.bne('pb_copy_sector'); // ECC line already programmed -> atomic erase-and-reprogram!
+
+  a.label('pb_fast_write');
+  a.addReg(0, 4, 6);
+  a.movImm(1, 1);
+  a.bicReg(0, 1); // r0 = aligned halfword address (addr & ~1)
+  a.ldrhImm(1, 0, 0); // r1 = old halfword
+  a.movImm(2, 1);
+  a.tstReg(6, 2);
+  a.bne('pb_fast_hi');
+  // Even byte (low 8 bits)
+  a.movImm(2, 0xff);
+  a.bicReg(1, 2);
+  a.orrReg(1, 7);
+  a.b('pb_fast_prog');
+  a.label('pb_fast_hi');
+  // Odd byte (high 8 bits)
+  a.movImm(2, 0xff);
+  a.lslImm(2, 2, 8);
+  a.bicReg(1, 2);
+  a.lslImm(3, 7, 8);
+  a.orrReg(1, 3);
+  a.label('pb_fast_prog');
+  a.ldrSp(2, 16); // kindFlags
+  a.bl('nor_prog_u16');
   a.b('worker_exit');
 
   a.label('pb_copy_sector');
@@ -1154,21 +1219,6 @@ function buildIwramNorWorker(): Uint8Array {
   a.lslImm(1, 1, 8);
   a.orrReg(1, 0);
   a.b('store_skip_range');
-
-  a.label('worker_fail');
-  a.movImm(0, 1);
-
-  a.label('worker_exit');
-  // Return NOR cleanly to Read Array mode (both Intel 0xFF and AMD 0xF0)
-  a.ldrLit(4, GBA_ROM_BASE);
-  a.movImm(5, 0xff);
-  a.strhImm(5, 4, 0);
-  a.movImm(5, 0xf0);
-  a.strhImm(5, 4, 0);
-  a.addSp(24);
-  a.pop(0xf0, false); // pop {r4-r7}
-  a.pop(0x02, false); // pop {r1} = lr
-  a.bx(1);
 
   // Flush pool #1 before helper subroutines
   a.flushPool();
@@ -1283,6 +1333,7 @@ function buildIwramNorWorker(): Uint8Array {
   a.nop();
   a.ldrhImm(0, 4, 0); // id0
   a.ldrhImm(1, 4, 2); // id1
+  a.strSp(0, 4);      // save id0 for ECC vendor check
   a.movImm(7, 0xf0);
   a.strhImm(7, 4, 0);
 
@@ -1309,6 +1360,7 @@ function buildIwramNorWorker(): Uint8Array {
   a.nop();
   a.ldrhImm(0, 4, 0); // id0 (e.g. 0x0002 or 0x008A)
   a.ldrhImm(1, 4, 2); // id1 (e.g. 0x227D)
+  a.strSp(0, 4);      // save id0 for ECC vendor check
   a.movImm(7, 0xf0);
   a.strhImm(7, 4, 0);
 
@@ -1436,6 +1488,7 @@ function buildIwramNorWorker(): Uint8Array {
   a.nop();
   a.ldrhImm(0, 4, 0);
   a.ldrhImm(1, 4, 2);
+  a.strSp(0, 4);
   a.movImm(7, 0xff);
   a.strhImm(7, 4, 0);
 
@@ -1460,6 +1513,7 @@ function buildIwramNorWorker(): Uint8Array {
   a.nop();
   a.ldrhImm(0, 4, 0);
   a.ldrhImm(1, 4, 2);
+  a.strSp(0, 4);
   a.movImm(7, 0xf0);
   a.strhImm(7, 4, 0);
 
@@ -1522,6 +1576,23 @@ function buildIwramNorWorker(): Uint8Array {
   a.label('det_none');
   a.movImm(7, 0);
   a.label('det_done');
+  // Set bit 9 (FLAG_ECC_STRICT = 0x0200) for Micron / Numonyx / ST 64-bit ECC chips (id0 = 0x89, 0x8A, 0x20)
+  a.cmpImm(7, 0);
+  a.beq('det_ret');
+  a.ldrSp(0, 4);
+  a.movImm(1, 0xff);
+  a.andReg(0, 1);
+  a.cmpImm(0, 0x89);
+  a.beq('det_mark_ecc');
+  a.cmpImm(0, 0x8a);
+  a.beq('det_mark_ecc');
+  a.cmpImm(0, 0x20);
+  a.bne('det_ret');
+  a.label('det_mark_ecc');
+  a.movImm(0, 2);
+  a.lslImm(0, 0, 8); // 0x0200
+  a.orrReg(7, 0);
+  a.label('det_ret');
   a.movReg(0, 7);
   a.addSp(8);
   a.pop(0xf0, false);
@@ -1598,8 +1669,10 @@ function buildIwramNorWorker(): Uint8Array {
   a.bl('nor_erase_single');
   a.cmpImm(0, 0);
   a.bne('eb_exit');
-  a.lsrImm(0, 5, 8);
-  a.cmpImm(0, 0);
+  // Test ONLY bit 8 (two64k), ignoring bit 9 (FLAG_ECC_STRICT)
+  a.movImm(0, 1);
+  a.lslImm(0, 0, 8);
+  a.tstReg(5, 0);
   a.beq('eb_ok');
   // Second 64 KB half
   a.movImm(0, 1);
@@ -2232,20 +2305,21 @@ export function patchRomForBatterylessRepro(inputRom: Uint8Array): BatterylessPa
   // fall through into bl_invoke_iwram
 
   // 8. bl_invoke_iwram(r0, r1, r2, r3):
-  //    Saves & pauses IRQs (IME/IE), Sound Timers (TM0/TM1), and DMA0..3 (stopping live DirectSound
-  //    FIFO DMA1/DMA2 bursts from touching 0x08000000 mid-NOR-command!), sets WAITCNT=0x000F
-  //    (8-cycle WS0 + 8-cycle SRAM + Prefetch OFF), copies worker to EWRAM 0x0203F400 (0 IWRAM
-  //    stack bloat), invokes worker, and cleanly restores all hardware registers while preserving r0.
-  //    Stack frame (52 bytes):
+  //    Saves & pauses IRQs (IME/IE), mutes GBA audio hardware cleanly (REG_SOUNDCNT_L &
+  //    REG_SOUNDCNT_H DirectSound L/R enables so NO loud buzzing/stuck PSG tone ever plays
+  //    during NOR erases!), pauses Sound Timers (TM0/TM1) and DMA0..3, sets WAITCNT=0x000F,
+  //    copies worker to EWRAM 0x0203F400, invokes worker, and cleanly restores all registers.
+  //    Stack frame (60 bytes):
   //      [sp+0..12]  = r0..r3
   //      [sp+16] = REG_IME (0x04000208)      [sp+20] = REG_IE (0x04000200)
   //      [sp+24] = REG_WAITCNT (0x04000204)  [sp+28] = REG_TM0CNT_H (0x04000102)
   //      [sp+32] = REG_TM1CNT_H (0x04000106) [sp+36] = REG_DMA0CNT_H (0x040000BA)
   //      [sp+40] = REG_DMA1CNT_H (0x040000C6)[sp+44] = REG_DMA2CNT_H (0x040000D2)
-  //      [sp+48] = REG_DMA3CNT_H (0x040000DE)
+  //      [sp+48] = REG_DMA3CNT_H (0x040000DE)[sp+52] = REG_SOUNDCNT_L (0x04000080)
+  //      [sp+56] = REG_SOUNDCNT_H (0x04000082)
   drv.label('bl_invoke_iwram');
   drv.push(0xf0, true); // push {r4-r7, lr}
-  drv.subSp(52);
+  drv.subSp(60);
   drv.strSp(0, 0);
   drv.strSp(1, 4);
   drv.strSp(2, 8);
@@ -2262,6 +2336,18 @@ export function patchRomForBatterylessRepro(inputRom: Uint8Array): BatterylessPa
   drv.strhImm(7, 4, 0); // REG_IE = 0
   drv.ldrhImm(5, 4, 4); // WAITCNT
   drv.strSp(5, 24);
+
+  // Mute GBA PSG (REG_SOUNDCNT_L = 0) & DirectSound A/B L/R outputs (REG_SOUNDCNT_H &= ~0x3300)
+  // Eliminates loud stuck buzz/squeal during NOR Flash erase/program while preserving m4a audio state!
+  drv.ldrLit(5, 0x04000080);
+  drv.ldrhImm(6, 5, 0); // REG_SOUNDCNT_L
+  drv.strSp(6, 52);
+  drv.strhImm(7, 5, 0); // 0x0000 -> silence PSG Ch1..4 cleanly
+  drv.ldrhImm(6, 5, 2); // REG_SOUNDCNT_H
+  drv.strSp(6, 56);
+  drv.ldrLit(7, 0x00003300); // DMA Sound A/B Right & Left enable bits (8,9,12,13)
+  drv.bicReg(6, 7);
+  drv.strhImm(6, 5, 2); // silence DirectSound A/B cleanly
 
   // Save & pause Sound Timers TM0CNT_H (0x04000102) & TM1CNT_H (0x04000106)
   drv.ldrLit(5, 0x04000100);
@@ -2326,7 +2412,7 @@ export function patchRomForBatterylessRepro(inputRom: Uint8Array): BatterylessPa
   drv.ldrLit(7, (EWRAM_WORKER_BASE | 1) >>> 0);
   drv.bl('bl_call_r7');
 
-  // Restore REG_WAITCNT, DMA0..3CNT_H, TM0..1CNT_H, REG_IE, REG_IME (preserve r0!)
+  // Restore REG_WAITCNT, DMA0..3CNT_H, TM0..1CNT_H, SOUNDCNT_L/H, REG_IE, REG_IME (preserve r0!)
   drv.ldrLit(4, 0x04000200);
   drv.ldrSp(6, 24);
   drv.strhImm(6, 4, 4); // REG_WAITCNT
@@ -2347,12 +2433,18 @@ export function patchRomForBatterylessRepro(inputRom: Uint8Array): BatterylessPa
   drv.ldrSp(6, 32);
   drv.strhImm(6, 5, 6);  // TM1CNT_H
 
+  drv.ldrLit(5, 0x04000080);
+  drv.ldrSp(6, 52);
+  drv.strhImm(6, 5, 0);  // REG_SOUNDCNT_L
+  drv.ldrSp(6, 56);
+  drv.strhImm(6, 5, 2);  // REG_SOUNDCNT_H
+
   drv.ldrSp(6, 20);
   drv.strhImm(6, 4, 0);  // REG_IE
   drv.ldrSp(6, 16);
   drv.strhImm(6, 4, 8);  // REG_IME
 
-  drv.addSp(52);
+  drv.addSp(60);
   drv.pop(0xf0, false);
   drv.pop(0x02, false); // pop {r1} = lr
   drv.bx(1);

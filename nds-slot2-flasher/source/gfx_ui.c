@@ -105,14 +105,30 @@ UiScreenMode ui_get_screen_mode(void) {
     return s_screen_mode;
 }
 
-void ui_init_video(void) {
-    lcdMainOnTop();
+#define NDS_MASTER_BRIGHT_TOP (*(volatile uint16_t *)0x0400006CU)
+#define NDS_MASTER_BRIGHT_SUB (*(volatile uint16_t *)0x0400106CU)
+#define NDS_VRAM_MAIN_BG_PTR  ((volatile uint16_t *)0x06000000U)
+#define NDS_VRAM_SUB_BG_PTR   ((volatile uint16_t *)0x06200000U)
 
-    videoSetMode(MODE_5_2D);
-    videoSetModeSub(MODE_5_2D);
+void ui_init_video(void) {
+    /* Force pure black on both screens immediately before touching VRAM or BG modes */
+    NDS_MASTER_BRIGHT_TOP = (uint16_t)((2U << 14) | 16U);
+    NDS_MASTER_BRIGHT_SUB = (uint16_t)((2U << 14) | 16U);
+    swiWaitForVBlank();
+
+    lcdMainOnTop();
 
     vramSetBankA(VRAM_A_MAIN_BG);
     vramSetBankC(VRAM_C_SUB_BG);
+
+    /* Clear entire 256x256 BG bitmap VRAM to opaque black before enabling MODE_5_2D */
+    for (int i = 0; i < 256 * 256; i++) {
+        NDS_VRAM_MAIN_BG_PTR[i] = 0x8000U;
+        NDS_VRAM_SUB_BG_PTR[i]  = 0x8000U;
+    }
+
+    videoSetMode(MODE_5_2D);
+    videoSetModeSub(MODE_5_2D);
 
     int bg_top = bgInit(3, BgType_Bmp16, BgSize_B16_256x256, 0, 0);
     int bg_sub = bgInitSub(3, BgType_Bmp16, BgSize_B16_256x256, 0, 0);
@@ -124,6 +140,27 @@ void ui_init_video(void) {
     ui_clear_fb(s_sub_fb, 0x8000U);
     ui_set_screen_mode(UI_SCREEN_DUAL);
     ui_present_both();
+}
+
+void ui_reveal_screens(void) {
+    /* Crisp fade-in from pure black once the first full UI frame is in VRAM */
+    static const uint16_t steps[5] = { 16U, 12U, 8U, 4U, 0U };
+    for (int i = 0; i < 5; i++) {
+        swiWaitForVBlank();
+        uint16_t val = (steps[i] == 0U) ? 0U : (uint16_t)((2U << 14) | steps[i]);
+        NDS_MASTER_BRIGHT_TOP = val;
+        NDS_MASTER_BRIGHT_SUB = val;
+    }
+}
+
+void ui_fade_to_black(void) {
+    static const uint16_t steps[5] = { 0U, 4U, 8U, 12U, 16U };
+    for (int i = 0; i < 5; i++) {
+        swiWaitForVBlank();
+        uint16_t val = (steps[i] == 0U) ? 0U : (uint16_t)((2U << 14) | steps[i]);
+        NDS_MASTER_BRIGHT_TOP = val;
+        NDS_MASTER_BRIGHT_SUB = val;
+    }
 }
 
 uint16_t *ui_top_fb(void) {
@@ -240,6 +277,68 @@ void ui_draw_sprite(uint16_t *fb, int x, int y, int w, int h, const uint16_t *da
                 dst[xx] = px;
             }
         }
+    }
+}
+
+/* Crisp 16x16 mini-logo downsampled directly from the official 24x24 Murphy Games GF icon */
+void ui_draw_mini_logo(uint16_t *fb, int x, int y, const uint16_t *src24) {
+    if (!src24) return;
+    for (int dy = 0; dy < 16; dy++) {
+        int yy = y + dy;
+        if (yy < 0 || yy >= SCREEN_H) continue;
+        int sy = (dy * 24) / 16;
+        uint16_t *dst = fb + yy * SCREEN_W;
+        for (int dx = 0; dx < 16; dx++) {
+            int xx = x + dx;
+            if (xx < 0 || xx >= SCREEN_W) continue;
+            int sx = (dx * 24) / 16;
+            uint16_t px = src24[sy * 24 + sx];
+            if (px != 0x0000U) {
+                dst[xx] = px;
+            }
+        }
+    }
+}
+
+/* Live hardware battery icon (18x10) reflecting real DS/DS Lite/DSi getBatteryLevel() */
+void ui_draw_battery_icon(uint16_t *fb, int x, int y, uint32_t bat_raw) {
+    bool charging = (bat_raw & 0x80U) != 0U;
+    uint32_t lvl = bat_raw & 0x0FU;
+
+    int bars = 1;
+    uint16_t fill = COL_RED;
+    if (lvl >= 12U) {
+        bars = 4;
+        fill = COL_GREEN;
+    } else if (lvl >= 8U) {
+        bars = 3;
+        fill = COL_GREEN;
+    } else if (lvl >= 4U) {
+        bars = 2;
+        fill = COL_YELLOW;
+    } else {
+        bars = 1;
+        fill = COL_RED;
+    }
+
+    uint16_t outline = charging ? COL_CYAN_GLOW : (bars == 1 ? COL_RED : COL_WHITE);
+    /* Battery body (16x10) + positive terminal nub (2x4) */
+    ui_fill_rect(fb, x + 1, y + 1, 14, 8, COL_PANEL_DARK);
+    ui_draw_rect(fb, x, y, 16, 10, outline);
+    ui_fill_rect(fb, x + 16, y + 3, 2, 4, outline);
+
+    /* 4 crisp 2px-wide charge segments inside */
+    for (int i = 0; i < 4; i++) {
+        int bx = x + 2 + i * 3;
+        uint16_t seg_col = (i < bars) ? (charging ? COL_CYAN : fill) : MG_RGB(24, 38, 68);
+        ui_fill_rect(fb, bx, y + 2, 2, 6, seg_col);
+    }
+
+    /* Small bright yellow charging bolt indicator when AC adapter is connected (DSi) */
+    if (charging) {
+        ui_fill_rect(fb, x + 7, y + 2, 2, 2, COL_YELLOW);
+        ui_fill_rect(fb, x + 6, y + 4, 4, 2, COL_YELLOW);
+        ui_fill_rect(fb, x + 7, y + 6, 2, 2, COL_YELLOW);
     }
 }
 
