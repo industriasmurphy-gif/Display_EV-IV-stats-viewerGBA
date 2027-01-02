@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "gfx_ui.h"
 #include "mg_assets.h"
@@ -16,7 +17,7 @@
 #include "cart_diagnostics.h"
 #include "report_writer.h"
 
-#define APP_SUBTITLE_STR "GBA Flasher v2.2"
+#define APP_SUBTITLE_STR "GBA Flasher v2.3"
 #define MAX_FILES        256
 #define MAX_PATH_LEN     SD_PATH_MAX
 #define VISIBLE_ROWS_DUAL   5
@@ -137,6 +138,16 @@ static char g_status_title[48] = "";
 static char g_status_line1[64] = "";
 static char g_status_line2[64] = "";
 static uint16_t g_status_col = 0;
+
+/* Live operation telemetry (heartbeat, elapsed clock, KB/s speed, safe cancel flag) */
+static bool g_flash_skip_backup = false;
+static bool g_op_cancellable = false;
+static time_t g_op_start_sec = 0;
+static time_t g_op_last_adv_sec = 0;
+static uint32_t g_op_last_bytes = 0;
+static uint32_t g_op_spin = 0;
+static uint32_t g_op_speed_kbs = 0;
+static bool g_op_stalled = false;
 
 static ConfirmAction g_confirm = CONFIRM_NONE;
 static char g_confirm_target[160] = "";
@@ -1110,7 +1121,7 @@ static void draw_module_panel(uint16_t *fb, int py, int ph, bool single_screen) 
                     break;
                 default:
                     lbl = tr("Version / Acerca", "About / Version");
-                    snprintf(val, sizeof(val), "v2.2");
+                    snprintf(val, sizeof(val), "v2.3");
                     vcol = COL_YELLOW;
                     break;
             }
@@ -1221,20 +1232,24 @@ static void draw_overlays(uint16_t *fb) {
             }
 
             ui_draw_text_compact(fb, 12, 105,
-                                 tr("1) Backup auto -> /murphysync/ROM/backup/", "1) Auto backup -> /murphysync/ROM/backup/"),
+                                 tr("A: Backup auto + Grabar | X: Directo", "A: Auto backup + Flash | X: Direct"),
                                  COL_GREEN);
             ui_draw_text_compact(fb, 12, 118,
-                                 tr("2) No apagues la DS durante el grabado.", "2) Do not power off DS while flashing."),
+                                 tr("En Backup puedes cancelar con B.", "During Backup you can hold B to cancel."),
                                  COL_TEXT_SOFT);
 
             if (can_flash_rom) {
-                ui_draw_panel(fb, 16, 138, 106, 26, COL_PANEL_DARK, COL_GREEN_BDR);
-                ui_draw_glyph_face_btn(fb, 22, 145, 'A', mg_btn_a);
-                ui_draw_text_compact(fb, 38, 147, tr("GRABAR AHORA", "FLASH NOW"), COL_GREEN);
+                ui_draw_panel(fb, 10, 138, 82, 26, COL_PANEL_DARK, COL_GREEN_BDR);
+                ui_draw_glyph_face_btn(fb, 14, 145, 'A', mg_btn_a);
+                ui_draw_text_compact(fb, 28, 147, tr("BAK+GRAB", "BAK+FLSH"), COL_GREEN);
+
+                ui_draw_panel(fb, 96, 138, 78, 26, COL_PANEL_DARK, COL_BLUE_BDR);
+                ui_draw_glyph_face_btn(fb, 100, 145, 'X', mg_btn_x);
+                ui_draw_text_compact(fb, 114, 147, tr("DIRECTO", "DIRECT"), COL_CYAN);
             }
-            ui_draw_panel(fb, 134, 138, 106, 26, COL_PANEL_DARK, COL_ORANGE_BDR);
-            ui_draw_glyph_face_btn(fb, 140, 145, 'B', mg_btn_b);
-            ui_draw_text_compact(fb, 156, 147, tr("CANCELAR", "CANCEL"), COL_RED);
+            ui_draw_panel(fb, 178, 138, 68, 26, COL_PANEL_DARK, COL_ORANGE_BDR);
+            ui_draw_glyph_face_btn(fb, 182, 145, 'B', mg_btn_b);
+            ui_draw_text_compact(fb, 196, 147, tr("SALIR", "EXIT"), COL_RED);
             return;
         }
 
@@ -1439,7 +1454,7 @@ static void draw_overlays(uint16_t *fb) {
     }
 }
 
-/* Dual-Screen Top Display (Murphy Games GBA Flasher v2.2) */
+/* Dual-Screen Top Display (Murphy Games GBA Flasher v2.3) */
 static void draw_top_screen_dual(void) {
     uint16_t *fb = ui_top_fb();
     ui_draw_bg_gradient(fb);
@@ -1581,9 +1596,20 @@ static void draw_top_screen_dual(void) {
     ui_draw_text_compact_clip(fb, 12, 138, g_status_line2, 39, g_status_col);
 
     if (g_busy || g_prog_pct > 0) {
-        ui_draw_progress_bar(fb, 12, 151, 194, 12, g_prog_pct, g_prog_pct >= 100 ? COL_GREEN : COL_CYAN_GLOW);
-        snprintf(line, sizeof(line), "%3d%%", g_prog_pct);
-        ui_draw_text_compact(fb, 212, 153, line, COL_WHITE);
+        /* Live pulsing activity LED: green/cyan alternating while moving, red/yellow if stalled */
+        uint16_t led_col = g_prog_pct >= 100 ? COL_GREEN
+                         : g_op_stalled      ? ((g_op_spin & 1U) ? COL_RED : COL_YELLOW)
+                         : ((g_op_spin & 1U) ? COL_GREEN : COL_CYAN_GLOW);
+        ui_fill_rect(fb, 12, 153, 6, 8, led_col);
+        ui_draw_rect(fb, 11, 152, 8, 10, COL_BORDER_DIM);
+
+        ui_draw_progress_bar(fb, 22, 151, 146, 12, g_prog_pct,
+                             g_op_stalled ? COL_YELLOW : (g_prog_pct >= 100 ? COL_GREEN : COL_CYAN_GLOW));
+        time_t now = time(NULL);
+        uint32_t elap = (g_op_start_sec > 0 && now >= g_op_start_sec) ? (uint32_t)(now - g_op_start_sec) : 0U;
+        snprintf(line, sizeof(line), "%3d%% %02lu:%02lu",
+                 g_prog_pct, (unsigned long)(elap / 60U), (unsigned long)(elap % 60U));
+        ui_draw_text_compact(fb, 172, 153, line, g_op_stalled ? COL_YELLOW : COL_WHITE);
     } else {
         ui_draw_text_compact(fb, 12, 153,
                              tr("Ruta unica SD: /murphysync/", "Strict SD root: /murphysync/"),
@@ -1688,10 +1714,18 @@ static void draw_single_screen_ui(uint16_t *fb) {
     /* Compact Progress / Status Strip (y=145..161) */
     ui_draw_panel(fb, 6, 145, 244, 16, COL_PANEL_BG, COL_BORDER_DIM);
     if (g_busy || g_prog_pct > 0) {
-        ui_draw_progress_bar(fb, 10, 148, 198, 10, g_prog_pct, g_prog_pct >= 100 ? COL_GREEN : COL_CYAN_GLOW);
-        char pct[16];
-        snprintf(pct, sizeof(pct), "%3d%%", g_prog_pct);
-        ui_draw_text_compact(fb, 214, 149, pct, COL_WHITE);
+        uint16_t led_col = g_prog_pct >= 100 ? COL_GREEN
+                         : g_op_stalled      ? COL_RED
+                         : ((g_op_spin & 1U) ? COL_GREEN : COL_CYAN_GLOW);
+        ui_fill_rect(fb, 10, 149, 5, 8, led_col);
+        ui_draw_progress_bar(fb, 18, 148, 152, 10, g_prog_pct,
+                             g_op_stalled ? COL_YELLOW : (g_prog_pct >= 100 ? COL_GREEN : COL_CYAN_GLOW));
+        time_t now = time(NULL);
+        uint32_t elap = (g_op_start_sec > 0 && now >= g_op_start_sec) ? (uint32_t)(now - g_op_start_sec) : 0U;
+        char pct[24];
+        snprintf(pct, sizeof(pct), "%3d%% %02lu:%02lu",
+                 g_prog_pct, (unsigned long)(elap / 60U), (unsigned long)(elap % 60U));
+        ui_draw_text_compact(fb, 174, 149, pct, g_op_stalled ? COL_YELLOW : COL_WHITE);
     } else {
         char st[120];
         snprintf(st, sizeof(st), "%.48s: %.64s", g_status_title, g_status_line2);
@@ -1719,12 +1753,62 @@ static void render_ui(void) {
     }
 }
 
+static void reset_op_telemetry(bool cancellable) {
+    time_t now = time(NULL);
+    g_op_cancellable = cancellable;
+    g_op_start_sec = now;
+    g_op_last_adv_sec = now;
+    g_op_last_bytes = 0;
+    g_op_spin = 0;
+    g_op_speed_kbs = 0;
+    g_op_stalled = false;
+}
+
+static bool check_user_cancel_b(void) {
+    scanKeys();
+    return (keysHeld() & KEY_B) != 0U;
+}
+
 static void on_progress(int percent, const char *phase, uint32_t done_bytes, uint32_t total_bytes) {
+    static const char SPIN_CHARS[4] = { '|', '/', '-', '\\' };
+    time_t now = time(NULL);
+    if (g_op_start_sec == 0) {
+        g_op_start_sec = now;
+        g_op_last_adv_sec = now;
+    }
+
+    g_op_spin++;
+    if (done_bytes != g_op_last_bytes || done_bytes == 0U) {
+        g_op_last_bytes = done_bytes;
+        g_op_last_adv_sec = now;
+        g_op_stalled = false;
+    } else if (now >= g_op_last_adv_sec && (now - g_op_last_adv_sec) >= 5) {
+        g_op_stalled = true;
+    }
+
+    uint32_t elap = (now > g_op_start_sec) ? (uint32_t)(now - g_op_start_sec) : 1U;
+    g_op_speed_kbs = (done_bytes >> 10) / elap;
+
     g_prog_pct = percent;
     snprintf(g_status_title, sizeof(g_status_title), "%.*s", (int)(sizeof(g_status_title) - 1), phase);
-    snprintf(g_status_line2, sizeof(g_status_line2), "%lu KB / %lu KB",
-             (unsigned long)(done_bytes >> 10), (unsigned long)(total_bytes >> 10));
-    g_status_col = (percent >= 100) ? COL_GREEN : COL_YELLOW;
+
+    char sp = SPIN_CHARS[g_op_spin & 3U];
+    if (g_op_stalled) {
+        unsigned long wait_s = (unsigned long)(now - g_op_last_adv_sec);
+        snprintf(g_status_line2, sizeof(g_status_line2), "%lu/%luKB | LENTO/SD %lus!",
+                 (unsigned long)(done_bytes >> 10), (unsigned long)(total_bytes >> 10), wait_s);
+        g_status_col = COL_RED;
+    } else if (g_op_cancellable && percent < 100) {
+        snprintf(g_status_line2, sizeof(g_status_line2), "%lu/%luKB %luKB/s %c [B]Canc",
+                 (unsigned long)(done_bytes >> 10), (unsigned long)(total_bytes >> 10),
+                 (unsigned long)g_op_speed_kbs, sp);
+        g_status_col = COL_YELLOW;
+    } else {
+        snprintf(g_status_line2, sizeof(g_status_line2), "%lu/%luKB | %lu KB/s [%c]",
+                 (unsigned long)(done_bytes >> 10), (unsigned long)(total_bytes >> 10),
+                 (unsigned long)g_op_speed_kbs, sp);
+        g_status_col = (percent >= 100) ? COL_GREEN : COL_YELLOW;
+    }
 
     UiScreenMode m = ui_get_screen_mode();
     if (m == UI_SCREEN_DUAL) {
@@ -1904,6 +1988,7 @@ static void execute_confirmed_action(void) {
 
     g_busy = true;
     g_prog_pct = 0;
+    reset_op_telemetry(false);
 
     char err[64] = "";
     bool ok = false;
@@ -1917,40 +2002,56 @@ static void execute_confirmed_action(void) {
         snprintf(full, sizeof(full), "%s%s", g_cwd, g_files[g_sel].name);
         render_ui();
 
-        /* Step 1 (MANDATORY): Auto backup into /murphysync/ROM/backup/ */
+        /* Step 1: Smart auto backup into /murphysync/ROM/backup/ (unless Direct Mode X was chosen) */
         bool backup_ok = true;
+        bool backup_cancelled = false;
         char bak_path[MAX_PATH_LEN + 48];
         bak_path[0] = '\0';
-        if (g_fat_ok && g_cart.cart_present && (g_cart.rom_header_valid || g_cart.raw_word0 != 0xFFFFU)) {
+        if (!g_flash_skip_backup && g_fat_ok && g_cart.cart_present &&
+            (g_cart.rom_header_valid || g_cart.raw_word0 != 0xFFFFU)) {
             sd_ensure_dir(g_cfg.backup_dir);
             build_unique_backup_path(bak_path, sizeof(bak_path));
-            uint32_t bak_size = g_cart.total_size > 0 ? g_cart.total_size : (16U * 1024U * 1024U);
-            snprintf(g_status_line1, sizeof(g_status_line1), "Backup: %.*s",
-                     24, sd_path_short(bak_path));
-            backup_ok = slot2_dump_rom_to_file(bak_path, bak_size, on_backup_progress, err, sizeof(err));
+            uint32_t bak_size = slot2_smart_backup_size(&g_cart, g_files[g_sel].size);
+            snprintf(g_status_line1, sizeof(g_status_line1), "Bak %luMB: %.*s",
+                     (unsigned long)(bak_size >> 20), 22, sd_path_short(bak_path));
+            reset_op_telemetry(true);
+            backup_ok = slot2_dump_rom_to_file_ex(
+                bak_path, bak_size, on_backup_progress, check_user_cancel_b,
+                &backup_cancelled, err, sizeof(err)
+            );
             if (!backup_ok) {
-                snprintf(err, sizeof(err), "%s",
-                         tr("Backup previo fallo; grabacion cancelada.", "Pre-flash backup failed; flash aborted."));
+                if (backup_cancelled) {
+                    snprintf(err, sizeof(err), "%s",
+                             tr("Backup cancelado (B). Cartucho intacto.", "Backup cancelled (B). Cart untouched."));
+                } else {
+                    snprintf(err, sizeof(err), "%s",
+                             tr("Backup fallo; usa X (Directo) si deseas.", "Backup failed; use X (Direct) to skip."));
+                }
             }
         }
 
         if (backup_ok) {
             g_prog_pct = 0;
-            snprintf(g_status_line1, sizeof(g_status_line1), "2/2 %.*s",
-                     (int)(sizeof(g_status_line1) - 5), g_files[g_sel].name);
+            reset_op_telemetry(false);
+            snprintf(g_status_line1, sizeof(g_status_line1), "%s %.*s",
+                     g_flash_skip_backup ? "DIR:" : "2/2",
+                     (int)(sizeof(g_status_line1) - 6), g_files[g_sel].name);
             ok = slot2_flash_gba_file(&g_cart, full, g_files[g_sel].size, on_progress, err, sizeof(err));
             if (ok) {
                 refresh_cart_probe();
                 g_diag_has_run = false;
                 refresh_sd_free_space();
                 snprintf(g_status_title, sizeof(g_status_title), "%s",
-                         tr("EXITO! BACKUP + GRABACION OK", "SUCCESS! BACKUP + FLASH OK"));
+                         g_flash_skip_backup
+                             ? tr("EXITO! GRABACION DIRECTA OK", "SUCCESS! DIRECT FLASH OK")
+                             : tr("EXITO! BACKUP + GRABACION OK", "SUCCESS! BACKUP + FLASH OK"));
                 snprintf(g_status_line2, sizeof(g_status_line2), "%.*s",
                          (int)(sizeof(g_status_line2) - 1),
-                         bak_path[0] ? sd_path_short(bak_path) : "/murphysync/ROM/backup/");
+                         bak_path[0] ? sd_path_short(bak_path) : g_files[g_sel].name);
                 g_status_col = COL_GREEN;
             }
         }
+        g_flash_skip_backup = false;
     } else if (act == CONFIRM_FLASH_SAVE && g_sel >= 0 && g_sel < g_file_count && !g_files[g_sel].is_dir) {
         if (!g_save_plan.writable) {
             g_busy = false;
@@ -1991,6 +2092,7 @@ static void execute_confirmed_action(void) {
         /* Step 2: Inject selected save file into the analyzed cartridge target */
         if (backup_ok) {
             g_prog_pct = 0;
+            reset_op_telemetry(false);
             snprintf(g_status_line1, sizeof(g_status_line1), "2/2 %.*s",
                      (int)(sizeof(g_status_line1) - 5), g_files[g_sel].name);
             if (g_save_plan.kind == SAVE_TGT_GBA_NOR) {
@@ -2119,11 +2221,16 @@ static void trigger_primary_action(void) {
         }
         g_busy = true;
         g_prog_pct = 0;
+        reset_op_telemetry(true);
         snprintf(g_status_line1, sizeof(g_status_line1), "%.*s",
                  (int)(sizeof(g_status_line1) - 1), sd_path_short(out_path));
         char err[64] = "";
-        bool ok = slot2_dump_rom_to_file(out_path, sz, on_progress, err, sizeof(err));
+        bool dump_cancelled = false;
+        bool ok = slot2_dump_rom_to_file_ex(
+            out_path, sz, on_progress, check_user_cancel_b, &dump_cancelled, err, sizeof(err)
+        );
         g_busy = false;
+        g_op_cancellable = false;
         refresh_sd_free_space();
         if (ok) {
             snprintf(g_status_title, sizeof(g_status_title), "%s",
@@ -2132,9 +2239,12 @@ static void trigger_primary_action(void) {
                      (int)(sizeof(g_status_line2) - 1), sd_path_short(out_path));
             g_status_col = COL_GREEN;
         } else {
-            snprintf(g_status_title, sizeof(g_status_title), "%s", tr("ERROR AL VOLCAR", "DUMP ERROR"));
+            snprintf(g_status_title, sizeof(g_status_title), "%s",
+                     dump_cancelled ? tr("VOLCADO CANCELADO (B)", "DUMP CANCELLED (B)")
+                                    : tr("ERROR AL VOLCAR", "DUMP ERROR"));
             snprintf(g_status_line2, sizeof(g_status_line2), "%.*s", (int)(sizeof(g_status_line2) - 1), err);
-            g_status_col = COL_RED;
+            g_status_col = dump_cancelled ? COL_YELLOW : COL_RED;
+            g_prog_pct = 0;
         }
     } else if (g_tab == TAB_DIAG) {
         if (g_diag_sel == 0) {
@@ -2160,6 +2270,7 @@ static void trigger_primary_action(void) {
             snprintf(out_path, sizeof(out_path), "%s%s.sav", g_cfg.save_dir, g_cart.rom_code);
             g_busy = true;
             g_prog_pct = 0;
+            reset_op_telemetry(false);
             snprintf(g_status_line1, sizeof(g_status_line1), "%.*s",
                      (int)(sizeof(g_status_line1) - 1), sd_path_short(out_path));
             char err[64] = "";
@@ -2331,8 +2442,24 @@ static void handle_touch_input(int px, int py, bool *dirty) {
     }
 
     if (g_confirm != CONFIRM_NONE) {
-        if (g_confirm == CONFIRM_FLASH_ROM || g_confirm == CONFIRM_FLASH_SAVE) {
-            bool can_go = (g_confirm == CONFIRM_FLASH_ROM) ? (!g_is_dsi && g_cart.writable) : g_save_plan.writable;
+        if (g_confirm == CONFIRM_FLASH_ROM) {
+            bool can_go = (!g_is_dsi && g_cart.writable);
+            if (py >= 136 && py <= 166) {
+                if (px >= 10 && px <= 92 && can_go) {
+                    g_flash_skip_backup = false;
+                    execute_confirmed_action();
+                    *dirty = true;
+                } else if (px >= 96 && px <= 174 && can_go) {
+                    g_flash_skip_backup = true;
+                    execute_confirmed_action();
+                    *dirty = true;
+                } else if (px >= 178 && px <= 246) {
+                    g_confirm = CONFIRM_NONE;
+                    *dirty = true;
+                }
+            }
+        } else if (g_confirm == CONFIRM_FLASH_SAVE) {
+            bool can_go = g_save_plan.writable;
             if (py >= 136 && py <= 166) {
                 if (px >= 16 && px <= 122 && can_go) {
                     execute_confirmed_action();
@@ -2576,14 +2703,23 @@ int main(void) {
         if (g_confirm != CONFIRM_NONE) {
             if (kd & KEY_A) {
                 bool allowed = true;
-                if (g_confirm == CONFIRM_FLASH_ROM) allowed = (!g_is_dsi && g_cart.writable);
-                else if (g_confirm == CONFIRM_FLASH_SAVE) allowed = g_save_plan.writable;
+                if (g_confirm == CONFIRM_FLASH_ROM) {
+                    allowed = (!g_is_dsi && g_cart.writable);
+                    g_flash_skip_backup = false;
+                } else if (g_confirm == CONFIRM_FLASH_SAVE) {
+                    allowed = g_save_plan.writable;
+                }
                 if (allowed) {
                     execute_confirmed_action();
                     dirty = true;
                 }
+            } else if ((kd & KEY_X) && g_confirm == CONFIRM_FLASH_ROM && !g_is_dsi && g_cart.writable) {
+                g_flash_skip_backup = true;
+                execute_confirmed_action();
+                dirty = true;
             } else if (kd & KEY_B) {
                 g_confirm = CONFIRM_NONE;
+                g_flash_skip_backup = false;
                 dirty = true;
             } else if (kd & KEY_TOUCH) {
                 handle_touch_input(touch.px, touch.py, &dirty);

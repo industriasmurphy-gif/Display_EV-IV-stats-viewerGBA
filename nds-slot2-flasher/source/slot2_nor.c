@@ -749,7 +749,7 @@ bool slot2_flash_gba_file(
         }
 
         written += chunk;
-        if (progress_cb) {
+        if (progress_cb && ((written & 0x1FFFFU) == 0U || written >= file_size)) {
             int pct = 15 + (int)(((uint64_t)written * 70U) / file_size);
             if (pct > 85) pct = 85;
             progress_cb(pct, "GRABANDO ROM EN SLOT-2...", written, file_size);
@@ -784,7 +784,7 @@ bool slot2_flash_gba_file(
             }
         }
         verified += chunk;
-        if (progress_cb) {
+        if (progress_cb && ((verified & 0x3FFFFU) == 0U || verified >= file_size)) {
             int pct = 85 + (int)(((uint64_t)verified * 15U) / file_size);
             if (pct > 100) pct = 100;
             progress_cb(pct, "VERIFICANDO BYTE A BYTE...", verified, file_size);
@@ -798,23 +798,74 @@ bool slot2_flash_gba_file(
     return true;
 }
 
-bool slot2_dump_rom_to_file(
+uint32_t slot2_smart_backup_size(const Slot2CartInfo *info, uint32_t incoming_rom_size) {
+    uint32_t chip_sz = (info && info->total_size > 0U) ? info->total_size : (16U * 1024U * 1024U);
+    if (chip_sz <= 16U * 1024U * 1024U) {
+        return chip_sz;
+    }
+    /* If the incoming ROM is > 16 MB, back up the full 32 MB chip */
+    if (incoming_rom_size > 16U * 1024U * 1024U) {
+        return chip_sz;
+    }
+
+    /* Probe upper 16 MB (0x01000000..0x01FFFFFF): if empty (0xFFFF) or mirror of lower 16 MB, 16 MB backup is complete */
+    slot2_init_bus();
+    slot2_reassert_bus(info);
+    volatile uint16_t *rom16 = GBA_ROM_U16;
+
+    bool upper_all_ff = true;
+    bool upper_is_mirror = true;
+    for (uint32_t p = 0; p < 16U; p++) {
+        uint32_t off_words = (0x01000000U + p * 0x00100000U) >> 1;
+        uint32_t low_words = (p * 0x00100000U) >> 1;
+        for (uint32_t k = 0; k < 16U; k++) {
+            uint16_t hi = rom16[off_words + k];
+            uint16_t lo = rom16[low_words + k];
+            if (hi != 0xFFFFU) upper_all_ff = false;
+            if (hi != lo) upper_is_mirror = false;
+        }
+    }
+
+    if (upper_all_ff || upper_is_mirror) {
+        return 16U * 1024U * 1024U;
+    }
+    return chip_sz;
+}
+
+bool slot2_dump_rom_to_file_ex(
     const char *out_path,
     uint32_t dump_size,
     Slot2ProgressFn progress_cb,
+    Slot2CancelFn cancel_cb,
+    bool *cancelled_out,
     char *err_out,
     int err_out_len
 ) {
+    if (cancelled_out) *cancelled_out = false;
     slot2_init_bus();
     FILE *fp = fopen(out_path, "wb");
     if (!fp) {
         snprintf(err_out, err_out_len, "No se pudo crear archivo en SD.");
         return false;
     }
+    /* Direct aligned 32 KB DLDI transfers prevent double-buffering stalls on R4 microSD */
+    setvbuf(fp, NULL, _IONBF, 0);
 
     volatile uint16_t *rom16 = GBA_ROM_U16;
     uint32_t done = 0;
+    if (progress_cb) {
+        progress_cb(0, "VOLCANDO ROM A MICROSD...", 0, dump_size);
+    }
+
     while (done < dump_size) {
+        if (cancel_cb && cancel_cb()) {
+            fclose(fp);
+            remove(out_path);
+            if (cancelled_out) *cancelled_out = true;
+            snprintf(err_out, err_out_len, "Cancelado por el usuario (B).");
+            return false;
+        }
+
         slot2_reassert_bus(NULL);
         uint32_t remain = dump_size - done;
         uint32_t chunk = remain > sizeof(s_io_buf) ? sizeof(s_io_buf) : remain;
@@ -825,21 +876,40 @@ bool slot2_dump_rom_to_file(
         }
         if (fwrite(s_io_buf, 1, chunk, fp) != chunk) {
             fclose(fp);
+            remove(out_path);
             snprintf(err_out, err_out_len, "Error escribiendo SD (sin espacio?).");
             return false;
         }
         done += chunk;
-        if (progress_cb) {
+
+        /* Flush FAT metadata every 1 MB so slow R4 DLDI drivers stay responsive */
+        if ((done & 0xFFFFFU) == 0U) {
+            fflush(fp);
+        }
+
+        /* Update screen every 256 KB (8x fewer DMA redraws during R4 SD write) */
+        if (progress_cb && ((done & 0x3FFFFU) == 0U || done >= dump_size)) {
             int pct = (int)(((uint64_t)done * 100U) / dump_size);
             progress_cb(pct, "VOLCANDO ROM A MICROSD...", done, dump_size);
         }
     }
 
+    fflush(fp);
     fclose(fp);
     if (progress_cb) {
         progress_cb(100, "VOLCADO COMPLETADO AL 100%!", dump_size, dump_size);
     }
     return true;
+}
+
+bool slot2_dump_rom_to_file(
+    const char *out_path,
+    uint32_t dump_size,
+    Slot2ProgressFn progress_cb,
+    char *err_out,
+    int err_out_len
+) {
+    return slot2_dump_rom_to_file_ex(out_path, dump_size, progress_cb, NULL, NULL, err_out, err_out_len);
 }
 
 static bool nor_region_has_gen3_magic(uint32_t base_off) {

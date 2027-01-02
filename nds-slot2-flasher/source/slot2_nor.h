@@ -42,12 +42,16 @@ typedef struct {
 } Slot2CartInfo;
 
 typedef void (*Slot2ProgressFn)(int percent, const char *phase, uint32_t done_bytes, uint32_t total_bytes);
+typedef bool (*Slot2CancelFn)(void);
 
 void slot2_init_bus(void);
 void slot2_probe_cart(Slot2CartInfo *info);
 
 /* Manual fallback override for Spansion 227E / JS28F128M29EWL 16 MB repro carts */
 void slot2_force_spansion_227e(Slot2CartInfo *info);
+
+/* Determine optimal backup size (avoids dumping 16 MB of empty 0xFF/mirror on 32 MB repro chips) */
+uint32_t slot2_smart_backup_size(const Slot2CartInfo *info, uint32_t incoming_rom_size);
 
 /* Erase a single NOR sector at byte offset `byte_off` (must be sector-aligned) */
 bool slot2_erase_sector(const Slot2CartInfo *info, uint32_t byte_off);
@@ -62,7 +66,16 @@ bool slot2_flash_gba_file(
     int err_out_len
 );
 
-/* Dump Slot-2 GBA ROM (`dump_size` bytes) to a file on SD card */
+/* Dump Slot-2 GBA ROM (`dump_size` bytes) to a file on SD card (supports safe cancel callback) */
+bool slot2_dump_rom_to_file_ex(
+    const char *out_path,
+    uint32_t dump_size,
+    Slot2ProgressFn progress_cb,
+    Slot2CancelFn cancel_cb,
+    bool *cancelled_out,
+    char *err_out,
+    int err_out_len
+);
 bool slot2_dump_rom_to_file(
     const char *out_path,
     uint32_t dump_size,
